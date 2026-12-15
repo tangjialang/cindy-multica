@@ -189,7 +189,7 @@ async function checkCliUpdate(callId) {
   let status;
   try {
     const r=await cindy.fetch({...(callId?{callId}:{}),url:'https://api.github.com/repos/multica-ai/multica/releases/latest',
-      method:'GET',timeoutMs:14000,headers:{Accept:'application/vnd.github+json','User-Agent':'Cindy-Multica-Bridge/0.16.1'}});
+      method:'GET',timeoutMs:14000,headers:{Accept:'application/vnd.github+json','User-Agent':'Cindy-Multica-Bridge/0.16.2'}});
     status=r.status;
     if(!r.ok || status!==200 || r.truncated) throw Error();
     const data=JSON.parse(r.body), tag=data.tag_name;

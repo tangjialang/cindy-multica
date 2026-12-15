@@ -41,6 +41,10 @@ def scan(name, text):
 
 def main():
     manifest = json.loads((SOURCE / "ghost.json").read_text(encoding="utf-8"))
+    if manifest.get("version") != "0.16.2" or f"Cindy-Multica-Bridge/{manifest['version']}" not in (SOURCE / "main.js").read_text(encoding="utf-8"):
+        raise ValueError("Unexpected release version or User-Agent")
+    if manifest.get("readme") != {"en": "INTRO.en.md", "zh-CN": "INTRO.zh-CN.md"} or manifest.get("icon") != "board-icon.png":
+        raise ValueError("Unexpected introduction or icon")
     package = SOURCE / f"{manifest['id']}-{manifest['version']}.cindy"
     with ZipFile(package) as archive:
         entries = archive.infolist()

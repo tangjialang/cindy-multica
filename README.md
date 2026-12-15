@@ -6,7 +6,7 @@
 
 ## 参与开发
 
-主分支是开发快照。虽然清单版本仍为 0.16.1，源码已包含后续的多实例派单修复和[文档阅读器](READER.md)。市场安装包的功能以实际发布说明为准。欢迎通过 Issues 提交脱敏复现，或发起 PR 改进兼容性、阅读体验和回归测试。
+当前开发版为 0.16.2。工单详情可显示 Markdown 标题、加粗和列表，支持[文档阅读器](READER.md)。多实例派单和后续回写会核对原团队及账号。市场安装包的功能以实际发布说明为准。欢迎通过 Issues 提交脱敏复现，或发起 PR 改进兼容性、阅读体验和回归测试。
 
 自有代码和文档采用 [Apache-2.0](LICENSE)。外部贡献请按 [DCO 1.1](https://developercertificate.org/) 自行签署提交，无需另签 CLA。第三方组件适用各自的[许可与署名](THIRD_PARTY_NOTICES.md)。另见[历史验收记录](CLI-COVERAGE.md)。
 
@@ -65,7 +65,7 @@
 
 新建任务放入 `backlog`，可再按已核实的成员、Agent 或小队 UUID 分配。发评论时可指定父评论 UUID。重复提交相同正文和请求 ID 会复用原评论，需要另发一条时使用不同请求 ID。会通知人员或启动 Agent 的提及链接按普通文本写入。
 
-源码在 [plugin](plugin/)。`main.js` 接入 Cindy 工具调用，`node/worker.cjs` 处理通信，`node/multica.cjs` 封装 CLI 和任务操作。0.16.1 支持独立版与桌面内置 CLI。[Multica CLI 文档](https://multica.ai/docs/cli)
+源码在 [plugin](plugin/)。`main.js` 接入 Cindy 工具调用，`node/worker.cjs` 处理通信，`node/multica.cjs` 封装 CLI 和任务操作。支持独立版与桌面内置 CLI。[Multica CLI 文档](https://multica.ai/docs/cli)
 
 ## 工单承接与对话上下文
 
