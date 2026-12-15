@@ -1,4 +1,17 @@
 const IssueActions = (() => {
+  function diagnostic(result) {
+    const safe=(value,allowed)=>allowed.includes(value)?value:'未知';
+    const outcome=safe(result.outcome,['pending','submitted','delivery_uncertain','task_submit_unconfirmed','reply_unavailable','writeback_unconfirmed','ended_without_result','outside_workspace','existing_receipt','written_and_verified']);
+    const execution=safe(result.executionOutcome,['cancelled','failed','interrupted','completed']);
+    const evidence=safe(result.resultEvidence,['missing','partial','final']);
+    const write=result.writeStarted===true?'已尝试':outcome==='written_and_verified'?'已核实':'未知';
+    const version=typeof result.pluginVersion==='string' && /^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}$/.test(result.pluginVersion)?result.pluginVersion:'未知';
+    return ['Multica 看板 '+version,
+      '目标类型 '+safe(result.mode,['project','isolated','partner','task','group']),
+      '核对状态 '+outcome,'终止回执 '+execution,
+      '输出证据 '+(result.legacyUncertain===true && evidence==='未知'?'旧记录待核对':evidence),
+      '回写证据 '+write,'可重选 '+(result.canReassign===true?'是':result.canReassign===false?'否':'未知')].join('\n');
+  }
   const stateFlights = new Map();
   function node(tag, text, className) {
     const el = document.createElement(tag);
@@ -97,6 +110,23 @@ const IssueActions = (() => {
       return button;
     }
 
+    function addDiagnostic(result) {
+      const details=node('details','', 'dispatch-diagnostic');
+      const preview=node('textarea');preview.readOnly=true;preview.rows=7;
+      preview.setAttribute('aria-label','可复制的脱敏摘要');
+      const copy=node('button','复制摘要','more-action');copy.type='button';
+      const note=node('p','仅含状态摘要。请核对后再自行分享。','muted');note.setAttribute('role','status');
+      const link=node('a','在 GitHub 反馈问题 ↗','original');
+      link.href='https://github.com/tangjialang/cindy-multica/issues/new/choose';link.target='_blank';link.rel='noopener noreferrer';
+      details.ontoggle=()=>{if(details.open)preview.value=diagnostic(result);};
+      copy.onclick=async()=>{
+        const summary=diagnostic(result);preview.value=summary;
+        try {await navigator.clipboard.writeText(summary);note.textContent='摘要已复制，尚未提交。';}
+        catch {preview.focus();preview.select();note.textContent='已选中摘要，请手动复制。';}
+      };
+      details.append(node('summary','诊断信息'),preview,note,copy,link);actions.append(details);
+    }
+
     function choose(info,previous) {
       status.textContent = previous ? '原目标：'+(previous.targetName || previous.teammateName || (previous.mode==='isolated'?'独立任务':'原对话'))+'。请重新选择并确认派单。' : '';
       if (previous) info={...info,replacing:true,options:info.options.filter(item=>item.kind!=='group'),allowNamedGroup:false};
@@ -164,7 +194,16 @@ const IssueActions = (() => {
         status.textContent+=' 如已停止，请在 Cindy 核对原对话后刷新。未收到结束回执前不能重派。';
         poll=setTimeout(()=>load(true),5000);
       }
-      if (result.outcome==='reply_unavailable') status.textContent='原次结果尚不能安全确认，请打开 Cindy 原对话核对，暂不能重派。';
+      if (result.outcome==='reply_unavailable') {
+        const reason=result.writeStarted?'原次回写已开始，结果未确认。请先核对原工单评论。'
+          :result.resultEvidence==='partial'?'执行停止前已有输出记录。请打开原对话核对，避免重复处理。'
+          :result.resultEvidence==='missing'?'执行已完成，但尚未取得最终回复标识。请在原对话确认结果后重新核对状态。'
+          :result.legacyUncertain?'旧记录无法确认是否已有输出。请核对原对话及工单评论。'
+          :'原次执行可能已有输出，请核对原对话及工单评论。';
+        status.textContent=who+reason+' 暂不能重派。';
+      }
+      if(result.outcome==='writeback_unconfirmed' && result.resultEvidence==='final' && !result.writeStarted)
+        status.textContent=who+'已找到最终回复。核对原工单评论后，可点「核对并回写」。';
       if (['submitted','pending','delivery_uncertain','ended_without_result','reply_unavailable','writeback_unconfirmed'].includes(result.outcome)) {
         addButton('重新核对状态',()=>load(true));
       }
@@ -172,6 +211,7 @@ const IssueActions = (() => {
         addButton('核对并回写',retry);
         if (result.outcome==='writeback_unconfirmed' && !result.errorCode) poll=setTimeout(()=>load(true),5000);
       }
+      if(['delivery_uncertain','task_submit_unconfirmed','writeback_unconfirmed','reply_unavailable','outside_workspace','existing_receipt','ended_without_result'].includes(result.outcome))addDiagnostic(result);
     }
 
     function showError(error) {
@@ -181,6 +221,7 @@ const IssueActions = (() => {
         addButton('返回看板核对团队实例', () => CliSetup.reviewProfile());
       }
       addButton('重新查看承接状态', load);
+      addDiagnostic({});
     }
     async function load(refresh=false) {
       clearTimeout(poll);
@@ -203,5 +244,5 @@ const IssueActions = (() => {
     dispose.updateLinks = updateLinks;
     return dispose;
   }
-  return { mount, readState };
+  return { mount, readState, diagnostic };
 })();

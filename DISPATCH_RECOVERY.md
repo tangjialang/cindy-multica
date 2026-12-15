@@ -6,6 +6,10 @@
 
 ## 宿主依据和限制
 
+执行完成但没有最终回复标识时，先在原对话核对结果，再点「重新核对状态」。若宿主后来补齐同一次执行的最终标识，可以手动核对并回写。中止前已有输出、原回写未确认或旧记录不能证明安全时，继续保留原目标，避免重复派单。
+
+需要反馈时可展开「诊断信息」。摘要只显示版本、目标类型、状态及证据枚举，不含原文和标识。复制失败时可手动选择。请自行审阅后再决定是否分享给自己的 AI 或在 GitHub 反馈。
+
 核对了 Cindy Desktop 0.1.180 随包插件手册 §4.11 及本机应用代码中的 PluginTargetSlot.handle、listPluginTargetCandidates、resolvePluginTargetSession 和 settlePluginTaskTerminal。该构建对应的公开源码提交未能从官方仓库解析，因此这里记录实际构建的行为和可复现的隔离验证。
 
 - targets.get 的 accepted 表示投递。自然终态会按原输入记录 result 和 settled。status 为 cancelled 时也要求 settled 为真、任务和执行匹配。独立任务使用 tasks.getRun，核对 runId、taskId 和 inputMessageId。进程退出或停止动作本身不保证存在终态。停止时的输出可能只是部分内容，存在输出标识时保守阻止重派。

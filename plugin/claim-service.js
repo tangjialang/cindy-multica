@@ -48,7 +48,8 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
       fail('CINDY_CLAIM_STORAGE_FAILED','派单历史不完整，请核对原对话。');
     // Older builds did not distinguish an uncertain post from a failed receipt lookup.
     if (job.outcome==='writeback_unconfirmed' && job.writeStarted===undefined) job.writeStarted=true;
-    if (job.outcome==='reply_unavailable') job.outputPending=true;
+    // Old records cannot distinguish a partial output from a missing final pointer.
+    if (job.outcome==='reply_unavailable' && !job.resultEvidence) job.legacyUncertain=true;
     if (job._boardProfile && route._boardProfile && job._boardProfile !== route._boardProfile)
       fail('MULTICA_ACCOUNT_CHANGED','请切回派单时使用的团队实例。');
     const validDestination = job.mode === 'isolated'
@@ -88,6 +89,7 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
   function view(job) {
     const { outcome, teammateId, teammateName, targetName, taskId, executionId, commentId, executionOutcome, deliveryStatus, errorCode } = job;
     return { mode: job.mode || 'partner', outcome, teammateId, teammateName, targetName, taskId, executionId, commentId, executionOutcome, deliveryStatus, errorCode,
+      resultEvidence:job.resultEvidence,writeStarted:job.writeStarted===true,legacyUncertain:job.legacyUncertain===true,
       requestKey: requestKey(job), canReassign:job.canReassign===true && outcome==='ended_without_result' };
   }
   function assertReceipt(route, receipt, job) {
@@ -127,8 +129,10 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
     const outcome=receipt.result?.outcome ?? (receipt.status==='cancelled'?'cancelled':undefined);
     const confirmed=receipt.settled===true && stopped.has(outcome) && typeof receipt.executionId==='string' &&
       receipt.executionId.startsWith('plugin-target:') && typeof receipt.taskId==='string' && !!receipt.taskId;
-    const possibleOutput=!!(receipt.result?.outputMessageId || job.writeStarted || job.commentId || job.outputPending);
+    const output=!!receipt.result?.outputMessageId;
+    const possibleOutput=!!(output || job.writeStarted || job.commentId || job.outputPending || job.legacyUncertain || job.resultEvidence);
     return {...job,executionOutcome:outcome,canReassign:confirmed && !possibleOutput,
+      outputPending:output || !!job.outputPending,resultEvidence:output?'partial':job.resultEvidence,
       outcome:!confirmed?'delivery_uncertain':possibleOutput?'reply_unavailable':'ended_without_result'};
   }
 
@@ -145,7 +149,8 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
     assertReceipt(job,receipt,job);
     const current={...base,executionId:receipt.executionId,taskId:receipt.taskId,deliveryStatus:receipt.status};
     if (!receipt.settled) return {...current,outcome:job.writeStarted?'writeback_unconfirmed':'pending'};
-    if (receipt.result?.outcome==='completed') return {...current,outputPending:true,
+    if (receipt.result?.outcome==='completed') return {...current,outputPending:true,executionOutcome:'completed',
+      resultEvidence:receipt.result.outputMessageId?'final':job.resultEvidence==='partial'?'partial':'missing',
       outcome:receipt.result.outputMessageId?'writeback_unconfirmed':'reply_unavailable'};
     return ended(current,receipt);
   }
@@ -155,7 +160,7 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
     if (params.replaceExecutionId===undefined) return route;
     if (!guard?.accountId || params.confirmed!==true || !params.viewId || !prior?.executionId ||
         prior.executionId!==params.replaceExecutionId || requestKey(prior)!==params.replaceRequestKey ||
-        prior.accountId!==guard.accountId || prior.writeStarted || prior.commentId || prior.outputPending ||
+        prior.accountId!==guard.accountId || prior.writeStarted || prior.commentId || prior.outputPending || prior.legacyUncertain || prior.resultEvidence ||
         prior.outcome!=='ended_without_result') {
       fail('CINDY_DELEGATION_TARGET_CONFLICT','原派单状态已变化，请重新核对。');
     }
@@ -198,7 +203,7 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
       return view(next);
     }
     if (receipt.result?.outcome !== 'completed') return view(save(ended(current,receipt)));
-    if (!receipt.result.outputMessageId) return view(save({ ...current, outcome: 'reply_unavailable' }));
+    if (!receipt.result.outputMessageId) return view(save({ ...current, executionOutcome:'completed',resultEvidence:'missing',outputPending:true,outcome: 'reply_unavailable' }));
     const text = await readReply(receipt.taskId, receipt.result.outputMessageId, receipt.executionId, job.startedAt);
     return writeResult(current, text, callId);
   }
@@ -372,7 +377,7 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
       return groups.publicRecord(batch, route.issueId);
     }
     if (job?.accountId && params.viewId && job.accountId !== await worker('boardAccount',{_boardProfile:route._boardProfile})) fail('MULTICA_ACCOUNT_CHANGED','请切回派单账号。');
-    if (job && (params.fresh || job.outcome==='ended_without_result' || (params.viewId && ['submitted','pending'].includes(job.outcome)))) {
+    if (job && (params.fresh || job.outcome==='ended_without_result' || (params.viewId && ['submitted','pending','reply_unavailable'].includes(job.outcome)))) {
       const updated=await refreshStatus(job);
       if (readAccount) return {...view(updated),outputPending:updated.outputPending===true};
       // Do not change the restart policy of a pending write on a read.
@@ -580,6 +585,17 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
       if (job && !job._boardProfile && route._boardProfile) {
         if (!guard?.accountId || guard.accountId !== job.accountId) fail('MULTICA_ACCOUNT_CHANGED','请切回派单账号。');
         job = {...job, _boardProfile:route._boardProfile};
+      }
+      // Only an explicit retry can use a late final receipt. Do not unlock sending,
+      // change restart policy or replay an uncertain write during inspection.
+      if (job?.outcome==='reply_unavailable' && guard && params.confirmed===true &&
+          params.expectedKey===requestKey(job) && job.accountId===guard.accountId) {
+        await guard.verify();
+        const latest=await refreshStatus(job);
+        guard.current();
+        if (latest.resultEvidence!=='final' || latest.outcome!=='writeback_unconfirmed' ||
+            latest.executionId!==job.executionId || latest.taskId!==job.taskId) return view(latest);
+        return check({...latest,watch:false});
       }
       if (job?.mode === 'isolated') {
         if (job.runId || terminal.has(job.outcome)) return check(job);

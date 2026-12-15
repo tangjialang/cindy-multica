@@ -67,7 +67,7 @@ boardChannel.onmessage = async ({ data }) => {
     else if(method==='boardInstall') result=await installFromRelease(params);
     else if (method === 'boardReady') result = true;
     else if (readerMethods.has(method)) result = await worker(method, {...params, expectedAccount:guard.accountId});
-    else if (method === 'boardClaimState') result = await (await loadClaims()).inspect(params);
+    else if (method === 'boardClaimState') result = {...await (await loadClaims()).inspect(params),pluginVersion:bridgeAgent.split('/')[1]};
     else if (method === 'boardClaim') result = await (await loadClaims()).accept(params,{guard});
     else if (method === 'boardRetryClaim') result = await (await loadClaims()).retry(params,guard);
     else if (method === 'boardDestinations') result = await (await loadClaims()).destinations(params.workspaceId,params.fresh===true,params.progressive===true,params._boardProfile);
@@ -170,6 +170,7 @@ function loadClaims() {
 loadClaims().catch(() => {});
 
 const releases = 'https://github.com/multica-ai/multica/releases';
+const bridgeAgent='Cindy-Multica-Bridge/0.16.3';
 function compareRelease(local, tag) {
   const version = /^v?(\d+)\.(\d+)\.(\d+)(-[\w.-]+)?(?:\+[\w.-]+)?$/;
   const a = version.exec(local), b = version.exec(tag);
@@ -192,7 +193,7 @@ async function checkCliUpdate(callId) {
   let status;
   try {
     const r=await cindy.fetch({...(callId?{callId}:{}),url:'https://api.github.com/repos/multica-ai/multica/releases/latest',
-      method:'GET',timeoutMs:14000,headers:{Accept:'application/vnd.github+json','User-Agent':'Cindy-Multica-Bridge/0.16.2'}});
+      method:'GET',timeoutMs:14000,headers:{Accept:'application/vnd.github+json','User-Agent':bridgeAgent}});
     status=r.status;
     if(!r.ok || status!==200 || r.truncated) throw Error();
     const data=JSON.parse(r.body), tag=data.tag_name;

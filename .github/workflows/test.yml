@@ -16,3 +16,7 @@ jobs:
           package-manager-cache: false
       - name: Test with local fixtures
         run: node --test tests/*.test.cjs
+      - name: Check release metadata and offline safeguards
+        run: |
+          python3 scripts/check_release.py --source-only
+          python3 -m unittest discover -s tests -p 'test_release.py'

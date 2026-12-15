@@ -4,6 +4,8 @@
 
 ## 独立工作目录
 
+可让自己的 AI 根据已核对的「诊断信息」摘要和虚构样例起草 Issue 或 PR。请本人复核后决定是否提交，避免附带对话、工单和环境原文。
+
 克隆仓库或自己的 fork。保持 main 可验证，每个问题单独建分支。不同任务并行时可使用独立 worktree。
 
 
@@ -30,6 +32,8 @@ cd ../cindy-multica-123
 推送自己的分支，向 main 提交 PR 并关联 Issue。说明影响、测试、跳过项和回退方法。维护者手工核对 DCO、许可与隐私，检查 CI 后合并。避免强推共享分支。
 
 ## 版本与发布
+
+按[发布检查流程](.agents/skills/multica-release/SKILL.md)操作。日常运行 `python scripts/check_release.py --source-only`，发布前用 `--release` 核对实时市场信息。脚本只在本地检查。
 
 main 是开发分支。准备发布时，在专门的 PR 中核对版本号、更新说明、最低宿主版本、权限变化、第三方声明和验收记录。通过 CI 后，从目标提交的干净工作目录构建，防止混入未跟踪文件。用 Cindy Forge 检查并生成包，再运行 `python scripts/check_release.py` 比对文件，最后在隔离的 Windows Cindy 环境验证安装与回退。
 

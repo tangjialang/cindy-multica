@@ -107,6 +107,15 @@ test('missing task capability or group selections cannot fall back to sending to
   await assert.rejects(f.svc.accept({...f.a,mode:'group',teammateId:'bot_other'}),{code:'MULTICA_INVALID_DISPATCH_ROUTE'});
   assert.equal(f.sends.length,0);assert.equal(f.creates.size,0);
 });
+test('isolated task can recover a missing reply on late final receipt, without resending',async()=>{
+  const f=setup(),job=await f.svc.accept(f.a),run=[...f.runs.values()][0];
+  run.status='completed';await f.tick();assert.equal((await f.svc.inspect({...f.a,fresh:true})).resultEvidence,'missing');
+  f.finish(job,'confirmed');const next=await f.svc.inspect({...f.a,fresh:true});assert.equal(next.resultEvidence,'final');
+  assert.equal(f.comments.length,0);
+  const guard={accountId:f.state.accountId,current(){},async verify(){}};
+  const report=await f.svc.retry({...f.a,expectedKey:job.requestKey,confirmed:true},guard);
+  assert.equal(report.outcome,'written_and_verified');assert.equal(f.comments.length,1);assert.equal(f.sends.length,1);
+});
 test('a cancelled isolated run must match the active input before another explicit creation',async()=>{
   const f=setup(),old=await f.svc.accept(f.a),run=[...f.runs.values()][0];
   const guard={accountId:f.state.accountId,current(){},async verify(){}};

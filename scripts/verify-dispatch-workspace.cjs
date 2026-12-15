@@ -63,6 +63,15 @@ async function verify(browser,colorScheme) {
   assert.equal(await p.getByText('重新选择承接目标').count(),0);
   Object.assign(recovery.receipts[0],{settled:true,result:{outcome:'interrupted'}});
   if (colorScheme==='dark') await refresh.click();
+  await p.getByText('诊断信息',{exact:true}).waitFor({timeout:8500});
+  await p.getByText('诊断信息',{exact:true}).click();
+  const summary=p.getByLabel('可复制的脱敏摘要');
+  await p.waitForFunction(()=>document.querySelector('.dispatch-diagnostic textarea')?.value.includes('interrupted'));
+  assert.doesNotMatch(await summary.inputValue(),/Shared project|plugin-target|Multica ·|https?:/);
+  await p.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:undefined,configurable:true}));
+  await p.getByText('复制摘要',{exact:true}).click();
+  assert.ok(await summary.evaluate(el=>el.selectionEnd===el.value.length && el.selectionStart===0));
+  assert.equal(recovery.sends.length,1);assert.equal(recovery.comments.length,0);
   await p.getByText('重新选择承接目标').click({timeout:8500});
   await p.getByText(/原目标：Shared project/).waitFor();
   imported=true;await p.getByText('刷新可用目标').click();

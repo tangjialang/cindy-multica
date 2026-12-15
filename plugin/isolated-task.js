@@ -102,10 +102,11 @@ function createIsolatedTasks({ tasks, requireWorkspace, worker, fingerprint }) {
     const run=await tasks.getRun({runId:job.runId});
     const current=withRun(job,run);
     if (['failed','cancelled','interrupted'].includes(run.status)) {
-      const blocked=!!(run.outputMessageId || job.writeStarted || job.outputPending || job.commentId);
-      return {...current,outcome:blocked?'reply_unavailable':'ended_without_result',executionOutcome:run.status,canReassign:!blocked};
+      const blocked=!!(run.outputMessageId || job.writeStarted || job.outputPending || job.commentId || job.legacyUncertain || job.resultEvidence);
+      return {...current,resultEvidence:run.outputMessageId?'partial':job.resultEvidence,outputPending:!!(run.outputMessageId||job.outputPending),
+        outcome:blocked?'reply_unavailable':'ended_without_result',executionOutcome:run.status,canReassign:!blocked};
     }
-    return run.status==='completed' ? {...current,outputPending:true,outcome:run.outputMessageId?'writeback_unconfirmed':'reply_unavailable'} : current;
+    return run.status==='completed' ? {...current,executionOutcome:'completed',resultEvidence:run.outputMessageId?'final':'missing',outputPending:true,outcome:run.outputMessageId?'writeback_unconfirmed':'reply_unavailable'} : current;
   }
 
   async function progress(job) {
@@ -114,10 +115,11 @@ function createIsolatedTasks({ tasks, requireWorkspace, worker, fingerprint }) {
     const run = await tasks.getRun({ runId: job.runId });
     const current = withRun(job, run);
     if (['failed', 'cancelled', 'interrupted'].includes(run.status)) {
-      return {job:{...current,outcome:run.outputMessageId?'reply_unavailable':'ended_without_result',executionOutcome:run.status}};
+      const blocked=!!(run.outputMessageId || job.writeStarted || job.outputPending || job.commentId || job.legacyUncertain || job.resultEvidence);
+      return {job:{...current,resultEvidence:run.outputMessageId?'partial':job.resultEvidence,outputPending:!!(run.outputMessageId||job.outputPending),outcome:blocked?'reply_unavailable':'ended_without_result',executionOutcome:run.status}};
     }
     if (run.status !== 'completed') return { job: current };
-    if (!run.outputMessageId) return { job: { ...current, outcome: 'reply_unavailable' } };
+    if (!run.outputMessageId) return { job: { ...current,executionOutcome:'completed',resultEvidence:'missing',outputPending:true,outcome: 'reply_unavailable' } };
     return { job: current, text: await finalText(job.taskId, run.outputMessageId) };
   }
 

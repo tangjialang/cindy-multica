@@ -1,10 +1,12 @@
 """Check the Multica Bridge package and shareable docs without printing matched data."""
 
+import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
 import sys
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -41,40 +43,89 @@ def scan(name, text):
             raise ValueError(f"{name}: {label}")
 
 
+def version(value):
+    if not isinstance(value, str) or not re.fullmatch(r'(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}', value):
+        raise ValueError('Expected a stable numeric version X.Y.Z')
+    return tuple(map(int, value.split('.')))
+
+
+def market_check(candidate, current, occupied, pending):
+    if pending and pending != 'none':
+        version(pending)
+        raise ValueError('A submission is already pending')
+    if not current or not occupied or not pending:
+        raise ValueError('Unknown market state: verify current, occupied and pending versions')
+    taken = [version(current)] + [version(v) for v in occupied.split(',')]
+    if version(candidate) <= max(taken):
+        raise ValueError('Version must exceed the current and all occupied versions')
+
+
+def check_source(manifest):
+    if manifest.get('id') != 'multica-bridge':
+        raise ValueError('Unexpected plugin ID')
+    candidate = manifest.get('version')
+    version(candidate)
+    notes = manifest.get('releaseNotes')
+    if not isinstance(notes, str) or not notes.strip() or not re.search(r'[一-龥]', notes) or re.search(r'<[^>]+>|\*\*|^# ', notes, re.M):
+        raise ValueError('Expected Chinese plain-text releaseNotes')
+    agent = re.findall(r'Cindy-Multica-Bridge/([^\s\x27"]+)', (SOURCE / 'main.js').read_text(encoding='utf-8'))
+    if agent != [candidate] or f'当前开发版为 {candidate}。' not in (ROOT / 'README.md').read_text(encoding='utf-8'):
+        raise ValueError('Version mismatch: main.js User-Agent or README.md')
+    if manifest.get('readme') != {'en':'INTRO.en.md','zh-CN':'INTRO.zh-CN.md'} or manifest.get('icon') != 'board-icon.png':
+        raise ValueError('Unexpected introduction or icon')
+    for name in sorted(PAYLOAD):
+        path = SOURCE / name
+        if path.is_symlink() or SOURCE.resolve() not in path.resolve().parents:
+            raise ValueError('Unexpected source link')
+        data = path.read_bytes()
+        if name == 'board-icon.png':
+            if hashlib.sha256(data).hexdigest() != '0bfff62c39fe2edb6f8e15b35131c883519f95fc7bece758b9f891e25b88e406':
+                raise ValueError('Unexpected board icon')
+            continue
+        text = data.decode('utf-8')
+        scan(name, text)
+        if 'dispatch_workspace_id' in text or '派发工作区' in text:
+            raise ValueError('Legacy dispatch setting found')
+    for name in ('README.md', 'CLI-COVERAGE.md', 'READER.md', 'DISPATCH_RECOVERY.md'):
+        scan(name, (ROOT / name).read_text(encoding='utf-8'))
+
+
 def main():
+    parser = argparse.ArgumentParser(description='Offline checks only. Never publishes.')
+    parser.add_argument('--source-only', action='store_true')
+    parser.add_argument('--package', type=Path)
+    parser.add_argument('--release', action='store_true')
+    parser.add_argument('--current')
+    parser.add_argument('--occupied', help='Comma-separated occupied versions, including current')
+    parser.add_argument('--pending', help='Pending version, or none when verified')
+    args = parser.parse_args()
+    if args.source_only and (args.release or args.package) or (not args.release and any((args.current,args.occupied,args.pending))):
+        parser.error('Market facts require --release and a package')
     manifest = json.loads((SOURCE / "ghost.json").read_text(encoding="utf-8"))
-    if manifest.get("version") != "0.16.2" or f"Cindy-Multica-Bridge/{manifest['version']}" not in (SOURCE / "main.js").read_text(encoding="utf-8"):
-        raise ValueError("Unexpected release version or User-Agent")
-    if manifest.get("readme") != {"en": "INTRO.en.md", "zh-CN": "INTRO.zh-CN.md"} or manifest.get("icon") != "board-icon.png":
-        raise ValueError("Unexpected introduction or icon")
-    package = SOURCE / f"{manifest['id']}-{manifest['version']}.cindy"
+    check_source(manifest)
+    if args.source_only:
+        print(f"PASS source {manifest['version']} ({len(PAYLOAD)} files), market not checked")
+        return
+    package = args.package or SOURCE / f"{manifest['id']}-{manifest['version']}.cindy"
     with ZipFile(package) as archive:
         entries = archive.infolist()
         if archive.comment or len(entries) != len(PAYLOAD) or set(archive.namelist()) != PAYLOAD:
             raise ValueError("Unexpected archive contents or metadata")
         for entry in entries:
-            data = archive.read(entry)
-            if entry.comment or data != (SOURCE / entry.filename).read_bytes():
+            source = (SOURCE / entry.filename).read_bytes()
+            if entry.comment or entry.file_size != len(source) or archive.read(entry) != source:
                 raise ValueError(f"{entry.filename}: unexpected metadata or source mismatch")
-            if entry.filename == "board-icon.png":
-                import hashlib
-                if hashlib.sha256(data).hexdigest() != "0bfff62c39fe2edb6f8e15b35131c883519f95fc7bece758b9f891e25b88e406":
-                    raise ValueError("Unexpected board icon")
-            else:
-                scan(entry.filename, data.decode("utf-8"))
-    if manifest["id"] != "multica-bridge":
-        raise ValueError("Unexpected plugin ID")
-    for file in PAYLOAD - {"board-icon.png"}:
-        source = (SOURCE / file).read_text(encoding="utf-8")
-        if "dispatch_workspace_id" in source or "派发工作区" in source:
-            raise ValueError(f"{file}: legacy workspace setting found")
-    for name in ("README.md", "CLI-COVERAGE.md"):
-        scan(name, (ROOT / name).read_text(encoding="utf-8"))
-    print(f"PASS: {package.name}; {len(PAYLOAD)} payload files match source; docs checked; no legacy workspace setting")
+    digest = hashlib.sha256(package.read_bytes()).hexdigest()
+    if args.release:
+        market_check(manifest['version'], args.current, args.occupied, args.pending)
+    mode = 'supplied market facts checked, host preflight required' if args.release else 'market not checked'
+    print(f"PASS {manifest['version']} {len(PAYLOAD)} files SHA256={digest} {mode}")
 
 
 if __name__ == "__main__":
     try:
         main()
-    except (KeyError, ValueError, OSError) as error:
+    except (OSError, BadZipFile):
+        sys.exit('FAIL: missing or invalid package or source file')
+    except (KeyError, ValueError) as error:
         sys.exit(str(error))

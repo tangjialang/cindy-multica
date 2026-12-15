@@ -11,6 +11,28 @@ async function existing() {
     replaceExecutionId:result.executionId,replaceRequestKey:result.requestKey,...args},'action');
   return {f,route,inspect,replace,first:f.receipts[0]};
 }
+test('late final pointer after a missing result only recovers by explicit retry, including restart',async()=>{
+  const {f,route,first,inspect,replace}=await existing();
+  Object.assign(first,{settled:true,result:{outcome:'completed'}});await f.tick();
+  const missing=await inspect();assert.equal(missing.resultEvidence,'missing');assert.equal(missing.canReassign,false);
+  await f.start();await f.tick();const active=await f.open(0);f.finish(0);
+  const read=await f.call('boardClaimState',{...active,fresh:true});
+  assert.equal(read.result.resultEvidence,'final');assert.equal(f.comments.length,0);
+  const retry=()=>f.call('boardRetryClaim',{...active,confirmed:true,expectedKey:missing.requestKey},'action');
+  assert.equal((await retry()).result.outcome,'written_and_verified');await retry();
+  assert.equal(f.sends.length,1);assert.equal(f.comments.length,1);
+});
+test('historical partial output and uncertain write both survive a later empty cancellation',async()=>{
+  for(const partial of [true,false]){
+    const {f,first,inspect,replace}=await existing();
+    if(!partial){const [[k,v]]=f.journal;f.journal.set(k,JSON.stringify({...JSON.parse(v),writeStarted:true}));}
+    Object.assign(first,{settled:true,result:{outcome:'interrupted',...(partial?{outputMessageId:'partial'}:{})}});
+    const blocked=await inspect();assert.equal(blocked.canReassign,false);
+    if(partial)assert.equal(blocked.resultEvidence,'partial');else assert.equal(blocked.writeStarted,true);
+    first.result={outcome:'cancelled'};assert.equal((await inspect()).canReassign,false);
+    assert.ok((await replace()).error);assert.equal(f.comments.length,0);assert.equal(f.sends.length,1);
+  }
+});
 test('legacy project interruption, two windows, old late output, and restart keep one successor',async()=>{
   const {f,first,inspect,replace}=await existing();
   assert.equal((await inspect()).outcome,'pending');
