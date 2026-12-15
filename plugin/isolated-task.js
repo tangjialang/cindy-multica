@@ -25,7 +25,8 @@ function createIsolatedTasks({ tasks, requireWorkspace, worker, fingerprint }) {
 
   function withRun(job, run) {
     if (run?.taskId !== job.taskId || typeof run.runId !== 'string' || !run.runId ||
-        run.inputMessageId !== 'plugin-task:' + run.runId || (job.runId && job.runId !== run.runId)) {
+        run.inputMessageId !== 'plugin-task:' + run.runId || (job.runId && job.runId !== run.runId) ||
+        (job.executionId && job.executionId!==run.inputMessageId)) {
       fail('CINDY_TASK_RECEIPT_CONFLICT', '运行回执与这条工单的独立任务不匹配。');
     }
     return { ...job, runId: run.runId, executionId: run.inputMessageId, outcome: 'pending',
@@ -97,20 +98,30 @@ function createIsolatedTasks({ tasks, requireWorkspace, worker, fingerprint }) {
     fail('CINDY_TASK_REPLY_UNAVAILABLE', '尚未读到这次运行的最终回复。');
   }
 
+  async function status(job) {
+    const run=await tasks.getRun({runId:job.runId});
+    const current=withRun(job,run);
+    if (['failed','cancelled','interrupted'].includes(run.status)) {
+      const blocked=!!(run.outputMessageId || job.writeStarted || job.outputPending || job.commentId);
+      return {...current,outcome:blocked?'reply_unavailable':'ended_without_result',executionOutcome:run.status,canReassign:!blocked};
+    }
+    return run.status==='completed' ? {...current,outputPending:true,outcome:run.outputMessageId?'writeback_unconfirmed':'reply_unavailable'} : current;
+  }
+
   async function progress(job) {
     if (!job.runId && job.taskId) job = await recoverInput(job) || job;
     if (!job.runId) return { job: { ...job, outcome: 'task_submit_unconfirmed' } };
     const run = await tasks.getRun({ runId: job.runId });
     const current = withRun(job, run);
     if (['failed', 'cancelled', 'interrupted'].includes(run.status)) {
-      return { job: { ...current, outcome: 'ended_without_result', executionOutcome: run.status } };
+      return {job:{...current,outcome:run.outputMessageId?'reply_unavailable':'ended_without_result',executionOutcome:run.status}};
     }
     if (run.status !== 'completed') return { job: current };
     if (!run.outputMessageId) return { job: { ...current, outcome: 'reply_unavailable' } };
     return { job: current, text: await finalText(job.taskId, run.outputMessageId) };
   }
 
-  return { available, reserve, submit, progress };
+  return { available, reserve, submit, progress, status };
 }
 
 if (typeof module !== 'undefined') module.exports = { createIsolatedTasks };

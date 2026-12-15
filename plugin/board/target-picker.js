@@ -45,7 +45,7 @@ const TargetPicker = (() => {
     }
     appendOptions(info.options || [], info.allowNamedGroup);
     const single = issues.length === 1;
-    const initial = single ? options.findIndex((o) => o.kind === 'isolated') : -1;
+    const initial = single && !info.replacing ? options.findIndex((o) => o.kind === 'isolated') : -1;
     select.value = initial >= 0 ? String(initial) : '';
     const note = document.createElement('p');
     note.className = 'claim-status';
@@ -53,13 +53,16 @@ const TargetPicker = (() => {
     control.className = 'claim-controls group-form';
     const hint = document.createElement('small');
     function showSource(data) {
+      const scope=data.unavailable?.includes('bot') ? '伙伴目录或委派权限不可用，请核对 Cindy 授权并刷新。' : '只列出此电脑上 Cindy 可委派的伙伴。普通会话请在已有对话中选择。';
+      if (info.replacing) {hint.textContent=scope+' 重新派单不支持群聊。';return;}
       hint.textContent = data.groupSource === 'cli' ? '群聊来自已授权的 CLI 连接。'
         : data.groupSource === 'loading' ? '正在读取群聊，其他承接目标已可选择。'
         : data.groupSource === 'unavailable' ? '群聊目录暂不可用，请检查连接并刷新。其他目标仍可选择。'
         : '此电脑尚未连接可直接收发的群聊服务，群聊派单未启用。';
+      hint.textContent=scope+hint.textContent;
     }
     showSource(info);
-    if (info.groupSource === 'loading') {
+    if (!info.replacing && info.groupSource === 'loading') {
       BoardBridge.read('boardDestinations', {workspaceId:workspace.id}).then(data => {
         if (!active || select.disabled) return;
         appendOptions(data.options.filter(row => row.kind === 'group'), data.allowNamedGroup);
@@ -78,6 +81,7 @@ const TargetPicker = (() => {
       const chosen = options[Number(select.value)];
       if (!chosen) return;
       note.textContent = help[chosen.kind];
+      if (info.replacing) note.textContent='新目标：'+chosen.name+'。'+note.textContent;
       if (chosen.kind === 'group') {
         const compose=group=>{control.replaceChildren();closePreview=GroupUI.compose(control,workspace,issues,group,()=>{select.disabled=true;});};
         if (chosen.id) compose(chosen);
@@ -102,6 +106,7 @@ const TargetPicker = (() => {
             task: '确认发到此对话'
           }[chosen.kind]
         : '确认派发 ' + issues.length + ' 项';
+      if (info.replacing) confirm.textContent='确认重新派单';
       let modelRoute;
       let editPolicy = {status:false, priority:false};
       if (chosen.kind==='isolated' || chosen.kind==='project') {

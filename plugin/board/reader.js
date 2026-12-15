@@ -118,7 +118,7 @@ const IssueReader = (() => {
   function mount(row,ws,names,current) {
     const mentionNames=[...new Set(Object.values(names).filter(n=>typeof n==='string' && n.length && n.length<=64 && !/[@\n]/.test(n)))].sort((a,b)=>b.length-a.length);
     const root=node('div','description');
-    const route={workspaceId:ws.id,issueId:row.id};
+    const route={workspaceId:ws.id,issueId:row.id,readId:crypto.randomUUID()};
     const original=safeUrl(ws.issuePrefix+encodeURIComponent(row.id));
     let active=true, dialog, observer;
     const live=()=>active && current();
@@ -144,17 +144,22 @@ const IssueReader = (() => {
       dialog.showModal();back.focus({preventScroll:true});
       return dialog;
     }
-    const read=(file,commentId)=>BoardBridge.read('boardDocument',{...route,attachmentId:file.id,commentId});
+    const threads=new Map();
+    const read=(file,commentId)=>BoardBridge.read('boardDocument',{...route,attachmentId:file.id,commentId,threadId:threads.get(commentId)});
     function failure(err) {
       if (err.code==='MULTICA_ACCOUNT_CHANGED') return fallback('账号已变化，请刷新看板。');
       if (err.code==='MULTICA_ATTACHMENT_TOO_LARGE') return fallback('附件超过预览大小。');
       return fallback('无法预览，请检查访问权限、文件格式或网络。');
     }
     const queue=[];
+    const distance=box=>{const rect=box.getBoundingClientRect();return Math.max(0,-rect.bottom,rect.top-innerHeight);};
     let busy=0;
     function drain() {
       while (live() && busy<2 && queue.length) {
-        const job=queue.shift();busy++;
+        queue.sort((a,b)=>distance(a)-distance(b));
+        const box=queue.shift(),job=pending.get(box);
+        if(!box.isConnected || !job)continue;
+        observer.unobserve(box);pending.delete(box);busy++;
         job().finally(()=>{busy--;drain();});
       }
     }
@@ -232,11 +237,13 @@ const IssueReader = (() => {
       show(slides.indexOf(start));
     }
     observer=new IntersectionObserver(entries=>{
-      for (const entry of entries) if (entry.isIntersecting && pending.has(entry.target)) {
-        observer.unobserve(entry.target);queue.push(pending.get(entry.target));pending.delete(entry.target);
+      for (const entry of entries) if (pending.has(entry.target)) {
+        const i=queue.indexOf(entry.target);
+        if (!entry.isIntersecting && i>=0)queue.splice(i,1);
+        else if(entry.isIntersecting && i<0)queue.push(entry.target);
       }
       drain();
-    },{rootMargin:'350px'});
+    },{rootMargin:'140px'});
     function photo(file,label,commentId) {
       if (!/^image\/(jpeg|png|gif|webp)$/.test(file.type)) return fallback(label+' · 暂不支持此图片格式。');
       if (file.bytes>524288) return fallback(label+' · 图片超过 512 KiB。');
@@ -249,7 +256,7 @@ const IssueReader = (() => {
         await image.decode();
         return image;
       }
-      const load=()=>flight??=decode();
+      const load=()=>flight??=decode().catch(error=>{flight=null;throw error;});
       photos.set(box,{label,load});
       pending.set(box,async()=>{
         if (!box.isConnected) return;
@@ -260,7 +267,11 @@ const IssueReader = (() => {
           button.append(image);
           button.onclick=()=>gallery(box);
           box.replaceChildren(button,node('span','photo-caption',label+'  ·  点击放大'));
-        } catch(err) {if (live()) box.replaceChildren(failure(err));}
+        } catch(err) {if (live()) {
+          const retry=node('button','more-action','重试图片');
+          retry.onclick=()=>{if(live())box.replaceWith(photo(file,label,commentId));};
+          box.replaceChildren(failure(err),retry);
+        }}
       });
       observer.observe(box);return box;
     }
@@ -310,13 +321,8 @@ const IssueReader = (() => {
     root.append(section(row.description || '暂无描述。',row.attachments));
     if (row.descriptionTruncated) root.append(fallback('描述较长，已显示部分内容。'));
     const discussion=node('section','reader-discussion');
-    const heading=node('h3','','评论');
-    discussion.append(heading,node('p','muted','正在读取评论…'));root.append(discussion);
-    BoardBridge.read('boardDiscussion',route).then(({comments,truncated})=>{
-      if (!live()) return;
-      discussion.replaceChildren(heading);
-      if (!comments.length) discussion.append(node('p','muted','暂无评论'));
-      for (const c of comments) {
+    root.append(discussion);
+    const stop=mountDiscussion({container:discussion,route,live,fallback,threads,render(c){
         const item=node('article','reader-comment');
         const meta=node('header','comment-byline');
         const kind=c.authorType;
@@ -332,12 +338,9 @@ const IssueReader = (() => {
         item.tabIndex=0;
         item.setAttribute('aria-label',(author || fallbackName)+'的评论');
         item.append(meta,section(c.content,c.attachments,c.id));
-        if (c.replies || c.truncated) item.append(fallback(c.replies?c.replies+' 条回复':'评论已截断。'));
-        discussion.append(item);
-      }
-      if (truncated) discussion.append(fallback('仅显示部分评论。'));
-    }).catch(()=>{if (live()) discussion.replaceChildren(heading,fallback('评论暂时不可用。'));});
-    return {root,dispose(){active=false;observer.disconnect();queue.length=0;while(dialog) close();}};
+        return item;
+    }});
+    return {root,dispose(){active=false;stop();observer.disconnect();queue.length=0;while(dialog) close();}};
   }
   return {mount};
 })();

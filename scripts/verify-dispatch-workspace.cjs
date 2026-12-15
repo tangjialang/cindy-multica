@@ -49,6 +49,29 @@ async function verify(browser,colorScheme) {
   assert.equal(await p.textContent('.detail-title'),'A test');
   assert.equal(await p.locator('#dispatch-workspace').count(),0);
   assert.deepEqual(errors,[]);assert.equal(f.sends.length,2);
+  const recovery=fixture();
+  recovery.targets.capabilities=async()=>({delegation:{execution:true,receiptQuery:true,settled:true}});
+  const list=recovery.targets.list;
+  let imported=false;
+  recovery.targets.list=async args=>args.targetKind==='bot' && imported
+    ? {targets:[{kind:'bot',id:'import_fixture',label:'模拟伙伴'}]} : list(args);
+  await recovery.start();
+  recovery.emit=f.emit;f.bus=recovery.bus;
+  await p.reload();await (await open()).click();
+  const refresh=p.getByText('重新核对状态',{exact:true});await refresh.waitFor();
+  await refresh.click();await p.getByText(/未收到结束回执/).waitFor();
+  assert.equal(await p.getByText('重新选择承接目标').count(),0);
+  Object.assign(recovery.receipts[0],{settled:true,result:{outcome:'interrupted'}});
+  if (colorScheme==='dark') await refresh.click();
+  await p.getByText('重新选择承接目标').click({timeout:8500});
+  await p.getByText(/原目标：Shared project/).waitFor();
+  imported=true;await p.getByText('刷新可用目标').click();
+  await p.getByLabel('选择 Cindy 承接目标').selectOption({label:'模拟伙伴'});
+  assert.equal(recovery.sends.length,1);
+  await p.getByText('确认重新派单').click();await refresh.waitFor();
+  assert.equal(recovery.sends[1].target.id,'import_fixture');
+  assert.equal(recovery.comments.length,0);assert.deepEqual(errors,[]);
+  console.log(colorScheme,'project interruption, refresh, imported partner and explicit confirmation OK');
   console.log(colorScheme,'320px: cancel, stale confirmation, same project, delayed A receipt, B before A, reopen OK');
   await p.close();
 }

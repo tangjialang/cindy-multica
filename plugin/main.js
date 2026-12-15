@@ -18,7 +18,7 @@ async function worker(method, params, callId) {
 
 const boardChannel = new BroadcastChannel('multica-bridge-board');
 const boardReads = new Set(['boardRelease','boardOverview', 'boardWorkspaces', 'boardContext', 'boardPage', 'boardLoginStatus']);
-const readerMethods = new Set(['boardDetail','boardDiscussion','boardDocument']);
+const readerMethods = new Set(['boardDetail','boardDiscussion','boardDocument','boardRelations']);
 const boardActions = new Set(['boardInstall','boardBeginLogin','boardClaim', 'boardRetryClaim', 'boardBatchClaim', 'openBoardIssue',
   'groupPreview', 'groupSend', 'groupReplies', 'groupWriteReply']);
 const pendingBoardReads = new Set();
@@ -56,8 +56,11 @@ boardChannel.onmessage = async ({ data }) => {
     let guard;
     if (!boardReads.has(method) && !['boardBeginLogin','boardReady','openBoardIssue','boardInstall'].includes(method)) {
       guard = dispatchGuard(params,method);
-      if (params._boardProfile) await worker('verifyDispatchProfile',{expected:params._boardProfile,_boardProfile:params._boardProfile});
-      if (!read || params._boardProfile) await guard.verify();
+      // The document worker independently verifies account and ownership on both sides of the read.
+      if (!readerMethods.has(method) || method==='boardDetail') {
+        if (params._boardProfile) await worker('verifyDispatchProfile',{expected:params._boardProfile,_boardProfile:params._boardProfile});
+        if (!read || params._boardProfile) await guard.verify();
+      }
       guard.current();
     }
     if (method === 'boardRelease') result=await checkCliUpdate();

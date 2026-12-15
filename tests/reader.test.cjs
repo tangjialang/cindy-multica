@@ -8,15 +8,56 @@ function setup(){
   const mocks={
     './multica.cjs':{...require('../plugin/node/multica.cjs'),readIssueRecord:async(id,ws)=>{
       assert.equal(id,p.issueId);assert.equal(ws,p.workspaceId);return state.issue;
-    },command:async(args,ws)=>{assert.deepEqual(args,['issue','comment','list',p.issueId,'--roots-only']);assert.equal(ws,p.workspaceId);return state.rows;}},
+    },command:async(args,ws)=>{
+      if(args[0]==='workspace')return state.denied?[]:[{id:p.workspaceId}];
+      assert.equal(ws,p.workspaceId);state.last=args;
+      if(args[1]==='children')return state.children;
+      assert.deepEqual(args.slice(0,4),['issue','comment','list',p.issueId]);return state.rows;}},
     './board-cache.cjs':{profileRevision:async()=>state.revision},
     './dispatch.cjs':{dispatchAccount:async()=>state.account},
     './desktop-tools.cjs':{fetchAttachment:async args=>{state.calls.push(args);state.onFetch?.();return {...args,originalFilename:file.filename,bytes:state.data.length,content:state.data.toString('base64')};}}
   };
-  const mod={exports:{}};
-  new Function('require','module',fs.readFileSync(require.resolve('../plugin/node/reader.cjs'),'utf8'))(name=>mocks[name],mod);
+  const mod={exports:{}};state.now=0;
+  new Function('require','module','Date',fs.readFileSync(require.resolve('../plugin/node/reader.cjs'),'utf8'))(name=>mocks[name],mod,{now:()=>state.now,parse:Date.parse});
   return Object.assign(state,mod.exports);
 }
+test('staged and unstaged children filter cycles, duplicates and unrelated parents, bound each slice',async()=>{
+  const f=setup();Object.assign(f.issue,{title:'root',identifier:'EX-1'});
+  const rows=Array.from({length:51},()=>({...f.issue,id:randomUUID(),parent_issue_id:f.issue.id}));
+  f.children={stages:[{stage:2,issues:rows.slice(0,2)}],unstaged:[...rows, f.issue,{...rows[0],id:randomUUID(),parent_issue_id:randomUUID()}],total:55};
+  const first=await f.boardRelations({...f.p,children:true});
+  assert.equal(first.children.length,40);assert.equal(first.children[0].stage,2);assert.equal(first.total,51);
+  assert.equal((await f.boardRelations({...f.p,children:true,offset:40})).children.length,11);
+  rows[0].workspace_id=randomUUID();await assert.rejects(f.boardRelations({...f.p,children:true}));
+});
+test('summary includes old reply counters, full thread is neither folded nor tailed',async()=>{
+  const f=setup();f.rows=Array.from({length:65},(_,i)=>({id:randomUUID(),issue_id:f.p.issueId,content:'demo',reply_count:i}));
+  const page=await f.boardDiscussion({...f.p,summary:true});assert.equal(page.next,40);assert.equal(page.summary.length,65);
+  assert.equal((await f.boardDiscussion({...f.p,summary:true,offset:40})).comments.length,25);
+  const root=f.rows[0];root.content='长'.repeat(12000);root.reply_count=64;
+  for(let i=1;i<f.rows.length;i++)f.rows[i].parent_id=f.rows[i-1].id;
+  const full=await f.boardDiscussion({...f.p,threadId:root.id});assert.equal(full.comments[0].content.length,12000);
+  assert.deepEqual(f.last.slice(-3),['--thread',root.id,'--full']);assert.equal(full.next,40);
+  f.rows[4].parent_id=randomUUID();await assert.rejects(f.boardDiscussion({...f.p,threadId:root.id}));
+});
+test('image flight, revalidation, failure recovery, capacity and account partition',async()=>{
+  const f=setup();f.data=Buffer.from('89504e470d0a1a0a','hex');Object.assign(f.file,{filename:'photo.png',content_type:'image/png',size_bytes:8,updated_at:'stamp'});
+  const p={...f.p,viewId:'view',readId:'read'};
+  await Promise.all([f.boardDocument(p),f.boardDocument(p)]);assert.equal(f.calls.length,1);
+  await f.boardDocument({...p,readId:'again'});assert.equal(f.calls.length,1);
+  f.issue.attachments=[];await assert.rejects(f.boardDocument(p));f.issue.attachments=[f.file];
+  f.file.updated_at='changed';await f.boardDocument(p);assert.equal(f.calls.length,2);
+  f.denied=true;await assert.rejects(f.boardDocument(p));f.denied=false;
+  f.onFetch=()=>{throw Error('offline');};await assert.rejects(f.boardDocument(p));f.onFetch=null;
+  await f.boardDocument(p);assert.equal(f.calls.length,4);
+  f.revision='other';await f.boardDocument(p);assert.equal(f.calls.length,5);
+  await f.boardDocument({...p,viewId:'other'});assert.equal(f.calls.length,6);
+  f.clearImages();await f.boardDocument(p);assert.equal(f.calls.length,7);
+  for(let i=0;i<25;i++){f.file.updated_at='v'+i;await f.boardDocument(p);}
+  f.file.updated_at='changed';await f.boardDocument(p);assert.equal(f.calls.length,33);
+  f.now+=46000;await f.boardDocument(p);assert.equal(f.calls.length,34);
+  f.account=randomUUID();await assert.rejects(f.boardDocument(p));
+});
 test('root comment identity comes only from typed author metadata, never mentions',async()=>{
   const f=setup(),id=randomUUID();
   f.rows=['agent','member','system',undefined,'unsupported'].map(author_type=>({id:randomUUID(),issue_id:f.p.issueId,

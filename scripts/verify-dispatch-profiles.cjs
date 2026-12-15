@@ -3,7 +3,7 @@ const {chromium}=require('playwright-core');
 const path=require('node:path'),fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/strict');
 const {randomUUID}=require('node:crypto');
 const fixture=require('../tests/fixtures/dispatch-host.cjs');
-async function run(browser,multiple) {
+async function run(browser,multiple,benchmark=false) {
   const home=fs.mkdtempSync(path.join(os.tmpdir(),'multica-profile-test-'));
   const f=fixture(), teams={};
   const marker=name=>path.join(home,'.multica','profiles',name,'.desktop-user-id');
@@ -16,11 +16,21 @@ async function run(browser,multiple) {
     if(!i||multiple)fs.writeFileSync(marker(name),team.user);
   }
   function persist(){fs.writeFileSync(path.join(home,'teams.json'),JSON.stringify(teams));}
+  if(benchmark){
+    const team=teams[a],issue=team.issue;
+    const data=fs.readFileSync(path.join(__dirname,'../plugin/board-icon.png'));
+    team.png=data.toString('base64');
+    const comment=randomUUID();
+    team.images=Array.from({length:6},(_,i)=>({id:randomUUID(),filename:'demo-'+i+'.png',content_type:'image/png',size_bytes:data.length,
+      issue_id:issue.id,workspace_id:issue.workspace_id,updated_at:'2026-01-01',...(i>=3?{comment_id:comment}:{})}));
+    issue.attachments=team.images.slice(0,3);
+    team.comments=[{id:comment,issue_id:issue.id,author_type:'member',author_id:team.user,content:'模拟图片',attachments:team.images.slice(3)}];
+  }
   persist();
   const bin=path.join(home,'Programs','@multicadesktop','resources','app.asar.unpacked','resources','bin');
   fs.mkdirSync(bin,{recursive:true});fs.writeFileSync(path.join(bin,'multica.exe'),'dummy');
   const child=require('node:child_process').spawn(process.execPath,['-r',require.resolve('../tests/fixtures/profile-cli.cjs'),require.resolve('../plugin/node/worker.cjs')],{
-    windowsHide:true,cwd:home,env:{SystemRoot:process.env.SystemRoot,USERPROFILE:home,HOME:home,LOCALAPPDATA:home,APPDATA:home,TEMP:home,TMP:home,FIXTURE_HOME:home},stdio:['pipe','pipe','inherit']});
+    windowsHide:true,cwd:home,env:{SystemRoot:process.env.SystemRoot,USERPROFILE:home,HOME:home,LOCALAPPDATA:home,APPDATA:home,TEMP:home,TMP:home,FIXTURE_HOME:home,FIXTURE_DELAY:benchmark?'1':''},stdio:['pipe','pipe','inherit']});
   const requests=new Map(), faults=[];
   const group={name:'Test room',id:randomUUID()};
   require('node:readline').createInterface({input:child.stdout}).on('line',line=>{
@@ -52,6 +62,27 @@ async function run(browser,multiple) {
       if(error)throw Error(error+' '+JSON.stringify(faults));
     };
     await p.goto('https://panel.invalid/board/index.html');
+    if(benchmark){
+      const counts=()=>{
+        const calls=fs.readFileSync(path.join(home,'calls'),'utf8').trim().split('\n').map(x=>JSON.parse(x).args.join(' '));
+        return ['attachment download','issue get','issue comment list','user profile get','workspace list'].map(prefix=>calls.filter(x=>x.startsWith(prefix)).length);
+      };
+      await p.waitForSelector('.issue-row');
+      for(let i=0;i<2;i++){
+        const start=counts(), t=Date.now();await p.click('.issue-row');
+        await p.waitForSelector('.zoom-photo img');const first=Date.now()-t;
+        for(let j=0;j<6;j++){
+          const box=p.locator('.reader-photo').nth(j);await box.scrollIntoViewIfNeeded();await box.locator('img').waitFor();
+        }
+        const diff=()=>counts().map((n,k)=>n-start[k]);
+        const scroll=diff();await p.locator('.zoom-photo').last().click();await p.keyboard.press('ArrowLeft');await p.waitForSelector('.full-image');
+        await p.keyboard.press('Escape');await p.locator('.zoom-photo').first().scrollIntoViewIfNeeded();
+        const total=diff();console.log({open:i+1,first,scroll,total});assert.deepEqual(total,scroll);
+        if(i&&process.env.EXPECT_CACHE)assert.equal(total[0],0);
+        await p.click('#back');
+      }
+      return;
+    }
     if(multiple){await p.waitForSelector('#profile-list');assert.equal(await p.inputValue('#profile-list'),'');assert.equal(await p.locator('.issue-row').count(),0);await apply(b);}
     const name=multiple?b:a;
     if(multiple){
@@ -95,4 +126,4 @@ async function run(browser,multiple) {
   }catch(e){console.error('profile test',multiple,faults, (await p.locator('body').innerText()).slice(0,350));throw e;}
   finally {await p.close();child.stdin.end();await new Promise(resolve=>child.exitCode===null?child.once('exit',resolve):resolve());fs.rmSync(home,{recursive:true,force:true});}
 }
-(async()=>{const browser=await chromium.launch({channel:'msedge',headless:true});try{await run(browser,true);await run(browser,false);}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});
+(async()=>{const browser=await chromium.launch({channel:'msedge',headless:true});try{if(process.argv.includes('--images'))await run(browser,false,true);else{await run(browser,true);await run(browser,false);}}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

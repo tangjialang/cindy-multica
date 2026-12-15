@@ -20,6 +20,12 @@ function run(file,argv) {
   if(a==='workspace'&&b==='list')return out(team.denied?[]:[team.workspace]);
   if(a==='issue'&&b==='list')return out({issues:[team.issue],has_more:false});
   if(a==='issue'&&b==='get'&&c===team.issue.id)return out(team.issue);
+  if(team.images && a==='attachment' && b==='download') {
+    const file=team.images.find(x=>x.id===c);
+    fs.writeFileSync(path.join(take('--output-dir'),file.filename),Buffer.from(team.png,'base64'));
+    return out(file);
+  }
+  if(team.images && a==='issue'&&b==='comment'&&c==='list')return out(team.comments);
   if(a==='issue'&&b==='comment'&&id===team.issue.id){
     if(c==='list' && !args.includes('--thread'))return out([]);
     const file=path.join(home,profile+'-comment');
@@ -36,5 +42,5 @@ function run(file,argv) {
 }
 const cp=require('node:child_process');
 cp.execFile=()=>{throw Error('fixture execution disabled');};
-cp.execFile[promisify.custom]=(file,args)=>{const r=run(file,args);return r.child?r:Promise.resolve(r);};
+cp.execFile[promisify.custom]=(file,args)=>{const r=run(file,args);return r.child?r:process.env.FIXTURE_DELAY?new Promise(resolve=>setTimeout(()=>resolve(r),args.includes('download')?80:20)):Promise.resolve(r);};
 cp.spawn=()=>{throw Error('no external command');};

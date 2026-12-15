@@ -107,3 +107,14 @@ test('missing task capability or group selections cannot fall back to sending to
   await assert.rejects(f.svc.accept({...f.a,mode:'group',teammateId:'bot_other'}),{code:'MULTICA_INVALID_DISPATCH_ROUTE'});
   assert.equal(f.sends.length,0);assert.equal(f.creates.size,0);
 });
+test('a cancelled isolated run must match the active input before another explicit creation',async()=>{
+  const f=setup(),old=await f.svc.accept(f.a),run=[...f.runs.values()][0];
+  const guard={accountId:f.state.accountId,current(){},async verify(){}};
+  const params={...f.a,viewId:'sample',confirmed:true,replaceExecutionId:old.executionId,replaceRequestKey:old.requestKey};
+  run.status='cancelled';assert.ok((await f.svc.inspect({...f.a,fresh:true})).canReassign);
+  run.status='running';await assert.rejects(f.svc.accept(params,{guard}));
+  run.status='cancelled';const next=await f.svc.accept(params,{guard});
+  assert.notEqual(next.taskId,old.taskId);assert.equal(f.sends.length,2);
+  f.finish(old,'late');f.finish(next,'current');await f.tick();
+  assert.deepEqual(f.comments.map(c=>c.text),['current']);
+});

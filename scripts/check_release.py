@@ -10,6 +10,7 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "plugin"
 PAYLOAD = {
+    "board/discussion.js", "board/relations.js",
     "INTRO.en.md", "INTRO.zh-CN.md", "node/reader.cjs", "board/reader.css", "board/reader.js",
     "board/vendor/marked.js", "board/vendor/marked.LICENSE.txt",
     "board/vendor/purify.js", "board/vendor/purify.LICENSE.txt",

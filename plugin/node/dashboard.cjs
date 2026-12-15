@@ -77,7 +77,8 @@ async function readDetail({ workspaceId, issueId }) {
   const scope = checkedId(workspaceId);
   const [row, desktop] = await Promise.all([readIssueRecord(checkedId(issueId), scope), findDesktop()]);
   const description = typeof row.description === 'string' ? row.description : '';
-  return { ...boardIssue(row, scope), description: description.slice(0, 64000), attachments:require('./reader.cjs').documents(row),
+  return { ...boardIssue(row, scope), parent:UUID.test(row.parent_issue_id||'')?row.parent_issue_id:null, stage:row.stage,
+    description: description.slice(0, 64000), attachments:require('./reader.cjs').documents(row),
     descriptionTruncated: description.length > 64000, updated: row.updated_at || null, desktopAvailable: Boolean(desktop) };
 }
 

@@ -97,17 +97,36 @@ const IssueActions = (() => {
       return button;
     }
 
-    function choose(info) {
-      status.textContent = '';
+    function choose(info,previous) {
+      status.textContent = previous ? '原目标：'+(previous.targetName || previous.teammateName || (previous.mode==='isolated'?'独立任务':'原对话'))+'。请重新选择并确认派单。' : '';
+      if (previous) info={...info,replacing:true,options:info.options.filter(item=>item.kind!=='group'),allowNamedGroup:false};
       closeGroup?.();
       closeGroup = TargetPicker.mount(actions, workspace, [issue], info, (target, modelRoute, editPolicy) => {
         const params = { ...route, mode: target.kind };
+        if (previous) {
+          params.replaceExecutionId=previous.executionId;
+          params.replaceRequestKey=previous.requestKey;
+        }
         if (modelRoute) params.modelRoute = modelRoute;
         if (editPolicy?.status || editPolicy?.priority) params.editPolicy = editPolicy;
         if (target.kind === 'partner') params.teammateId = target.id;
         if (target.kind === 'project' || target.kind === 'task') params.targetId = target.id;
         return run('boardClaim', params);
       });
+      addButton('刷新可用目标',()=>openPicker(previous,true));
+      if (previous) addButton('取消重新选择',()=>load(true));
+    }
+
+    async function openPicker(previous,refresh) {
+      clearTimeout(poll);
+      const version=++revision;
+      closeGroup?.();closeGroup=null;
+      actions.replaceChildren();
+      status.textContent='正在读取本机目标…';
+      try {
+        const info=await BoardBridge.read('boardDestinations',{workspaceId:workspace.id,progressive:true,fresh:refresh});
+        if (active && version===revision) choose(info,previous);
+      } catch (error) {if (active && version===revision) showError(error);}
     }
 
     function show(result) {
@@ -118,17 +137,7 @@ const IssueActions = (() => {
       }
       if (result.outcome === 'available') {
         status.textContent = '';
-        addButton('选择承接目标', async () => {
-          const version = ++revision;
-          actions.replaceChildren();
-          status.textContent = '正在读取本机目标…';
-          try {
-            const info = await BoardBridge.read('boardDestinations', {workspaceId:workspace.id, progressive:true, fresh});
-            if (active && version === revision) choose(info);
-          } catch (error) {
-            if (active && version === revision) showError(error);
-          }
-        });
+        addButton('选择承接目标',()=>openPicker(null,fresh));
         return;
       }
       const who = result.mode === 'isolated' ? (result.taskId ? '独立任务「Multica · ' + issue.identifier + '」 · ' : '独立任务 · ')
@@ -148,10 +157,20 @@ const IssueActions = (() => {
       if (result.errorCode === 'ROUTE_UNAVAILABLE') status.textContent += ' 请检查 Cindy 任务使用的模型能否连接。';
       if (result.errorCode === 'PERMISSION_DENIED') status.textContent += ' 宿主未允许本次操作。';
       if (result.errorCode === 'MULTICA_INVALID_EDIT_POLICY') status.textContent += ' 项目组字段授权无效。';
-      if (result.outcome === 'task_submit_unconfirmed') addButton('核对并继续原任务', () => run('boardRetryClaim', route));
-      if (['submitted', 'pending', 'delivery_uncertain', 'writeback_unconfirmed'].includes(result.outcome)) poll = setTimeout(load, 5000);
+      const retry=()=>run('boardRetryClaim',{...route,expectedKey:result.requestKey});
+      if (result.outcome === 'task_submit_unconfirmed') addButton('核对并继续原任务', retry);
+      if (result.canReassign) addButton('重新选择承接目标',()=>openPicker(result,true));
+      if (['submitted','pending','delivery_uncertain'].includes(result.outcome)) {
+        status.textContent+=' 如已停止，请在 Cindy 核对原对话后刷新。未收到结束回执前不能重派。';
+        poll=setTimeout(()=>load(true),5000);
+      }
+      if (result.outcome==='reply_unavailable') status.textContent='原次结果尚不能安全确认，请打开 Cindy 原对话核对，暂不能重派。';
+      if (['submitted','pending','delivery_uncertain','ended_without_result','reply_unavailable','writeback_unconfirmed'].includes(result.outcome)) {
+        addButton('重新核对状态',()=>load(true));
+      }
       if (['delivery_uncertain', 'writeback_unconfirmed', 'existing_receipt'].includes(result.outcome)) {
-        addButton('核对并回写', () => run('boardRetryClaim', route));
+        addButton('核对并回写',retry);
+        if (result.outcome==='writeback_unconfirmed' && !result.errorCode) poll=setTimeout(()=>load(true),5000);
       }
     }
 
@@ -163,9 +182,11 @@ const IssueActions = (() => {
       }
       addButton('重新查看承接状态', load);
     }
-    async function load() {
+    async function load(refresh=false) {
+      clearTimeout(poll);
+      closeGroup?.();closeGroup=null;
       const version = ++revision;
-      const next = initialRead || readState(route);
+      const next = initialRead || readState(route,!!refresh);
       initialRead = null;
       const {result,error} = await next;
       if (!active || version !== revision) return;

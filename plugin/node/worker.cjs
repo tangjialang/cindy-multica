@@ -6,6 +6,7 @@ const groupCli = require('./cindy-groups.cjs');
 const issueWrites = new Set(['create_issue','update_issue','set_issue_status','assign_issue','add_issue_comment','writeDispatchResult']);
 const methods = { ...operations, ...require('./issue-editor.cjs'), ...require('./issue-comments.cjs'),
   boardDiscussion: require('./reader.cjs').boardDiscussion,
+  boardRelations: require('./reader.cjs').boardRelations,
   boardDocument: require('./reader.cjs').boardDocument,
   cliLocal:require('./cli-install.cjs').localInfo,
   verifyDispatchProfile:({expected})=>{
@@ -41,6 +42,7 @@ input.on('line', async (line) => {
   }
   try {
     const { _boardProfile='', ...input }=params??{};
+    if(method==='boardOverview' && input.fresh)require('./reader.cjs').clearImages();
     const result = await withCliContext(() => methods[method](input),_boardProfile);
     reply(id, { result: { ok: true, result } });
   } catch (error) {

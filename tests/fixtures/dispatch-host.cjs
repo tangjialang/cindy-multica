@@ -50,6 +50,7 @@ module.exports = function fixture() {
         const receipt={target:spec.target,requestKey:spec.requestKey,taskId:randomUUID(),executionId:'plugin-target:'+randomUUID(),found:true,status:'accepted',settled:false};
         receipts.push(receipt);await f.receiptGate?.(receipt);return receipt;
       }},host:{call:async(_service,_tool,{session_ids:[id]})=>({structuredContent:{messages:receipts.filter(r=>r.taskId===id&&r.settled).map(r=>({sessionId:id,role:'assistant',id:r.result.outputMessageId,content:'reply '+r.taskId,agentMeta:{replyToClientId:r.executionId}}))}})}};
+  f.targets=host.targets;
   f.finish=i=>Object.assign(receipts[i],{settled:true,result:{outcome:'completed',outputMessageId:randomUUID()}});
   f.tick=async()=>{for(const fn of timers.splice(0))await fn();};
   f.start=async()=>{

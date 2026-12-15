@@ -234,6 +234,7 @@ function detailFields(pairs) {
 }
 
 let reader, readingId, listPosition;
+const readingTrail=[];
 const splitScreen=matchMedia('(min-width: 900px)');
 function selectedRow() {return $('issues').querySelector('[aria-current]');}
 function revealRow() {selectedRow()?.scrollIntoView({block:'nearest'});}
@@ -250,11 +251,12 @@ splitScreen.onchange=()=>{
   setExpanded(false);
   if (document.activeElement===document.body) $('back').focus({preventScroll:true});
 };
-async function openDetail(issue,button) {
+async function openDetail(issue,button,viaTree=false,position=0,restore) {
+  if(!viaTree)readingTrail.length=0;
   if ($('detail').hidden) listPosition=$('board-pane').scrollTop;
   readingId=issue.id;
   selectedRow()?.removeAttribute('aria-current');
-  button.setAttribute('aria-current','true');
+  button?.setAttribute('aria-current','true');
   $('reading-key').textContent=issue.identifier;
   $('reading-key').title=issue.identifier+' · '+issue.title;
   reader?.dispose();
@@ -279,7 +281,7 @@ async function openDetail(issue,button) {
   notice();
   $('back').focus({preventScroll:true});
   try {
-    const row = await BoardBridge.read('boardDetail', { workspaceId: ws.id, issueId: issue.id });
+    const row = await BoardBridge.read('boardDetail', { workspaceId: ws.id, issueId: issue.id, fresh:true });
     if (seq !== state.detail) return;
     notice();
     const head = el('div', 'detail-meta');
@@ -293,16 +295,34 @@ async function openDetail(issue,button) {
     initialHead.replaceWith(head);
     initialNodes[1].replaceWith(el('h2','detail-title',row.title));
     initialNodes[3].replaceWith(detailFields(fields));
+    const tree=relationPanel(row,ws,()=>seq===state.detail,(item,expanded)=>{
+      if(seq!==state.detail)return;
+      readingTrail.push({issue:{id:row.id,identifier:row.identifier,title:row.title,status:row.status},position:$('detail').scrollTop,expanded});
+      openDetail(item,null,true);
+    },readingTrail.length?()=>{
+      const prior=readingTrail.pop();if(prior)openDetail(prior.issue,null,true,prior.position,prior.expanded);
+    }:null,restore);
+    initialActions.after(tree);
+    if(viaTree)tree.open=true;
     initialNodes[5].replaceWith(reader.root);
+    if(position)$('detail').scrollTop=position;
     releaseIssueActions.updateLinks(row);
   } catch (error) {
-    if (seq === state.detail) initialNodes[5].textContent = error.message || '任务详情读取失败。';
+    if (seq === state.detail) {
+      initialNodes[5].textContent = error.message || '任务详情读取失败。';
+      if (readingTrail.length){
+        const back=el('button','more-action','返回上一层任务');
+        back.onclick=()=>{const prior=readingTrail.pop();if(prior)openDetail(prior.issue,null,true,prior.position);};
+        initialNodes[5].append(back);
+      }
+    }
   }
 }
 
 function closeDetail() {
   if ($('detail').hidden) return;
   readingId=undefined;
+  readingTrail.length=0;
   selectedRow()?.removeAttribute('aria-current');
   reader?.dispose();reader=null;
   state.detail++;
