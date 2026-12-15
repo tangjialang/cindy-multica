@@ -13,7 +13,8 @@
 [hidden] { display: none !important; }
 #cli-command { display:block; overflow-wrap:anywhere; user-select:all; padding:10px; background:var(--tile); border:1px solid var(--line); border-radius:6px; }
 body { margin: 0; background: var(--base); color: var(--ink); font: 14px/1.5 system-ui, 'Microsoft YaHei UI', sans-serif; }
-main { width: 100%; max-width: 1000px; margin: auto; padding: clamp(12px, 3.5vw, 30px); }
+body > main { display:grid; grid-template-columns:minmax(0,1fr); height:100dvh; }
+#board-pane { overflow:auto; padding:clamp(12px,3.5vw,30px) max(clamp(12px,3.5vw,30px), (100% - 940px)/2); }
 button, select, input { font: inherit; color: inherit; }
 button, select { cursor: pointer; }
 button { background: none; border: 0; }
@@ -139,9 +140,20 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .roles{margin:10px 0 16px}.section-head{flex-wrap:wrap}.filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(82px,28%)}.filters select{max-width:100%;min-width:0}
 .issue-row { margin-bottom:8px; padding:12px; border-radius:10px; background:var(--tile); border:1px solid var(--line); grid-template-columns:minmax(0,1fr); }
 .issue-row:hover{border-color:var(--accent-ink)} .issue-title,.claim-box,.claim-controls,.detail-meta {min-width:0;overflow-wrap:anywhere}
-#detail {position:fixed;z-index:5;inset:0 0 0 auto;width:min(100%,540px);background:var(--base);overflow:auto;padding:0 16px 28px;box-shadow:-8px 0 32px #0002;}
-#back {position:sticky;top:0;width:100%;padding:14px 0;background:var(--base);text-align:left;z-index:2;border-bottom:1px solid var(--line)}
-body:has(#detail:not([hidden])){overflow:hidden}
+#detail {min-width:0;overflow:auto;padding-bottom:28px;}
+#detail-body, .reading-nav {max-width:920px;margin-inline:auto;}
+.reading-nav {position:sticky;top:0;display:flex;align-items:center;gap:10px;min-height:48px;z-index:2;background:var(--base);border-bottom:1px solid var(--line);margin-bottom:16px;}
+.reading-nav .back {margin:0;padding:8px 3px;flex:none;font-size:13px;}
+.reading-nav button:hover {background:var(--accent-bg);}
+#reading-key {flex:1;text-align:right;font:600 12px Consolas,monospace;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+#board-pane:has(+ #detail:not([hidden])), #expand-detail {display:none;}
+.issue-row[aria-current] {border-color:var(--accent-ink);background:var(--accent-bg);box-shadow:inset 3px 0 var(--accent-ink);}
+@media(min-width:900px){
+  main:has(> #detail:not([hidden],.expanded)) {grid-template-columns:clamp(360px,36vw,510px) minmax(0,1fr);}
+  #board-pane:has(+ #detail:not([hidden],.expanded)) {display:block;padding:16px;border-right:1px solid var(--line);}
+  #expand-detail {display:block;}
+  #reading-key {text-align:center;}
+}
 @media(max-width:380px){.status-card{padding:10px}.status-card header{gap:6px}.status-card .more-action{padding:6px;font-size:12px}.metrics[data-role=team]{grid-template-columns:repeat(2,minmax(0,1fr))}.list-head {gap:5px}.list-head h2{font-size:14px}.scope{gap:9px}.filters{grid-template-columns:minmax(0,1fr) 88px;gap:6px}.filters input{width:100%}.claim-controls>*{max-width:100%}}
 
 #profile-choice select {display:block;width:100%;min-width:0;margin:6px 0;padding:7px;color:var(--ink);background:var(--base);border:1px solid var(--line);border-radius:6px}

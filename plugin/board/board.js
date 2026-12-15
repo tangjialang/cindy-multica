@@ -137,6 +137,7 @@ function projectName(issue) {
 function issueRow(issue, today) {
   const item = el('li');
   const button = el('button', 'issue-row');
+  if (issue.id===readingId) button.setAttribute('aria-current','true');
   button.type = 'button';
   const top = el('span', 'issue-meta');
   top.append(el('span', 'issue-key', issue.identifier), status(issue, today));
@@ -164,7 +165,7 @@ function issueRow(issue, today) {
     item.className='select-issue';
     button.onclick=()=>choose.click();
     item.append(choose);
-  } else button.onclick = () => openDetail(issue);
+  } else button.onclick = () => openDetail(issue,button);
   item.append(button);
   return item;
 }
@@ -188,7 +189,7 @@ function drawList(rows, today) {
 }
 
 function renderList() {
-  if (!state.loaded || !$('detail').hidden || !state.sorted) return;
+  if (!state.loaded || !state.sorted) return;
   if (state.day !== model.dateKey()) return render();
   drawList(state.sorted, state.day);
 }
@@ -196,7 +197,7 @@ function renderList() {
 function render() {
   pressed('[data-role]', 'role', state.role);
   pressed('[data-scope]', 'scope', state.personal);
-  if (!state.loaded || !$('detail').hidden) return;
+  if (!state.loaded) return;
   if (state.role === 'personal' && !state.context.self) {
     $('overview').hidden = true;
     notice('暂时无法识别当前 Multica 账号。请检查当前 CLI profile 的授权和服务连接后刷新。', true);
@@ -232,15 +233,37 @@ function detailFields(pairs) {
   return grid;
 }
 
-let reader;
-async function openDetail(issue) {
+let reader, readingId, listPosition;
+const splitScreen=matchMedia('(min-width: 900px)');
+function selectedRow() {return $('issues').querySelector('[aria-current]');}
+function revealRow() {selectedRow()?.scrollIntoView({block:'nearest'});}
+function setExpanded(expanded) {
+  const toggle=$('expand-detail');
+  toggle.setAttribute('aria-pressed',String(expanded));
+  toggle.textContent=expanded?'显示列表':'展开阅读';
+  $('detail').classList.toggle('expanded',expanded);
+  if (!expanded && splitScreen.matches) revealRow();
+}
+$('expand-detail').onclick=()=>setExpanded(!$('detail').classList.contains('expanded'));
+splitScreen.onchange=()=>{
+  if ($('detail').hidden) return;
+  setExpanded(false);
+  if (document.activeElement===document.body) $('back').focus({preventScroll:true});
+};
+async function openDetail(issue,button) {
+  if ($('detail').hidden) listPosition=$('board-pane').scrollTop;
+  readingId=issue.id;
+  selectedRow()?.removeAttribute('aria-current');
+  button.setAttribute('aria-current','true');
+  $('reading-key').textContent=issue.identifier;
+  $('reading-key').title=issue.identifier+' · '+issue.title;
   reader?.dispose();
   const seq = ++state.detail;
   const ws = state.workspace;
   const fresh = takeFreshTargets();
   const initialClaim = IssueActions.readState({workspaceId:ws.id, issueId:issue.id}, fresh);
-  $('overview').hidden = true;
   $('detail').hidden = false;
+  if (splitScreen.matches) revealRow();
   $('detail').scrollTop=0;
   const initialHead = el('div', 'detail-meta');
   initialHead.append(el('span', 'issue-key', issue.identifier), status(issue, model.dateKey()));
@@ -254,7 +277,7 @@ async function openDetail(issue) {
   releaseIssueActions?.();
   releaseIssueActions = IssueActions.mount(initialActions, ws, issue, initialClaim, fresh);
   notice();
-  $('back').focus();
+  $('back').focus({preventScroll:true});
   try {
     const row = await BoardBridge.read('boardDetail', { workspaceId: ws.id, issueId: issue.id });
     if (seq !== state.detail) return;
@@ -278,11 +301,16 @@ async function openDetail(issue) {
 }
 
 function closeDetail() {
+  if ($('detail').hidden) return;
+  readingId=undefined;
+  selectedRow()?.removeAttribute('aria-current');
   reader?.dispose();reader=null;
   state.detail++;
   releaseIssueActions?.();
   releaseIssueActions = null;
   $('detail').hidden = true;
+  setExpanded(false);
+  $('board-pane').scrollTop=listPosition;
   $('detail-body').replaceChildren();
 }
 
@@ -397,9 +425,18 @@ $('filter').onchange = () => setFilter($('filter').value);
 $('search').oninput = () => { state.query = $('search').value.trim().toLocaleLowerCase(); state.visible = batch; renderList(); };
 $('clear-owner').onclick = () => { state.owner = undefined; setFilter('open'); };
 $('show-more').onclick = () => { state.visible += batch; renderList(); };
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('detail').hidden&&!document.querySelector('.reader-dialog[open]'))$('back').click();});
-$('back').onclick = () => { closeDetail(); render(); $('search').focus(); };
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!e.isComposing&&!e.defaultPrevented&&!$('detail').hidden&&
+    ($('detail').contains(e.target)||e.target===document.body)&&!e.target.matches('select,input,textarea')&&!document.querySelector('.reader-dialog[open]')) $('back').click();
+});
+$('back').onclick = () => {
+  const target=selectedRow() || $('search');
+  closeDetail();
+  target.focus({preventScroll:true});
+  target.scrollIntoView({block:'nearest'});
+};
 $('group-mode').onclick = () => {
+  closeDetail();
   pickingGroup=!pickingGroup;selectedForGroup.clear();groupSelection();renderList();
 };
 async function showBatchTargets() {

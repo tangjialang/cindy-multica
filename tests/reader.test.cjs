@@ -17,6 +17,14 @@ function setup(){
   new Function('require','module',fs.readFileSync(require.resolve('../plugin/node/reader.cjs'),'utf8'))(name=>mocks[name],mod);
   return Object.assign(state,mod.exports);
 }
+test('root comment identity comes only from typed author metadata, never mentions',async()=>{
+  const f=setup(),id=randomUUID();
+  f.rows=['agent','member','system',undefined,'unsupported'].map(author_type=>({id:randomUUID(),issue_id:f.p.issueId,
+    author_type,author_id:id,content:'[@示例成员](mention://member/'+randomUUID()+')'}));
+  const {comments}=await f.boardDiscussion(f.p);
+  assert.deepEqual(comments.map(c=>c.author),['agent/'+id,'member/'+id,null,null,null]);
+  assert.deepEqual(comments.map(c=>c.authorType),['agent','member','system','unknown','unknown']);
+});
 test('only bound attachment IDs reach the CLI and no signed link leaves the worker',async()=>{
   const f=setup(); const {workspaceId,attachmentId}=f.p;
   const data=await f.boardDocument({...f.p,url:'https://untrusted.invalid/'});

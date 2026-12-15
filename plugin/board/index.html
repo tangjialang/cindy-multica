@@ -19,6 +19,7 @@
 </head>
 <body>
   <main>
+    <div id="board-pane">
     <section id="cli-status" class="status-card" aria-labelledby="cli-status-title">
       <header><img src="/board-icon.png" width="30" height="30" alt=""><div><strong id="cli-status-title">正在检测 CLI</strong><p id="cli-status-text" class="muted" role="status">检查版本和账号…</p></div><button type="button" id="cli-recheck" class="more-action">重新检测</button></header>
       <p class="muted" id="account-result" role="status"></p>
@@ -70,8 +71,13 @@
         <button id="show-more" class="more" type="button" hidden>显示更多任务</button>
       </section>
     </section>
-    <section id="detail" role="dialog" aria-label="任务详情" hidden>
-      <button id="back" class="back" type="button">← 返回任务列表</button>
+    </div>
+    <section id="detail" aria-label="任务详情" hidden>
+      <nav class="reading-nav" aria-label="阅读导航">
+        <button id="back" class="back" type="button">← 返回列表</button>
+        <span id="reading-key" aria-live="polite"></span>
+        <button id="expand-detail" class="back" type="button" aria-pressed="false">展开阅读</button>
+      </nav>
       <div id="detail-body"></div>
     </section>
   </main>

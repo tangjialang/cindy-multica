@@ -56,7 +56,7 @@ def main():
                 raise ValueError(f"{entry.filename}: unexpected metadata or source mismatch")
             if entry.filename == "board-icon.png":
                 import hashlib
-                if hashlib.sha256(data).hexdigest() != "557e735d013e4462da78a810362d809284e9b098f446c9811dabe62986b553ae":
+                if hashlib.sha256(data).hexdigest() != "0bfff62c39fe2edb6f8e15b35131c883519f95fc7bece758b9f891e25b88e406":
                     raise ValueError("Unexpected board icon")
             else:
                 scan(entry.filename, data.decode("utf-8"))

@@ -45,7 +45,9 @@ async function boardDiscussion(params) {
     for (const row of rows.slice(-20)) {
       const text = String(row.content || '');
       const item = {id:row.id,content:text.slice(0,8000), truncated:text.length>8000 || !!row.content_truncated,
-        author:(row.author_type || 'member')+'/'+row.author_id, created:row.created_at,
+        authorType:['member','agent','system'].includes(row.author_type)?row.author_type:'unknown',
+        author:['member','agent'].includes(row.author_type) && UUID.test(row.author_id||'')
+          ? row.author_type+'/'+row.author_id.toLowerCase() : null, created:row.created_at,
         replies:Number(row.reply_count)||0, attachments:documents(row,params.workspaceId)};
       if (Buffer.byteLength(JSON.stringify([item,...comments]))>600000) break;
       comments.push(item);
