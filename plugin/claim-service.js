@@ -288,6 +288,9 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
       const attempt=await nextAttempt(route,params,prior,guard);
       let job=attempt===route?prior:null;
       const receipt=await host.targets.get({requestKey:requestKey(job || attempt)});
+      // An Agent preview authorizes only a first dispatch. A competing board
+      // submission must never turn this call into a retry or comment write.
+      if (guard?.firstOnly && (prior || receipt.found)) fail('CINDY_ALREADY_CLAIMED','已有承接记录，请查询派单状态。');
       if (receipt.found && attempt!==route) fail('CINDY_DELEGATION_TARGET_CONFLICT','新请求已有回执，请重新核对。');
       if (job && ((job.mode || 'partner') !== mode || (standard ? job.targetId !== target.id : job.teammateId !== teammateId))) fail('CINDY_DELEGATION_TARGET_CONFLICT', '这条工单已有承接目标。');
       if (receipt.found) {
@@ -311,7 +314,7 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
       const accountId = await worker('dispatchAccount', {_boardProfile:route._boardProfile}, callId);
       await requireWorkspace(route.workspaceId,false,route._boardProfile);
       if (guard) {
-        await guard.verify();
+        await guard.verify({signal,resolved});
         if (guard.accountId && guard.accountId !== accountId) fail('MULTICA_ACCOUNT_CHANGED','账号已变化。');
         guard.current();
       }
@@ -353,7 +356,7 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
     });
   }
 
-  async function inspectFresh(params) {
+  async function inspectFresh(params,readAccount) {
     const route = routeOf(params);
     try { await requireWorkspace(route.workspaceId,false,route._boardProfile); } catch (error) {
       if (error.code === 'MULTICA_WORKSPACE_DENIED') return { outcome: 'outside_workspace' };
@@ -361,6 +364,8 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
     }
     const job = saved(route);
     const batch = groups?.memberOf(route);
+    if (readAccount && ((job && job.accountId!==readAccount) || (batch && batch.accountId!==readAccount) ||
+        (job?._boardProfile && job._boardProfile!==route._boardProfile))) fail('MULTICA_ACCOUNT_CHANGED','请核对原账号。');
     if (batch) {
       if (batch._boardProfile && batch._boardProfile !== route._boardProfile) fail('MULTICA_ACCOUNT_CHANGED','请切回派单时使用的团队实例。');
       if (await (groups.displayAccount ? groups.displayAccount(false,route._boardProfile) : worker('dispatchAccount', {_boardProfile:route._boardProfile})) !== batch.accountId) fail('MULTICA_ACCOUNT_CHANGED', '请切回派单时使用的 Multica 账号。');
@@ -369,6 +374,7 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
     if (job?.accountId && params.viewId && job.accountId !== await worker('boardAccount',{_boardProfile:route._boardProfile})) fail('MULTICA_ACCOUNT_CHANGED','请切回派单账号。');
     if (job && (params.fresh || job.outcome==='ended_without_result' || (params.viewId && ['submitted','pending'].includes(job.outcome)))) {
       const updated=await refreshStatus(job);
+      if (readAccount) return {...view(updated),outputPending:updated.outputPending===true};
       // Do not change the restart policy of a pending write on a read.
       if (updated.canReassign || updated.outcome==='reply_unavailable') save(updated);
       else if (updated.outputPending && !job.outputPending) save({...job,outputPending:true});
@@ -592,7 +598,11 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
     });
   }
   function stop() { for (const id of timers.values()) cancelTimer(id); timers.clear(); }
-  return { accept, inspect, retry, restore, stop, groups, previewGroup, sendGroup, writeGroupReply, writeSessionReply, destinations, batchAccept, batchProgress };
+  function inspectAgent(route,accountId) {
+    if (!accountId) fail('MULTICA_ACCOUNT_CHANGED','请核对账号。');
+    return locked(routeOf(route),()=>inspectFresh({...route,fresh:true},accountId));
+  }
+  return { accept, inspect, inspectAgent, loadTargets, retry, restore, stop, groups, previewGroup, sendGroup, writeGroupReply, writeSessionReply, destinations, batchAccept, batchProgress };
 }
 
 if (typeof module !== 'undefined') module.exports = { createClaims };

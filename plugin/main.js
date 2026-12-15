@@ -267,9 +267,28 @@ async function installFromRelease({version}) {
   }finally{installing=false;progress=null;}
 }
 
+let agentDispatch;
 cindy.onHostMessage(async (msg) => {
   if(msg.name==='download-progress' && progress && msg.data?.id===progress.id && ['queued','downloading','verifying','retrying'].includes(msg.data.phase)) progress.last=msg.data.phase;
   if (msg.type !== 'tool-call') return;
+  const {session_context:context,...args}=msg.args || {};
+  // Never forward the host's session metadata or working directory to CLI tools.
+  msg={...msg,args};
+  if (['get_dispatch_status','preview_cindy_dispatch','confirm_cindy_dispatch'].includes(msg.tool)) {
+    let reply;
+    try {
+      agentDispatch ??= loadClaimScript('/agent-dispatch.js').then(()=>createAgentDispatch({host:cindy,worker,loadClaims}))
+        .catch(error=>{agentDispatch=null;throw error;});
+      const handler=await agentDispatch;
+      const result=await handler(msg.tool,args,context,msg.callId);
+      reply={ok:true,result};
+    } catch(error) {
+      reply={ok:false,errorCode:error.safeCode || 'DISPATCH_UNCONFIRMED',
+        message:error.safeCode ? error.message : '请核对实例、工单和 Cindy 权限。提交未确认时，请先查询原工单派单状态，勿重复提交。'};
+    }
+    await cindy.send({type:'tool-result',callId:msg.callId,...reply});
+    return;
+  }
   if (msg.tool === 'check_multica_cli_update') {
     let reply;
     try { reply = {ok:true,result:await checkCliUpdate(msg.callId)}; }

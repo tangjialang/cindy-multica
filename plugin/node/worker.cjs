@@ -5,6 +5,11 @@ const dashboard = require('./dashboard.cjs');
 const groupCli = require('./cindy-groups.cjs');
 const issueWrites = new Set(['create_issue','update_issue','set_issue_status','assign_issue','add_issue_comment','writeDispatchResult']);
 const methods = { ...operations, ...require('./issue-editor.cjs'), ...require('./issue-comments.cjs'),
+  dispatchProfiles:()=>{
+    const {selection,currentProfile}=require('./multica.cjs');
+    const state=selection();
+    return state.choices.length ? state.choices : [currentProfile()];
+  },
   boardDiscussion: require('./reader.cjs').boardDiscussion,
   boardRelations: require('./reader.cjs').boardRelations,
   boardDocument: require('./reader.cjs').boardDocument,

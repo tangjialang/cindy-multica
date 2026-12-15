@@ -7,7 +7,9 @@
   "readme": {"en": "INTRO.en.md", "zh-CN": "INTRO.zh-CN.md"},
   "network": {"hosts":["api.github.com","github.com","release-assets.githubusercontent.com","objects.githubusercontent.com"]},
   "description": "在 Cindy 侧栏查看 Multica 个人与团队工单、阅读文档、确认派单并跟踪结果。第三方 Windows 插件，支持云端和自建服务。欢迎通过介绍页的 GitHub 链接反馈问题、参与开发。",
-  "whenToUse": "Multica CLI 登录、版本更新检查、工作区成员、看板、工单承接、新建对话选择模型、项目和对话、伙伴、直连群聊与原话题回复回写。",
+  "whenToUse": "Multica 工单查询、看板、负责人、Cindy 派单与回写状态、按名称预览并确认派到项目新任务、已有对话或伙伴、群聊与原话题回写、CLI 登录和更新。",
+  "manual":{"items":[{"dir":"manual/dispatch","name":"dispatch","description":"从普通对话按工单编号和目标名称查询、预览、确认派单及核对结果。"}]},
+  "sessionContext": true,
   "command": "multica-bridge",
   "version": "0.16.2",
   "releaseNotes": "工单详情支持 Markdown 标题、加粗和列表，可阅读讨论及预览支持的 Markdown、HTML、文本和图片附件。修复多桌面实例下看板已连接却无法派单的问题。派单跟随当前工作区，已提交的任务切区后继续按原实例和工单跟踪。新增插件介绍与贡献入口。",
@@ -22,6 +24,33 @@
   "kind": "chip",
   "entry": "main.js",
   "tools": [
+    {
+      "name":"get_dispatch_status",
+      "description":"只读。通过 Multica CLI 查询账号、工作区及工单，核对同一工单的 Cindy 投递、执行和回写状态。按需读取已核实回写的评论。无发送、改派或写回。",
+      "parameters":{"type":"object","additionalProperties":false,"required":["issue"],"properties":{
+        "includeResult":{"type":"boolean","description":"用户要求查看结果正文时传 true，仅取本单已验证的结果评论，最多 4000 字。"},
+        "issue":{"type":"string","description":"工单编号，如 EX-12，或工单 UUID。"},
+        "workspace":{"type":"string","description":"工作区完整名称、短名或 UUID。"},
+        "instance":{"type":"string","description":"多实例时用户核对过的候选 instance。"}
+      }}
+    },
+    {
+      "name":"preview_cindy_dispatch",
+      "description":"只读预览首次派单。通过 Multica CLI 读取账号、工作区、工单并复核 Cindy 本机目标。仅在内存创建 3 分钟有效的预览，不发送。",
+      "parameters":{"type":"object","additionalProperties":false,"required":["issue","targetKind","targetName"],"properties":{
+        "issue":{"type":"string","description":"工单编号或 UUID。"},
+        "workspace":{"type":"string","description":"工作区完整名称、短名或 UUID。"},
+        "instance":{"type":"string","description":"多实例时用户核对过的候选 instance。"},
+        "targetKind":{"type":"string","enum":["project","task","partner"],"description":"项目新任务、已有对话或伙伴。"},
+        "targetName":{"type":"string","description":"Cindy 本机目标的完整名称。"},
+        "targetRef":{"type":"string","description":"重名时用户明确核对的候选引用。不确定请使用看板。"}
+      }}
+    },
+    {
+      "name":"confirm_cindy_dispatch",
+      "description":"仅在用户明确要求发送时调用。通过 Multica CLI 复查预览，需用户点击 Cindy 原生确认。发送标题和描述至指定本机项目新任务、对话或伙伴，保存本机承接记录，完成结果经 CLI 自动写回团队可见的原工单评论。不改负责人。",
+      "parameters":{"type":"object","additionalProperties":false,"required":["previewId"],"properties":{"previewId":{"type":"string","description":"当前对话刚核对的单次预览标识。"}}}
+    },
     {
       "name":"preview_group_dispatch",
       "description":"预览指定工单的群聊消息。groupId（目录中的群）与 groupName（完整群名）二选一。发送须在看板另行确认。",
@@ -257,7 +286,7 @@
     },
     {
       "name": "assign_issue",
-      "description": "按用户明确要求设置或取消 Multica 负责人并读回。设置时使用 --no-start，且须使用已核实的成员、Agent 或小队 UUID。",
+      "description": "设置或取消 Multica 负责人并读回，不会向 Cindy 派单。设置时使用 --no-start，且须使用已核实的成员、Agent 或小队 UUID。",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
