@@ -1,0 +1,58 @@
+// Real Edge panel + main.js + claim services. No installed plugin or network access.
+const {chromium}=require('playwright-core');
+const path=require('node:path'), assert=require('node:assert/strict');
+const fixture=require('../tests/fixtures/dispatch-host.cjs');
+async function verify(browser,colorScheme) {
+  const f=fixture();await f.start();
+  const p=await browser.newPage({viewport:{width:320,height:740},colorScheme});
+  p.setDefaultTimeout(4500);
+  const errors=[];p.on('pageerror',e=>errors.push(e.message));
+  await p.route('**/*',route=>{
+    const url=new URL(route.request().url()), file=url.pathname;
+    if(url.origin!=='https://panel.invalid')return route.abort();
+    if(file==='/wake')return route.fulfill({status:204});
+    if(file.startsWith('/board/')||file==='/board-icon.png')return route.fulfill({path:path.join(__dirname,'../plugin',file)});
+    errors.push(file);return route.abort();
+  });
+  await p.exposeFunction('hostRequest',data=>f.bus.onmessage({data}));
+  f.emit=m=>p.evaluate(m=>window.hostBus.postMessage(m),m).catch(e=>errors.push(e.message));
+  await p.addInitScript(mode=>{
+    const bus=window.hostBus=new BroadcastChannel('multica-bridge-board');
+    bus.onmessage=e=>window.hostRequest(e.data);
+    if(mode==='dark')document.addEventListener('DOMContentLoaded',()=>document.documentElement.style.cssText='color-scheme:dark;--text-primary:#eee;--text-secondary:#ccc;--panel-bg:#222;--surface:#333');
+  },colorScheme);
+  await p.goto('https://panel.invalid/board/index.html');
+  const change=async i=>{await p.selectOption('#workspace',f.spaces[i].id);await p.locator('.issue-row').filter({hasText:f.issues[i].identifier}).waitFor();};
+  const open=async()=>{
+    await p.click('.issue-row');await p.getByText('选择承接目标',{exact:true}).click();
+    await p.getByLabel('选择 Cindy 承接目标').selectOption({label:'Shared project'});
+    return p.getByText('在项目中新建任务',{exact:true});
+  };
+  const old=await open();await old.evaluate(e=>window.oldConfirm=e);await p.click('#back');
+  await change(1);await p.evaluate(()=>window.oldConfirm.click());await change(0);
+  assert.equal(f.sends.length,0);
+  const deferred=Promise.withResolvers(),started=Promise.withResolvers();
+  f.resolveGate=()=>{started.resolve();return deferred.promise;};
+  await (await open()).click();await started.promise;await p.click('#back');await change(1);
+  deferred.resolve();await change(0);assert.equal(f.sends.length,0);
+  const late=Promise.withResolvers(),accepted=Promise.withResolvers();
+  f.receiptGate=r=>{if(r===f.receipts[0]){accepted.resolve();return late.promise;}};
+  await (await open()).click();await accepted.promise;await p.click('#back');await change(1);
+  await (await open()).click();await p.getByText(/已提交，正在等待/).waitFor();
+  assert.equal(f.sends.length,2);assert.notEqual(f.receipts[0].taskId,f.receipts[1].taskId);
+  late.resolve();await new Promise(setImmediate);
+  f.finish(1);await f.tick();f.finish(0);await f.tick();
+  assert.deepEqual(f.comments.map(c=>c.issue_id),[f.issues[1].id,f.issues[0].id]);
+  assert.equal(await p.inputValue('#workspace'),f.spaces[1].id);
+  assert.equal(await p.textContent('.detail-title'),'B test');
+  await p.click('#back');await change(0);await p.click('.issue-row');await p.getByText(/已写回当前任务/).waitFor();
+  assert.equal(await p.textContent('.detail-title'),'A test');
+  assert.equal(await p.locator('#dispatch-workspace').count(),0);
+  assert.deepEqual(errors,[]);assert.equal(f.sends.length,2);
+  console.log(colorScheme,'320px: cancel, stale confirmation, same project, delayed A receipt, B before A, reopen OK');
+  await p.close();
+}
+(async()=>{
+  const browser=await chromium.launch({channel:'msedge',headless:true});
+  try {for(const mode of ['light','dark'])await verify(browser,mode);} finally {await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

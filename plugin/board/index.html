@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Multica 看板</title>
+  <link rel="stylesheet" href="/board/board.css">
+  <link rel="stylesheet" href="/board/reader.css">
+  <script defer src="/board/vendor/marked.js"></script>
+  <script defer src="/board/vendor/purify.js"></script>
+  <script defer src="/board/reader.js"></script>
+  <script defer src="/board/model.js"></script>
+  <script defer src="/board/bridge.js"></script>
+  <script defer src="/board/group-ui.js"></script>
+  <script defer src="/board/target-picker.js"></script>
+  <script defer src="/board/issue-actions.js"></script>
+  <script defer src="/board/setup.js"></script>
+  <script defer src="/board/board.js"></script>
+</head>
+<body>
+  <main>
+    <section id="cli-status" class="status-card" aria-labelledby="cli-status-title">
+      <header><img src="/board-icon.png" width="30" height="30" alt=""><div><strong id="cli-status-title">正在检测 CLI</strong><p id="cli-status-text" class="muted" role="status">检查版本和账号…</p></div><button type="button" id="cli-recheck" class="more-action">重新检测</button></header>
+      <p class="muted" id="account-result" role="status"></p>
+      <div id="profile-choice" hidden><label>当前看板使用的桌面配置<select id="profile-list"></select></label><button id="profile-apply" type="button" class="more-action">使用此实例并重试</button></div>
+      <div id="cli-help" hidden>
+        <p>网页登录不会自动同步到 CLI。请使用团队账号完成浏览器授权。</p>
+        <div id="server-choice" hidden>
+          <label>首次连接<select id="instance"><option value="cloud">Multica 云端</option><option value="self">自建实例</option></select></label>
+          <div id="custom-host" hidden><label>团队服务地址<input id="server" type="url" placeholder="https://…"></label><label>网页地址（默认同上）<input id="app-url" type="url" placeholder="https://…"></label></div>
+          <p class="muted">首次授权会调用官方 setup 初始化配置，可能启动 Multica 后台服务。</p>
+        </div>
+        <button id="cli-login" type="button" class="primary">登录 CLI</button>
+        <p class="muted" id="cli-wait" role="status"></p>
+        <details id="manual"><summary>备用 PowerShell 命令</summary><code id="cli-command"></code></details>
+      </div>
+      <details id="setup-details"><summary id="release-summary">CLI 版本与安装</summary>
+        <p id="install-dir" class="muted"></p><p id="release-result" role="status"></p>
+        <div class="status-actions"><button type="button" class="more-action" id="check-update">检查更新</button><a id="official" class="original" href="https://github.com/multica-ai/multica/releases/latest" rel="noopener" target="_blank">官方发布页 ↗</a></div>
+      </details>
+      <div class="status-actions"><button type="button" class="more-action" id="cli-download" hidden>下载独立 CLI</button><a id="cli-open-web" class="original" target="_blank" rel="noopener" hidden>打开网页 ↗</a></div>
+      <p id="install-result" role="status" hidden></p>
+    </section>
+    <div class="toolbar">
+      <label class="workspace"><span class="workspace-symbol" aria-hidden="true">▦</span><select id="workspace" aria-label="选择 Multica 工作区" disabled><option>工作区</option></select></label>
+      <button type="button" class="refresh" id="refresh" title="刷新看板" aria-label="刷新看板"><span aria-hidden="true">↻</span> 刷新</button>
+    </div>
+    <div class="roles" role="group" aria-label="看板视图">
+      <button type="button" data-role="personal" aria-pressed="true">使用者</button>
+      <button type="button" data-role="team" aria-pressed="false">团队管理者</button>
+    </div>
+    <p id="notice" class="notice" role="status" aria-live="polite">正在读取工作区…</p>
+    <section id="overview" hidden>
+      <header class="section-head"><div><h1 id="heading">我的工作</h1><p id="summary" class="muted"></p></div><time id="as-of" class="muted"></time></header>
+      <div id="personal-scope" class="scope" role="group" aria-label="个人任务范围">
+        <button type="button" data-scope="assigned" aria-pressed="true">我负责</button>
+        <button type="button" data-scope="created" aria-pressed="false">我创建</button>
+      </div>
+      <div class="metrics" id="metrics" role="group" aria-label="按指标筛选任务"></div>
+      <details id="loads" class="loads" open hidden><summary>负责人负载 <small>未完成任务</small></summary><div id="bars"></div></details>
+      <section aria-labelledby="list-heading" class="tasks">
+        <div class="section-head list-head"><h2 id="list-heading">任务列表</h2><span id="list-count" class="muted"></span><button type="button" id="group-mode" class="more-action" aria-pressed="false">批量派单</button></div>
+        <div id="group-picker" hidden><span id="group-selected" class="muted"></span></div>
+        <div id="group-compose" class="claim-box group-form" hidden></div>
+        <div class="filters"><input id="search" type="search" placeholder="搜索任务编号或标题" aria-label="搜索任务编号或标题"><select id="filter" aria-label="筛选任务"></select></div>
+        <div id="owner-filter" hidden><button id="clear-owner" type="button"></button></div>
+        <ul id="issues"></ul>
+        <p id="empty" class="empty" hidden></p>
+        <button id="empty-action" class="more" type="button" hidden>清除筛选并刷新</button>
+        <button id="show-more" class="more" type="button" hidden>显示更多任务</button>
+      </section>
+    </section>
+    <section id="detail" role="dialog" aria-label="任务详情" hidden>
+      <button id="back" class="back" type="button">← 返回任务列表</button>
+      <div id="detail-body"></div>
+    </section>
+  </main>
+</body>
+</html>

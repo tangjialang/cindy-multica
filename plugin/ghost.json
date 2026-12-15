@@ -1,0 +1,577 @@
+{
+  "schemaVersion": 3,
+  "minCindyVersion": "0.1.180",
+  "id": "multica-bridge",
+  "name": "Multica 看板",
+  "icon": "board-icon.png",
+  "readme": {"en": "INTRO.en.md", "zh-CN": "INTRO.zh-CN.md"},
+  "network": {"hosts":["api.github.com","github.com","release-assets.githubusercontent.com","objects.githubusercontent.com"]},
+  "description": "在 Cindy 侧栏查看 Multica 个人与团队工单、阅读文档、确认派单并跟踪结果。第三方 Windows 插件，支持云端和自建服务。欢迎通过介绍页的 GitHub 链接反馈问题、参与开发。",
+  "whenToUse": "Multica CLI 登录、版本更新检查、工作区成员、看板、工单承接、新建对话选择模型、项目和对话、伙伴、直连群聊与原话题回复回写。",
+  "command": "multica-bridge",
+  "version": "0.16.1",
+  "releaseNotes": "派单跟随当前看板工作区。切换后请重新选择并确认，已提交的任务继续跟踪原工单。修复 GitHub 附件跨域跳转造成的独立 CLI 下载失败。用户确认后逐跳校验域名，核对大小和 SHA-256。重新检测会同步当前版本并清除过期提示。多实例用户可在看板选择团队，账号状态与安装结果分开显示。",
+  "launch": "resident",
+  "fs": true,
+  "confirm": true,
+  "panel": {
+    "title": "Multica 看板",
+    "html": "board/index.html",
+    "position": "right"
+  },
+  "kind": "chip",
+  "entry": "main.js",
+  "tools": [
+    {
+      "name":"preview_group_dispatch",
+      "description":"预览指定工单的群聊消息。groupId（目录中的群）与 groupName（完整群名）二选一。发送须在看板另行确认。",
+      "parameters":{"type":"object","additionalProperties":false,"required":["workspaceId","issueIds"],"properties":{"workspaceId":{"type":"string","description":"用户明确指定且当前账号可访问的工作区 UUID。"},"groupId":{"type":"string","description":"来自承接目标目录的 Cindy 群 UUID。"},"groupName":{"type":"string","minLength":1,"maxLength":200,"description":"完整群名，重名时选择目录中的群 ID。"},"issueIds":{"type":"array","minItems":1,"maxItems":20,"uniqueItems":true,"items":{"type":"string"},"description":"同一工作区内所选工单 UUID。"}}}
+    },
+    {
+      "name":"write_group_reply_from_session",
+      "description":"将用户选定的一条群话题回复写回原工单并读回。先在当前对话用原生 read_group_messages 读取原群 UUID、原 thread_root_id、limit 20，再指定回复 ID。只接受此工单已有批次中以 [工单编号] 开头的回复。",
+      "parameters":{"type":"object","additionalProperties":false,"required":["workspaceId","issueId","sourceSessionId","replyId"],"properties":{"workspaceId":{"type":"string"},"issueId":{"type":"string","description":"原 Multica 工单 UUID。"},"sourceSessionId":{"type":"string","description":"刚读回原话题的现有 Cindy 对话 ID。"},"replyId":{"type":"string","description":"用户明确选定的原话题回复 ID。"}}}
+    },
+    {
+      "name":"list_dispatch_targets",
+      "description":"读取当前承接菜单的独立任务、项目、已有对话、伙伴，以及有直连服务时可用的群聊。groupSource 表示群服务状态。",
+      "parameters":{"type":"object","additionalProperties":false,"required":["workspaceId"],"properties":{"workspaceId":{"type":"string","description":"用户明确指定且当前账号可访问的工作区 UUID。"},"fresh":{"type":"boolean","description":"重新读取目标及群目录回执。"}}}
+    },
+    {
+      "name": "list_issues",
+      "description": "列出 Multica 工作区的一页看板任务，返回任务编号、标题、状态和下一页偏移量。多个工作区且未指定时返回可选工作区。",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Multica 工作区 UUID。账号仅有一个工作区时可省略。"
+          },
+          "status": {
+            "type": "string",
+            "description": "状态键，如 backlog、todo、in_progress、in_review、done、blocked、cancelled。自定义状态传工作区中的状态键。"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "每页条数，默认 20。"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647,
+            "description": "分页偏移量，首页为 0。"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "get_issue",
+      "description": "读取指定 Multica 任务的当前状态，可在更新结果不明确时查询。",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Multica 工作区 UUID。账号仅有一个工作区时可省略。"
+          },
+          "issue": {
+            "type": "string",
+            "description": "任务编号（如 ABC-123）或完整 UUID。"
+          }
+        },
+        "required": [
+          "issue"
+        ]
+      }
+    },
+    {
+      "name": "search_issues",
+      "description": "搜索 Multica 任务标题、描述和评论内容，返回任务摘要。编号搜索可能匹配其他前缀；如需读取准确编号请使用 get_issue。",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Multica 工作区 UUID。账号仅有一个工作区时可省略。"
+          },
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "标题、描述或评论中要查找的文字。"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "最多返回的条数，默认 20。"
+          },
+          "includeClosed": {
+            "type": "boolean",
+            "description": "是否包括已完成和已取消的任务，默认 false。"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    },
+    {
+      "name": "set_issue_status",
+      "description": "仅当用户明确要求修改指定任务的状态时调用。使用 --no-start 更新，并独立读回当前状态。只有 confirmed 为 true 才可报告状态已确认。",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Multica 工作区 UUID。账号仅有一个工作区时可省略。"
+          },
+          "issue": {
+            "type": "string",
+            "description": "任务编号（如 ABC-123）或完整 UUID。"
+          },
+          "status": {
+            "type": "string",
+            "description": "状态键，如 backlog、todo、in_progress、in_review、done、blocked、cancelled。自定义状态传工作区中的状态键。"
+          }
+        },
+        "required": [
+          "issue",
+          "status"
+        ]
+      }
+    },
+    {
+      "name": "sync_dispatch",
+      "description": "仅在用户明确指定工作区、工单、标签和伙伴时检查。首次派发还需用户明确确认并设置 confirmed 为 true。用原配置再次检查，完成时按执行回执匹配当轮回复，写回同一任务的评论并读回。",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "用户明确指定且当前账号可访问的工作区 UUID。"
+          },
+          "issueId": {
+            "type": "string",
+            "description": "明确配置的 Multica 任务 UUID。"
+          },
+          "confirmed": {"type":"boolean","description":"仅在用户已确认本次派单时传 true。"},
+          "labelId": {
+            "type": "string",
+            "description": "约定为派单信号的 Multica 标签 UUID。"
+          },
+          "teammateId": {
+            "type": "string",
+            "description": "明确配置的本机 Cindy 伙伴 ID。"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "issueId",
+          "labelId",
+          "teammateId"
+        ]
+      }
+    },
+    {
+      "name": "create_issue",
+      "description": "按用户明确要求创建无负责人的 backlog 任务，并读回核对。",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Multica 工作区 UUID。账号仅有一个工作区时可省略。"
+          },
+          "title": {
+            "type": "string",
+            "description": "单行任务标题。",
+            "minLength": 1,
+            "maxLength": 250
+          },
+          "description": {
+            "type": "string",
+            "description": "任务描述，可以多行。",
+            "maxLength": 16000
+          }
+        },
+        "required": [
+          "title"
+        ]
+      }
+    },
+    {
+      "name": "update_issue",
+      "description": "按用户明确要求编辑任务标题、描述、状态或优先级，使用 --no-start 并独立读回。项目组只有在派单时获得明确字段授权后，才可调用此入口修改原工单状态或优先级。",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Multica 工作区 UUID。账号仅有一个工作区时可省略。"
+          },
+          "issue": {
+            "type": "string",
+            "description": "任务编号或完整 UUID。"
+          },
+          "title": {
+            "type": "string",
+            "description": "单行任务标题。",
+            "minLength": 1,
+            "maxLength": 250
+          },
+          "description": {
+            "type": "string",
+            "description": "任务描述，可以多行。",
+            "maxLength": 16000
+          },
+          "descriptionRevision": {
+            "type": "integer",
+            "description": "编辑所依据的描述版本。",
+            "minimum": 0
+          },
+          "status": {
+            "type": "string",
+            "description": "要写入的工作区状态键。"
+          },
+          "priority": {
+            "type": "string",
+            "enum": ["none", "urgent", "high", "medium", "low"],
+            "description": "要写入的优先级。"
+          }
+        },
+        "required": [
+          "issue"
+        ]
+      }
+    },
+    {
+      "name": "assign_issue",
+      "description": "按用户明确要求设置或取消 Multica 负责人并读回。设置时使用 --no-start，且须使用已核实的成员、Agent 或小队 UUID。",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Multica 工作区 UUID。账号仅有一个工作区时可省略。"
+          },
+          "issue": {
+            "type": "string",
+            "description": "任务编号或完整 UUID。"
+          },
+          "assigneeId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "负责人 UUID。明确要求取消分配时传 null。"
+          }
+        },
+        "required": [
+          "issue",
+          "assigneeId"
+        ]
+      }
+    },
+    {
+      "name": "list_issue_comments",
+      "description": "列出任务评论的根帖摘要，或读取指定讨论串的近期回复。",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Multica 工作区 UUID。账号仅有一个工作区时可省略。"
+          },
+          "issue": {
+            "type": "string",
+            "description": "任务编号或完整 UUID。"
+          },
+          "threadId": {
+            "type": "string",
+            "description": "讨论串评论 UUID。省略时列根帖摘要。"
+          },
+          "tail": {
+            "type": "integer",
+            "description": "指定讨论串时返回的近期回复数。",
+            "minimum": 0,
+            "maximum": 25
+          }
+        },
+        "required": [
+          "issue"
+        ]
+      }
+    },
+    {
+      "name": "add_issue_comment",
+      "description": "按用户明确要求发评论或回复，自动取消通知类提及并通过幂等键写入，随后读回确认。",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Multica 工作区 UUID。账号仅有一个工作区时可省略。"
+          },
+          "issue": {
+            "type": "string",
+            "description": "任务编号或完整 UUID。"
+          },
+          "text": {
+            "type": "string",
+            "description": "评论正文。",
+            "minLength": 1,
+            "maxLength": 8000
+          },
+          "parentId": {
+            "type": "string",
+            "description": "要回复的评论 UUID。发新根帖时省略。"
+          },
+          "requestId": {
+            "type": "string",
+            "description": "用于区分用户明确要求的独立评论。同一次操作重试沿用原值。"
+          }
+        },
+        "required": [
+          "issue",
+          "text"
+        ]
+      }
+    },
+    {
+      "name": "list_multica_catalog",
+      "description": "查询 Multica 资源目录。workspace 为账号下的工作区，member 为指定工作区的成员，返回用户 ID、姓名及角色。",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "type": "string",
+            "enum": [
+              "workspace",
+              "member",
+              "issue-status",
+              "label",
+              "property",
+              "view",
+              "workflow",
+              "agent",
+              "squad",
+              "skill",
+              "quick-action",
+              "autopilot",
+              "project",
+              "repo",
+              "doc",
+              "runtime"
+            ]
+          },
+          "workspaceId": {
+            "type": "string",
+            "description": "Multica 工作区 UUID。账号仅有一个工作区时可省略。"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "最多返回的记录数。"
+          }
+        },
+        "required": [
+          "category"
+        ]
+      }
+    },
+    {
+      "name": "list_issue_runs",
+      "description": "读取指定 Multica 任务的运行历史。可限定为正在处理或排队的运行。",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Multica 工作区 UUID。账号仅有一个工作区时可省略。"
+          },
+          "issue": {
+            "type": "string",
+            "description": "任务编号或完整 UUID。"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "最多返回的记录数。"
+          }
+        },
+        "required": [
+          "issue"
+        ]
+      }
+    },
+    {
+      "name": "get_inbox_count",
+      "description": "读取指定 Multica 工作区的未读通知数量，不变更通知。",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Multica 工作区 UUID。账号仅有一个工作区时可省略。"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "check_multica_cli_update",
+      "description": "读取本机 Multica CLI 版本并向 GitHub 查询官方最新稳定版，比较版本并返回匹配的下载地址。不下载、不安装。",
+      "parameters": {"type":"object","properties":{},"additionalProperties":false,"required":[]}
+    },
+    {
+      "name": "get_multica_version",
+      "description": "查看本机 Multica CLI 版本、构建和平台。",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "get_multica_daemon_status",
+      "description": "查询当前桌面配置的本机 Multica Daemon 状态，不启动或停止进程。",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "get_multica_user_profile",
+      "description": "查看当前 Multica 登录账号的个人资料摘要，不包含邮箱。",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "get_multica_cli_onboarding",
+      "description": "检查本机 Multica CLI 来源、版本和认证状态，并返回官方发布页和授权指引。只读，不下载、不安装、不修改 PATH 或凭据。",
+      "parameters": {"type":"object","additionalProperties":false,"properties":{},"required":[]}
+    },
+    {
+      "name": "multica_cli_account",
+      "description": "查看 Multica CLI 登录状态和当前配置摘要，或取得登录、初始化、更新步骤。不会修改登录状态。",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": [
+              "auth",
+              "config",
+              "login",
+              "setup",
+              "update"
+            ]
+          }
+        },
+        "required": [
+          "operation"
+        ]
+      }
+    },
+    {
+      "name": "get_multica_chat_history",
+      "description": "尝试查看当前有权限的 Multica 聊天上下文。仅支持 Multica 提供的当前对话身份。",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Multica 工作区 UUID。账号仅有一个工作区时可省略。"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 25
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "list_multica_environments",
+      "description": "查询当前 Multica Daemon 任务的环境。没有 Daemon 任务上下文时返回说明。",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Multica 工作区 UUID。账号仅有一个工作区时可省略。"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "download_multica_attachment",
+      "description": "通过附件 UUID 下载不超过 512 KiB 的附件。使用 ghost_call 顶层 save_dir 指定用户选定的保存目录。",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "description": "Multica 工作区 UUID。账号仅有一个工作区时可省略。"
+          },
+          "attachmentId": {
+            "type": "string",
+            "description": "Multica 附件 UUID。"
+          }
+        },
+        "required": [
+          "attachmentId"
+        ]
+      }
+    }
+  ],
+  "node": {
+    "entry": "node/worker.cjs",
+    "protocol": "json-rpc-stdio",
+    "lifecycle": "on-demand",
+    "idleTimeoutSeconds": 120
+  },
+  "agent": {
+    "tasks": true,
+    "targets": true,
+    "delegation": true,
+    "hostTools": [
+      "history"
+    ]
+  }
+}

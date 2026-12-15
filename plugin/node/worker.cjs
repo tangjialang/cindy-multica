@@ -1,0 +1,56 @@
+const readline = require('node:readline');
+const { operations, MulticaError, withCliContext } = require('./multica.cjs');
+const dispatch = require('./dispatch.cjs');
+const dashboard = require('./dashboard.cjs');
+const groupCli = require('./cindy-groups.cjs');
+const issueWrites = new Set(['create_issue','update_issue','set_issue_status','assign_issue','add_issue_comment','writeDispatchResult']);
+const methods = { ...operations, ...require('./issue-editor.cjs'), ...require('./issue-comments.cjs'),
+  boardDiscussion: require('./reader.cjs').boardDiscussion,
+  boardDocument: require('./reader.cjs').boardDocument,
+  cliLocal:require('./cli-install.cjs').localInfo,
+  verifyDispatchProfile:({expected})=>{
+    if(require('./multica.cjs').currentProfile()!==expected)throw new MulticaError('MULTICA_ACCOUNT_CHANGED','派单账号与看板配置不一致，请先核对账号。');
+    return true;
+  },
+  installCli:require('./cli-install.cjs').installCli,
+  boardBeginLogin:require('./cli-login.cjs').beginLogin,
+  boardLoginStatus: () => require('./desktop-tools.cjs').get_multica_cli_onboarding(),
+  ...require('./catalog.cjs'), ...require('./desktop-tools.cjs'), ...dashboard.reads, ...dispatch,
+  groupCliDirectory: groupCli.directory,
+  groupCliSend: params => groupCli.call('send', params),
+  groupCliResolve: params => groupCli.call('resolve', params),
+  groupCliReplies: params => groupCli.call('replies', params) };
+
+function reply(id, payload) {
+  process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, ...payload }) + '\n');
+}
+
+const input = readline.createInterface({ input: process.stdin });
+input.on('line', async (line) => {
+  let request;
+  try {
+    request = JSON.parse(line);
+  } catch {
+    reply(null, { error: { code: -32700, message: 'Parse error' } });
+    return;
+  }
+  const { id, method, params } = request ?? {};
+  if (!Object.hasOwn(methods, method)) {
+    reply(id ?? null, { error: { code: -32601, message: 'Method not found' } });
+    return;
+  }
+  try {
+    const { _boardProfile='', ...input }=params??{};
+    const result = await withCliContext(() => methods[method](input),_boardProfile);
+    reply(id, { result: { ok: true, result } });
+  } catch (error) {
+    const known = error instanceof MulticaError;
+    reply(id, { result: {
+      ok: false,
+      errorCode: known ? error.code : 'MULTICA_INTERNAL',
+      message: known ? error.message : 'Multica 操作出现意外错误，请读取任务状态确认。'
+    } });
+  } finally {
+    if (issueWrites.has(method) || ['installCli','boardBeginLogin'].includes(method)) dashboard.invalidate();
+  }
+});

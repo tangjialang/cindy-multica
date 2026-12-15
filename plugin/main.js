@@ -1,0 +1,357 @@
+const tools = new Set(['list_issues', 'get_issue', 'search_issues', 'set_issue_status',
+  'create_issue', 'update_issue', 'assign_issue', 'list_issue_comments', 'add_issue_comment',
+  'list_multica_catalog', 'list_issue_runs', 'get_inbox_count', 'get_multica_version',
+  'get_multica_daemon_status', 'get_multica_user_profile', 'multica_cli_account', 'get_multica_cli_onboarding',
+  'get_multica_chat_history', 'list_multica_environments']);
+const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+
+function dispatchError(code, message) {
+  return Object.assign(new Error(message), { code });
+}
+
+async function worker(method, params, callId) {
+  const response = await cindy.node.request({ method, params, callId, timeoutMs: 45000 });
+  if (!response.ok) throw dispatchError('MULTICA_WORKER_FAILED', '无法调用 Multica 插件进程。');
+  if (!response.result.ok) throw dispatchError(response.result.errorCode, response.result.message);
+  return response.result.result;
+}
+
+const boardChannel = new BroadcastChannel('multica-bridge-board');
+const boardReads = new Set(['boardRelease','boardOverview', 'boardWorkspaces', 'boardContext', 'boardPage', 'boardLoginStatus']);
+const readerMethods = new Set(['boardDetail','boardDiscussion','boardDocument']);
+const boardActions = new Set(['boardInstall','boardBeginLogin','boardClaim', 'boardRetryClaim', 'boardBatchClaim', 'openBoardIssue',
+  'groupPreview', 'groupSend', 'groupReplies', 'groupWriteReply']);
+const pendingBoardReads = new Set();
+// One handle per successful overview, never a process-wide active workspace.
+const views = new Map();
+function dispatchGuard(params, method) {
+  const view = views.get(params?.viewId);
+  function current() {
+    if (!view || views.get(params.viewId) !== view || params.workspaceId !== view.workspaceId ||
+        params._boardProfile !== view.profile) {
+      throw dispatchError('MULTICA_VIEW_CHANGED', '看板已切换，请重新选择并确认。');
+    }
+  }
+  current();
+  if (['boardClaim','boardRetryClaim','boardBatchClaim','groupSend','groupWriteReply'].includes(method) && params.confirmed !== true)
+    throw dispatchError('MULTICA_CONFIRM_REQUIRED','请先确认本次操作。');
+  return {current, accountId:view.accountId, async verify() {
+    current();
+    if (!view.accountId || await worker('dispatchAccount', {_boardProfile:view.profile}) !== view.accountId)
+      throw dispatchError('MULTICA_ACCOUNT_CHANGED', '无法核对看板账号，请刷新后重新选择。');
+    await requireDispatchWorkspace(view.workspaceId, true, view.profile);
+    current();
+  }};
+}
+boardChannel.onmessage = async ({ data }) => {
+  if (data?.type === 'releaseView') { views.delete(data.viewId); return; }
+  const read = data?.type === 'read' && (boardReads.has(data.method) || readerMethods.has(data.method) || ['boardClaimState','boardDestinations','boardReady','boardBatchProgress','groupReadStatus','groupStatus'].includes(data.method));
+  if ((!read && !(data?.type === 'action' && boardActions.has(data.method))) || typeof data.id !== 'string' || data.id.length > 80) return;
+  const { id, method, params } = data;
+  boardChannel.postMessage({ type: 'accepted', id });
+  if (pendingBoardReads.has(id)) return;
+  pendingBoardReads.add(id);
+  try {
+    let result;
+    let guard;
+    if (!boardReads.has(method) && !['boardBeginLogin','boardReady','openBoardIssue','boardInstall'].includes(method)) {
+      guard = dispatchGuard(params,method);
+      if (params._boardProfile) await worker('verifyDispatchProfile',{expected:params._boardProfile,_boardProfile:params._boardProfile});
+      if (!read || params._boardProfile) await guard.verify();
+      guard.current();
+    }
+    if (method === 'boardRelease') result=await checkCliUpdate();
+    else if(method==='boardInstall') result=await installFromRelease(params);
+    else if (method === 'boardReady') result = true;
+    else if (readerMethods.has(method)) result = await worker(method, {...params, expectedAccount:guard.accountId});
+    else if (method === 'boardClaimState') result = await (await loadClaims()).inspect(params);
+    else if (method === 'boardClaim') result = await (await loadClaims()).accept(params,{guard});
+    else if (method === 'boardRetryClaim') result = await (await loadClaims()).retry(params,guard);
+    else if (method === 'boardDestinations') result = await (await loadClaims()).destinations(params.workspaceId,params.fresh===true,params.progressive===true,params._boardProfile);
+    else if (method === 'boardBatchClaim') result = await (await loadClaims()).batchAccept(params,guard);
+    else if (method === 'boardBatchProgress') result = await (await loadClaims()).batchProgress(params);
+    else if (method === 'groupReadStatus') result = await (await loadClaims()).groups.readStatus(params);
+    else if (method === 'groupPreview') result = await (await loadClaims()).previewGroup(params);
+    else if (method === 'groupSend') result = await (await loadClaims()).sendGroup(params,guard);
+    else if (method === 'groupStatus') result = await (await loadClaims()).groups.status(params);
+    else if (method === 'groupReplies') result = await (await loadClaims()).groups.replies(params);
+    else if (method === 'groupWriteReply') result = await (await loadClaims()).writeGroupReply(params,guard);
+    else result = await worker(method, params ?? {});
+    if (method === 'boardOverview' && result.workspace) {
+      const accountId = result.context?.self?.split('/')[1];
+      views.set(id, {workspaceId:result.workspace.id, profile:params._boardProfile, accountId});
+      result = {...result, viewId:id};
+    }
+    guard?.current();
+    boardChannel.postMessage({ type: 'result', id, result });
+  } catch (error) {
+    const message = error.code ? error.message : 'Multica 操作未确认，请检查本机登录并刷新。';
+    boardChannel.postMessage({ type: 'result', id, error: message, code:error.code });
+  } finally {
+    pendingBoardReads.delete(id);
+  }
+};
+
+async function requireDispatchWorkspace(workspaceId, fresh = false, _boardProfile) {
+  if (typeof workspaceId !== 'string' || !uuid.test(workspaceId) ||
+      !(await worker('boardWorkspaces', {fresh,_boardProfile})).some(space => space.id === workspaceId)) {
+    throw dispatchError('MULTICA_WORKSPACE_DENIED', '请核对当前账号的工作区访问权限。');
+  }
+}
+
+async function findDispatchReply(taskId, outputMessageId, executionId, startedAt) {
+  // Only the assistant message identified by the terminal receipt can leave Cindy.
+  let cursor;
+  const cursors = new Set();
+  for (;;) {
+    const response = await cindy.host.call('cindy_helper', 'get_chat_history', {
+      session_ids: [taskId], roles: ['assistant'], limit: 25, order: 'desc',
+      ...(startedAt ? { from: new Date(startedAt - 60000).toISOString() } : {}),
+      include_rewound: false, include_full_history: false, ...(cursor ? { cursor } : {})
+    });
+    if (response.isError) {
+      throw dispatchError('CINDY_HISTORY_REJECTED', '宿主拒绝了指定委派任务的历史读取。');
+    }
+    const history = Array.isArray(response.structuredContent?.messages) ? response.structuredContent
+      : JSON.parse(response.content.find((item) => item.type === 'text').text);
+    if (!Array.isArray(history.messages)) {
+      throw dispatchError('CINDY_HISTORY_UNAVAILABLE', '宿主未返回指定委派任务的历史消息。');
+    }
+    const match = history.messages.find((row) => row.sessionId === taskId && row.role === 'assistant' &&
+      row.agentMeta?.replyToClientId === executionId && (outputMessageId
+        ? row.clientId === outputMessageId || row.id === outputMessageId
+        : row.agentMeta?.assistantPhase === 'final_answer' && row.agentMeta?.turnCompleted === true));
+    if (typeof match?.content === 'string' && match.content.trim()) return match.content;
+    if (!history.nextCursor || cursors.has(history.nextCursor)) break;
+    cursor = history.nextCursor;
+    cursors.add(cursor);
+  }
+  if (!outputMessageId) return null;
+  throw dispatchError('CINDY_DELEGATION_REPLY_UNAVAILABLE', '宿主未提供与该委派回执匹配的最终回复。');
+}
+
+let claims;
+function loadClaimScript(path) {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = path;
+    script.onerror = () => reject(dispatchError('CINDY_CLAIM_UNAVAILABLE', '无法加载任务承接功能。'));
+    script.onload = resolve;
+    document.head.append(script);
+  });
+}
+
+function loadClaims() {
+  if (!claims) {
+    claims = Promise.all(['/claim-service.js', '/isolated-task.js', '/group-relay.js', '/group-delivery.js', '/group-store.js'].map(loadClaimScript)).then(async () => {
+      const fingerprint = async (text) => {
+        const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+        return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
+      };
+      const isolated = createIsolatedTasks({ tasks: cindy.tasks, worker, requireWorkspace: requireDispatchWorkspace, fingerprint });
+      const live = {directory: args=>worker('groupCliDirectory', args), resolve: args=>worker('groupCliResolve',args),
+        send: args=>worker('groupCliSend',args), replies: args=>worker('groupCliReplies',args)};
+      const groups = createGroupDelivery({ storage:localStorage, durable:createGroupStore(cindy), live, worker,
+        displayAccount:(fresh,_boardProfile)=>worker('boardAccount',{fresh,_boardProfile}), requireWorkspace:requireDispatchWorkspace,
+        relay:createGroupRelay(cindy), fingerprint, newId:()=>crypto.randomUUID() });
+      await groups.restore();
+      const service = createClaims({ host: cindy, storage: localStorage, worker, isolated, groups,
+        requireWorkspace: requireDispatchWorkspace, readReply: findDispatchReply });
+      service.restore();
+      return service;
+    }).catch((error) => { claims = null; throw error; });
+  }
+  return claims;
+}
+// Reconcile explicitly accepted jobs on startup. Other tools work independently.
+loadClaims().catch(() => {});
+
+const releases = 'https://github.com/multica-ai/multica/releases';
+function compareRelease(local, tag) {
+  const version = /^v?(\d+)\.(\d+)\.(\d+)(-[\w.-]+)?(?:\+[\w.-]+)?$/;
+  const a = version.exec(local), b = version.exec(tag);
+  if (!a || !b || b[4]) return null;
+  for (let i=1; i<=3; i++) {
+    if (+a[i] !== +b[i]) return +a[i] < +b[i];
+  }
+  return Boolean(a[4]);
+}
+
+// GitHub release v0.15.1 assets checked 2026-12-15. These are NOT a latest-version claim.
+const knownWindows={
+  amd64:[9084347,'0fcb9313b482e535d7b62f6bd7e017b18b2e424283212862a34e6522606edff1'],
+  arm64:[8091407,'43ef3cfaa9ab4cfe15399da4abe9d2799360f909c47f73760042e3ed6f52f383']
+};
+async function checkCliUpdate(callId) {
+  const local=await worker('cliLocal',{},callId);
+  const base={currentVersion:local.version||null, cliSource:local.cliSource, os:local.os, arch:local.arch,
+    releaseUrl:releases+'/latest', downloadUrl:null, latestVersion:null, updateAvailable:null};
+  let status;
+  try {
+    const r=await cindy.fetch({...(callId?{callId}:{}),url:'https://api.github.com/repos/multica-ai/multica/releases/latest',
+      method:'GET',timeoutMs:14000,headers:{Accept:'application/vnd.github+json','User-Agent':'Cindy-Multica-Bridge/0.16.1'}});
+    status=r.status;
+    if(!r.ok || status!==200 || r.truncated) throw Error();
+    const data=JSON.parse(r.body), tag=data.tag_name;
+    if(data.draft||data.prerelease||!/^v?\d+\.\d+\.\d+$/.test(tag))throw Error();
+    const latestVersion=tag.replace(/^v/,''), name='multica-cli-'+latestVersion+'-'+local.os+'-'+local.arch+'.zip';
+    const url=releases+'/download/'+tag+'/'+name;
+    const assets=data.assets.filter(a=>a.name===name && a.browser_download_url===url);
+    const asset=assets.length===1?assets[0]:null;
+    const trusted=local.supported && /^sha256:[a-f0-9]{64}$/.test(asset?.digest) && Number.isSafeInteger(asset.size) && asset.size>=1024 && asset.size<=67108864;
+    const updateAvailable=compareRelease(local.version,tag);
+    return {...base,source:'github-api',latestVersion,updateAvailable,releaseUrl:releases+'/tag/'+tag,
+      downloadUrl:asset?url:null,sha256:trusted?asset.digest.slice(7):null,bytes:trusted?asset.size:null,
+      message:!trusted?'未找到带校验值的匹配安装包，请重试或查看官方发布页。':!local.available?'可安装独立 CLI。':
+        updateAvailable===null?'无法比较本机版本。':updateAvailable?'有新版可用。':'当前版本无需更新。'};
+  }catch{
+    const reason=(status?'GitHub HTTP '+status+'。':'无法连接 GitHub。')+'暂时无法确认最新版。';
+    const pin=knownWindows[local.arch];
+    if((!status||status===403||status===429||status>=500) && local.supported && local.os==='windows' && Array.isArray(pin) &&
+       (!local.available || compareRelease('0.15.1',local.version)===false)){
+      const [bytes,sha256]=pin;
+      return {...base,status,bytes,sha256,source:'verified-release',installVersion:'0.15.1',
+        downloadUrl:releases+'/download/v0.15.1/multica-cli-0.15.1-windows-'+local.arch+'.zip',
+        message:reason+'可安装已核验版本 0.15.1，或稍后重试在线检查。'};
+    }
+    return {...base,status,message:reason+'请检查网络或稍后重试，当前 CLI 不受影响。'};
+  }
+}
+
+let installing=false;
+let progress;
+function verifyReceipt(dl,sha256,bytes){
+  if(dl?.cancelled)throw dispatchError('CANCELLED','已取消下载，现有 CLI 未更改。');
+  if(!dl?.ok){
+    const phase=progress?.last;
+    if(phase==='verifying')throw dispatchError('VERIFY','宿主校验未通过，请重新获取官方包。');
+    if(phase==='downloading'||phase==='retrying')throw dispatchError('TRANSFER','传输中断，请检查网络、代理及 GitHub 附件域名后重试。');
+    throw dispatchError('DOWNLOAD','宿主未完成下载，请核对 GitHub 连接、附件域名权限及下载缓存后重试。');
+  }
+  if(dl.bytes!==bytes)throw dispatchError('SIZE','下载长度与官方记录不符，已停止安装。');
+  if(dl.sha256!==sha256)throw dispatchError('HASH','下载摘要与官方 SHA-256 不符，已停止安装。');
+  if(typeof dl.token!=='string'||!dl.token)throw dispatchError('TICKET','缺少下载文件票据，请重新下载。');
+}
+async function installFromRelease({version}) {
+  if(installing)throw dispatchError('BUSY','安装正在进行。');
+  installing=true;
+  try {
+    if(!cindy.downloads?.start||!cindy.confirm)throw dispatchError('UNSUPPORTED','当前宿主不支持确认和下载，请更新 Cindy。');
+    const release=await checkCliUpdate();
+    if(!release.sha256 || !release.downloadUrl)throw dispatchError('RELEASE',release.message);
+    if(version!==(release.latestVersion||release.installVersion))throw dispatchError('RELEASE','官方版本已变化，请重新检查。');
+    const info=await worker('cliLocal',{});
+    if(info.cliSource==='configured')throw dispatchError('CONFIGURED','请自行更新显式指定的 CLI。');
+    if(info.version && compareRelease(version,info.version))throw dispatchError('OLDER','已保留本机较新版本。');
+    const {sha256,bytes,arch}=release;
+    // Cindy 0.1.180 download grants are single-host. Get explicit consent for both
+    // hosts, then use the declared-host downloader, which checks each redirect.
+    const answer=await cindy.confirm({body:'从 github.com（跳转到 release-assets.githubusercontent.com）下载 '+release.downloadUrl.split('/').pop()+'（'+bytes+' 字节）。核对 SHA-256 后安装到 '+info.targetDir+' 并切换本插件使用的 CLI。保留桌面版、PATH 和登录。',confirmText:'下载并安装',cancelText:'取消'});
+    if(!answer?.ok)throw dispatchError('CONFIRM','未取得确认，请关闭其他确认窗口并稍后重试。');
+    if(answer.confirmed!==true)throw dispatchError('CANCELLED','已取消，未更改 CLI。');
+    const id='multica-'+arch+'-'+sha256;
+    progress={id};
+    let dl;
+    try{dl=await cindy.downloads.start({id,url:release.downloadUrl,sha256,bytes});}
+    catch{throw dispatchError('TRANSFER','宿主下载连接中断，请重新检测后再试。');}
+    verifyReceipt(dl,sha256,bytes);
+    let response;
+    try{response=await cindy.node.request({method:'installCli',params:{version,arch,sha256,bytes},downloadTokens:{archive:dl.token},timeoutMs:60000});}
+    catch{throw dispatchError('INSTALL','安装进程未返回，请先重新检测。');}
+    if(!response?.ok)throw dispatchError('HANDOFF','宿主未能把文件交给安装进程，请重新检测并重试。');
+    if(!response.result?.ok)throw dispatchError('INSTALL',response.result?.errorCode==='MULTICA_INSTALL_FAILED'?response.result.message:'安装未确认，请重新检测。');
+    return response.result.result;
+  }finally{installing=false;progress=null;}
+}
+
+cindy.onHostMessage(async (msg) => {
+  if(msg.name==='download-progress' && progress && msg.data?.id===progress.id && ['queued','downloading','verifying','retrying'].includes(msg.data.phase)) progress.last=msg.data.phase;
+  if (msg.type !== 'tool-call') return;
+  if (msg.tool === 'check_multica_cli_update') {
+    let reply;
+    try { reply = {ok:true,result:await checkCliUpdate(msg.callId)}; }
+    catch (e) { reply = {ok:false,errorCode:e.code || 'MULTICA_CLI_FAILED',message:e.code ? e.message : '无法读取本机 CLI 版本。'}; }
+    await cindy.send({type:'tool-result',callId:msg.callId,...reply});
+    return;
+  }
+  if (['write_group_reply_from_session','list_dispatch_targets','preview_group_dispatch'].includes(msg.tool)) {
+    try {
+      const claims = await loadClaims();
+      const ws = msg.args?.workspaceId;
+      let result;
+      if (msg.tool === 'write_group_reply_from_session') result = await claims.writeSessionReply(msg.args);
+      else if (msg.tool === 'list_dispatch_targets') result = await claims.destinations(ws,msg.args.fresh===true);
+      else {
+        const draft = await claims.previewGroup(msg.args);
+        result = {outcome:'preview',groupName:draft.groupName,count:draft.count,text:draft.text};
+      }
+      await cindy.send({type:'tool-result',callId:msg.callId,ok:true,result});
+    } catch (error) {
+      await cindy.send({type:'tool-result',callId:msg.callId,ok:false,errorCode:error.code || 'CINDY_TARGETS_UNAVAILABLE',
+        message:error.code ? error.message : '无法读取承接目录。'});
+    }
+    return;
+  }
+  if (msg.tool === 'download_multica_attachment') {
+    let reply;
+    try {
+      const deposit = msg.args?.save_deposit;
+      if (typeof deposit?.token !== 'string') {
+        throw dispatchError('MULTICA_ATTACHMENT_DESTINATION_REQUIRED', '请选择保存目录，并通过 ghost_call 的 save_dir 交给插件。');
+      }
+      const { content, ...result } = await worker('fetchAttachment', msg.args ?? {}, msg.callId);
+      if (content !== undefined) {
+        const saved = await cindy.fs({ op: 'write', root: 'save', token: deposit.token,
+          path: result.filename, content, encoding: 'base64' });
+        if (!saved.ok) {
+          throw dispatchError(saved.errorCode ?? 'MULTICA_ATTACHMENT_SAVE_FAILED', saved.message ?? 'Cindy 未能将附件保存到指定目录。');
+        }
+        result.path = saved.path ?? result.filename;
+        result.directory = deposit.dir_name;
+      }
+      reply = { ok: true, result };
+    } catch (error) {
+      reply = { ok: false, errorCode: error.code ?? 'MULTICA_ATTACHMENT_FAILED',
+        message: error.code ? error.message : 'Multica 附件未能保存，请检查附件权限或当前任务工作目录。' };
+    }
+    await cindy.send({ type: 'tool-result', callId: msg.callId, ...reply });
+    return;
+  }
+  if (msg.tool === 'sync_dispatch') {
+    let reply;
+    try {
+      reply = { ok: true, result: await (await loadClaims()).accept(msg.args ?? {}, { labeled: true, callId: msg.callId, guard:{current(){}, async verify(){
+        if (msg.args?.confirmed !== true) throw dispatchError('MULTICA_CONFIRM_REQUIRED','请明确确认工单和伙伴后再派单。');
+        await requireDispatchWorkspace(msg.args.workspaceId, true);
+      }} }) };
+    } catch (error) {
+      reply = { ok: false, errorCode: error.code ?? 'CINDY_DISPATCH_FAILED',
+        message: ['MULTICA_WORKSPACE_DENIED','MULTICA_CONFIRM_REQUIRED'].includes(error.code)
+          ? error.message : '派单检查未完成。请按原配置检查回执。' };
+    }
+    await cindy.send({ type: 'tool-result', callId: msg.callId, ...reply });
+    return;
+  }
+  if (!tools.has(msg.tool)) return;
+
+  let reply;
+  try {
+    const response = await cindy.node.request({
+      method: msg.tool,
+      params: msg.args ?? {},
+      callId: msg.callId,
+      timeoutMs: 55000
+    });
+    if (!response.ok) throw new Error('Worker request failed');
+    reply = response.result;
+  } catch {
+    reply = {
+      ok: false,
+      errorCode: 'MULTICA_WORKER_FAILED',
+      message: ['set_issue_status', 'create_issue', 'update_issue', 'assign_issue', 'add_issue_comment'].includes(msg.tool)
+        ? 'Multica 插件连接中断，写入结果未确认。请先读取任务或评论核对。'
+        : '无法调用 Multica 插件，请检查插件是否已启用。'
+    };
+  }
+  await cindy.send({ type: 'tool-result', callId: msg.callId, ...reply });
+});
