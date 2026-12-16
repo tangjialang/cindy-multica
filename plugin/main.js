@@ -288,6 +288,18 @@ cindy.onHostMessage(async (msg) => {
   const {session_context:context,...args}=msg.args || {};
   // Never forward the host's session metadata or working directory to CLI tools.
   msg={...msg,args};
+  if (msg.tool==='reference_picker') {
+    let result;
+    try {
+      if (!msg.callId || context?.archived || context?.hidden) throw Error();
+      const data=await worker('referencePicker',args,msg.callId);
+      result={content:[],structuredContent:data};
+    } catch {
+      result={isError:true,content:[{type:'text',text:'请检查授权、实例和工作区后重新打开工单选择器。'}]};
+    }
+    await cindy.send({type:'tool-result',callId:msg.callId,ok:true,result});
+    return;
+  }
   if (['get_dispatch_status','preview_cindy_dispatch','confirm_cindy_dispatch'].includes(msg.tool)) {
     let reply;
     try {

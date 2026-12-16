@@ -1,0 +1,43 @@
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const {randomUUID}=require('node:crypto');
+const fixture=require('./dispatch-host.cjs');
+
+module.exports=async function create(){
+  const f=fixture();
+  await f.start();
+  f.profiles=['demo'];
+  f.allowed=f.spaces.slice(0,1);
+  const [space]=f.spaces;
+  Object.assign(space,{name:'示例工作区',slug:'demo'});
+  Object.assign(f.issues[0],{identifier:'EX-12',title:'检查移动端导航布局',description:'private sample'});
+  let profile;
+  const rows=workspaceId=>f.issues.filter(i=>i.workspace_id===workspaceId);
+  const mod={exports:{}};
+  const deps={
+    'node:crypto':require('node:crypto'),
+    './multica.cjs':{
+      UUID:require('../../plugin/node/multica.cjs').UUID,
+      selection:()=>({choices:f.profiles}),currentProfile:()=>profile,
+      withCliContext:(fn,p)=>{profile=p;return fn();},
+      command:async args=>{if(args.join(' ')!=='workspace list')throw Error();return f.allowed;},
+      readIssue:async(key,w)=>rows(w).find(i=>i.identifier===key),
+      operations:{
+        list_issues:async({workspaceId})=>({issues:rows(workspaceId)}),
+        search_issues:async({workspaceId,query})=>({issues:rows(workspaceId).filter(i=>i.title.includes(query))})
+      }
+    },
+    './dispatch.cjs':{dispatchAccount:async()=>f.user},
+    './board-cache.cjs':{profileRevision:async()=>f.revision}
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../../plugin/node/reference.cjs'),'utf8'),
+    {module:mod,require:key=>deps[key]});
+  f.request=async spec=>{
+    if(spec.method!=='referencePicker')return f.defaultRequest(spec);
+    return {ok:true,result:{ok:true,result:await mod.exports(spec.params)}};
+  };
+  f.pick=async args=>{
+    await f.tool({type:'tool-call',tool:'reference_picker',args,callId:randomUUID()});
+    return JSON.parse(JSON.stringify(f.reply.result));
+  };
+  return f;
+};

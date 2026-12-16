@@ -21,9 +21,28 @@
     "html": "board/index.html",
     "position": "right"
   },
+  "mcpApps": {
+    "ui": {
+      "resources": [{"uri":"ui://multica/reference","file":"ui/reference.html"}],
+      "tools": {"reference_picker":{"visibility":["app"]}}
+    },
+    "host": {
+      "views": [{"id":"reference","title":"引用 Multica 工单","resourceUri":"ui://multica/reference","scope":"task"}],
+      "contributions": [{"id":"reference-picker","title":"引用工单","position":"composer.toolbar","view":"reference","presentation":"popover"}],
+      "capabilities": ["draft"]
+    }
+  },
   "kind": "chip",
   "entry": "main.js",
   "tools": [
+    {
+      "name":"reference_picker",
+      "description":"仅供工单选择器按需读取可引用的工单。不会发送、派单或写回。",
+      "parameters":{"type":"object","additionalProperties":false,"properties":{
+        "instance":{"type":"string","maxLength":64},"space":{"type":"string","maxLength":64},
+        "query":{"type":"string","maxLength":100},"selected":{"type":"string","maxLength":64}
+      }}
+    },
     {
       "name":"get_dispatch_status",
       "description":"只读。通过 Multica CLI 查询账号、工作区及工单，核对同一工单的 Cindy 投递、执行和回写状态。按需读取已核实回写的评论。无发送、改派或写回。",

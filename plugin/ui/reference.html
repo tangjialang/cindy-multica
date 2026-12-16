@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>引用 Multica 工单</title>
+<style>
+:root{color-scheme:light dark;--ink:var(--color-text-primary,CanvasText);--base:var(--color-background-primary,Canvas);--line:color-mix(in srgb,var(--ink) 17%,var(--base));--accent:color-mix(in srgb,#159578 56%,var(--ink))}
+*{box-sizing:border-box}
+body{margin:0;padding:14px;font:14px/1.55 var(--font-sans,system-ui);color:var(--ink);background:var(--base);overflow-wrap:anywhere}
+h1{font-size:16px;margin:0 0 3px}
+p{font-size:13px;color:color-mix(in srgb,var(--ink) 78%,var(--base));margin:2px 0 10px}
+button,select,input{min-width:0;max-width:100%;border-radius:8px;padding:7px 10px;border:1px solid var(--line);background:var(--base);color:inherit;font:inherit}
+button{cursor:pointer;color:var(--accent);font-weight:600}
+button:hover,button[aria-pressed=true]{background:color-mix(in srgb,var(--accent) 9%,var(--base));border-color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent)}
+:disabled{cursor:default;opacity:.65}
+select{width:100%;margin-bottom:7px}
+form:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;margin-bottom:8px}
+#items{max-height:220px;overflow:auto}
+#items button{width:100%;text-align:left;display:grid;grid-template-columns:auto 1fr;gap:9px;align-items:baseline;margin-bottom:4px;border-color:transparent}
+#items button[aria-pressed=true]{border-color:var(--accent)}
+span{font-weight:400;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+footer{border-top:1px solid var(--line);padding-top:9px;margin-top:8px}
+output{display:block;font-family:monospace;user-select:all;margin:5px 0 9px}
+#append{width:100%;background:var(--accent);color:var(--base)}
+</style>
+<h1>引用 Multica 工单</h1>
+<p>只向本对话草稿追加工作区短名和编号，不发送、不派单。</p>
+<select id="instance" aria-label="选择团队实例" hidden></select>
+<select id="space" aria-label="选择工作区" hidden></select>
+<form id="find" hidden><input type="search" aria-label="工单编号或关键词" placeholder="工单编号或关键词" maxlength="100"><button>查找</button></form>
+<p role="status" id="note">正在连接 Cindy…</p>
+<button id="retry" hidden>重试</button>
+<div id="items"></div>
+<footer hidden><small>将追加以下内容</small><output></output><button id="append">追加到草稿</button></footer>
+<script type="module">
+const $=s=>document.querySelector(s);
+const note=$('#note'),retry=$('#retry'),instance=$('#instance'),space=$('#space'),find=$('form'),query=$('input');
+const items=$('#items'),footer=$('footer'),preview=$('output'),append=$('#append');
+const short={timeout:10000,maxTotalTimeout:10000};
+let app,session,controller,selected,busy=false,closed=false,writing=false;
+function busyState(value) {
+  busy=value;
+  for(const el of document.querySelectorAll('input,select,button')) el.disabled=value;
+}
+function reset() {
+  selected=null;
+  footer.hidden=true;
+  preview.textContent='';
+  items.replaceChildren();
+  retry.hidden=true;
+}
+function stop() {
+  closed=true;
+  controller?.abort();
+  reset();
+  busyState(true);
+  note.textContent=writing?'请先核对原对话草稿，勿重复追加。':'窗口、会话或权限已变化，请在目标对话重新打开。也可在看板复制引用。';
+}
+function context() {
+  const ctx=app.getHostContext()?.cindy;
+  return ctx?.source?.sessionId===session && session && ctx.source.viewId==='reference' &&
+    ctx.capabilities?.includes('draft') && ctx.window?.visible===true && !document.hidden && !closed;
+}
+function theme() {
+  const ctx=app.getHostContext();
+  if(ctx?.theme) document.documentElement.style.colorScheme=ctx.theme;
+  for(const [name,value] of Object.entries(ctx?.styles?.variables??{}))
+    if(name.startsWith('--'))document.documentElement.style.setProperty(name,value);
+  if(!closed && session && (!context() || (selected && ctx.cindy.window.focused===false)))stop();
+}
+function scope() {
+  return {...(instance.value && {instance:instance.value}),...(space.value && {space:space.value})};
+}
+function choices(el,list,value,hint) {
+  el.replaceChildren(new Option(hint,''),...list.map(row=>{
+    const option=new Option(row.label+(row.disabled?'（短名不唯一或不可用）':''),row.id);
+    option.disabled=!!row.disabled;
+    return option;
+  }));
+  el.value=value||'';
+  el.hidden=!list.length || (el===instance && list.length===1);
+}
+async function lookup(args) {
+  if(!context())throw Error();
+  const result=await app.callServerTool({name:'reference_picker',arguments:args},
+    {timeout:1800000,maxTotalTimeout:1800000,signal:controller.signal});
+  if(result?.isError || !context() || !Array.isArray(result?.structuredContent?.items))throw Error();
+  return result.structuredContent;
+}
+async function refresh() {
+  if(busy || closed)return;
+  reset();
+  busyState(true);
+  note.textContent='正在读取工单…';
+  try {
+    const data=await lookup({...scope(),query:query.value.trim()});
+    choices(instance,data.instances,data.instance,'按看板顺序选择实例');
+    choices(space,data.spaces,data.space,'选择工作区');
+    find.hidden=!data.space;
+    note.textContent=!data.instance?'请按看板中的顺序选择实例。':!data.space?
+      '请选择工作区。没有可用短名时请核对看板。':data.items.length?'选择工单预览引用，最多显示 20 条。':'未找到工单，请换个关键词。';
+    for(const item of data.items){
+      const row=document.createElement('button'), title=document.createElement('span');
+      row.textContent=item.identifier;
+      title.textContent=title.title=item.title;
+      row.append(title);
+      row.setAttribute('aria-pressed','false');
+      row.onclick=()=>{
+        if(closed || busy || !row.isConnected)return;
+        for(const b of items.children)b.setAttribute('aria-pressed',String(b===row));
+        selected=item;
+        preview.textContent=item.text;
+        footer.hidden=false;
+        append.scrollIntoView({block:'nearest'});
+      };
+      items.append(row);
+    }
+  } catch {
+    if(closed)return;
+    note.textContent='未能读取，请检查实例、工单编号和授权。';
+    retry.hidden=false;
+    retry.onclick=refresh;
+  } finally {if(!closed)busyState(false);}
+}
+instance.onchange=()=>{space.value='';query.value='';refresh();};
+space.onchange=()=>{query.value='';refresh();};
+find.onsubmit=e=>{e.preventDefault();refresh();};
+query.oninput=()=>{
+  if(busy || closed)return;
+  reset();
+  note.textContent='按回车或点「查找」更新结果。';
+};
+append.onclick=async()=>{
+  if(!selected || busy || closed)return;
+  busyState(true);
+  const item=selected;
+  note.textContent='正在核对账号和工单…';
+  try {
+    const data=await lookup({...scope(),query:item.identifier,selected:item.id});
+    if(!context() || app.getHostContext().cindy.window.focused!==true ||
+       data.space!==space.value || data.instance!==instance.value || data.items.length!==1 ||
+       data.items[0].id!==item.id || data.items[0].text!==item.text ||
+       !/^\[Multica · [a-z0-9][a-z0-9_-]{0,62} · [a-z][a-z0-9]{0,31}-[0-9]{1,12}\]$/i.test(item.text))throw Error();
+    writing=true;
+    const result=await app.callServerTool({name:'cindy.ui.draft',arguments:{mode:'append',text:item.text}},
+      {...short,signal:controller.signal});
+    if(result?.isError || !result)throw Error();
+    const receipt=result.structuredContent??JSON.parse(result.content?.find(x=>x.type==='text')?.text);
+    if(!receipt?.revision)throw Error();
+    if(!closed){
+      note.textContent='已追加到草稿，尚未发送。请回到输入框核对。';
+      footer.querySelector('small').textContent='本次追加的内容';
+    }
+  } catch {
+    if(!closed)note.textContent=writing?'追加未确认，请先核对原草稿。若未插入，可在看板复制引用。':'未追加。请检查账号和权限后重新打开。';
+  } finally {
+    closed=true;
+    append.hidden=true;
+  }
+};
+document.addEventListener('visibilitychange',()=>{if(document.hidden && !closed)stop();});
+window.addEventListener('pagehide',stop);
+async function connect(){
+  retry.hidden=true;
+  note.textContent='正在连接 Cindy…';
+  try {
+    await app?.close();
+    const {App}=await import('@modelcontextprotocol/ext-apps');
+    if(closed)return;
+    app=new App({name:'Multica 工单引用',version:'1.0.0'},{},{autoResize:true});
+    controller=new AbortController();
+    app.onhostcontextchanged=theme;
+    app.onteardown=async()=>{stop();return {};};
+    await app.connect(undefined,short);
+    if(closed)return;
+    theme();
+    session=app.getHostContext()?.cindy?.source?.sessionId;
+    if(!app.getHostCapabilities()?.serverTools || !context())return stop();
+    await refresh();
+  } catch {
+    if(closed)return;
+    note.textContent='无法连接 Cindy。也可在看板复制引用。';
+    retry.hidden=false;
+    retry.onclick=connect;
+  }
+}
+connect();
+</script>
+</html>

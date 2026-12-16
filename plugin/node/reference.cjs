@@ -1,0 +1,60 @@
+// Stateless, read-only picker. Re-derive scope on every request, including
+// immediately before insertion. Never pass profile names or account IDs to UI.
+const { createHash } = require('node:crypto');
+const { selection, currentProfile, withCliContext, command, operations, readIssue, UUID } = require('./multica.cjs');
+const { dispatchAccount } = require('./dispatch.cjs');
+const { profileRevision } = require('./board-cache.cjs');
+
+const key = (...values) => createHash('sha256').update(JSON.stringify(values)).digest('hex');
+const label = value => String(value || '').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu,' ').slice(0,120);
+const validIssue = value => typeof value==='string' && /^[a-z][a-z0-9]{0,31}-[0-9]{1,12}$/i.test(value);
+function check(condition) { if (!condition) throw Error('Invalid or stale reference'); }
+
+module.exports = async function referencePicker(input) {
+  const { instance, space, query='', selected } = input;
+  check(Object.keys(input).every(k=>['instance','space','query','selected'].includes(k)));
+  for (const k of [instance,space,selected]) check(k===undefined || (typeof k==='string' && /^[a-f0-9]{64}$/.test(k)));
+  check(typeof query==='string' && query.length<=100 && !/[\p{Cc}\p{Cf}]/u.test(query));
+  check(!space || instance);
+  check(!selected || (space && validIssue(query)));
+
+  const { choices } = selection();
+  const profiles = choices.length ? choices : [currentProfile()];
+  const instances = profiles.map((profile,i)=>({id:key('instance',profile),label:'实例 '+(i+1)}));
+  if (instances.length>1 && !instance) return {instances,spaces:[],items:[]};
+  const index = instance ? instances.findIndex(i=>i.id===instance) : 0;
+  check(index>=0);
+  const profile = profiles[index];
+  return withCliContext(async()=>{
+    check(currentProfile()===profile);
+    const owner = await dispatchAccount();
+    const stamp = await profileRevision();
+    const rows = await command(['workspace','list']);
+    check(Array.isArray(rows) && UUID.test(owner));
+    const spaces = rows.map(w=>{
+      check(UUID.test(w.id));
+      const slug = w.slug;
+      const unique = typeof slug==='string' && /^[a-z0-9][a-z0-9_-]{0,62}$/i.test(slug) &&
+        rows.filter(other=>[other.slug,other.name].some(v=>String(v??'').trim().toLowerCase()===slug.toLowerCase())).length===1;
+      return {id:key(profile,owner,stamp,w.id,slug),label:label(w.name)+' · '+label(slug),disabled:!unique};
+    });
+    const pos = space ? spaces.findIndex(w=>w.id===space) : spaces.length===1 && !spaces[0].disabled ? 0 : -1;
+    check(!space || (pos>=0 && !spaces[pos].disabled));
+    const result = {instances,instance:instances[index].id,spaces,items:[]};
+    if (pos>=0) {
+      const workspaceId = rows[pos].id.toLowerCase();
+      result.space = spaces[pos].id;
+      const term = query.trim();
+      const issues = validIssue(term) ? [await readIssue(term,workspaceId)] : term
+        ? (await operations.search_issues({workspaceId,query:term,includeClosed:true,limit:20})).issues
+        : (await operations.list_issues({workspaceId,limit:20})).issues;
+      result.items = issues.filter(row=>validIssue(row.identifier)).map(row=>({
+        id:key(result.space,row.id,row.identifier),identifier:row.identifier,title:label(row.title),
+        text:'[Multica · '+rows[pos].slug+' · '+row.identifier+']'
+      }));
+      if (selected) check(result.items.length===1 && result.items[0].id===selected);
+    }
+    check(await dispatchAccount()===owner && await profileRevision()===stamp);
+    return result;
+  },profile);
+};

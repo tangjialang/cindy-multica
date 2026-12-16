@@ -152,6 +152,16 @@ dd { margin: 0; overflow-wrap: anywhere; }
 #reading-key {flex:1;text-align:right;font:600 12px Consolas,monospace;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 #board-pane:has(+ #detail:not([hidden])), #expand-detail {display:none;}
 .issue-row[aria-current] {border-color:var(--accent-ink);background:var(--accent-bg);box-shadow:inset 3px 0 var(--accent-ink);}
+.reference-row {position:relative}
+.reference-row .issue-meta {padding-right:72px}
+.reference-row .issue-key {overflow-wrap:anywhere}
+.reference-chip {margin-left:auto;font-size:12px;color:var(--accent-ink);padding:5px 7px;border-radius:6px}
+.reference-chip:hover {background:var(--accent-bg)}
+.reference-row .reference-chip {position:absolute;right:7px;top:7px}
+.reference-note {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px;flex-basis:100%;padding:8px;border:1px solid var(--line);border-radius:9px;margin-bottom:8px}
+.reference-note input {min-width:0;color:var(--ink);background:var(--tile);border:1px solid var(--line);padding:6px;border-radius:5px}
+.reference-note small {grid-column:1/-1}
+.reference-note button {color:var(--accent-ink);font-size:12px}
 @media(min-width:900px){
   main:has(> #detail:not([hidden],.expanded)) {grid-template-columns:clamp(360px,36vw,510px) minmax(0,1fr);}
   #board-pane:has(+ #detail:not([hidden],.expanded)) {display:block;padding:16px;border-right:1px solid var(--line);}

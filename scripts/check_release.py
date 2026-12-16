@@ -12,6 +12,7 @@ from zipfile import BadZipFile, ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "plugin"
 PAYLOAD = {
+    "board/reference.js", "ui/reference.html", "node/reference.cjs",
     "agent-dispatch.js", "manual/dispatch/MANUAL.md",
     "board/discussion.js", "board/relations.js",
     "INTRO.en.md", "INTRO.zh-CN.md", "node/reader.cjs", "board/reader.css", "board/reader.js",

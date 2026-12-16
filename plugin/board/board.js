@@ -167,6 +167,10 @@ function issueRow(issue, today) {
     item.append(choose);
   } else button.onclick = () => openDetail(issue,button);
   item.append(button);
+  if (!pickingGroup) {
+    item.className='reference-row';
+    item.append(issueReference(state.workspace,state.workspaces,issue.identifier));
+  }
   return item;
 }
 
@@ -269,6 +273,7 @@ async function openDetail(issue,button,viaTree=false,position=0,restore) {
   $('detail').scrollTop=0;
   const initialHead = el('div', 'detail-meta');
   initialHead.append(el('span', 'issue-key', issue.identifier), status(issue, model.dateKey()));
+  initialHead.append(issueReference(ws,state.workspaces,issue.identifier));
   const initialFields = [['负责人', model.actorName(issue.assignee, state.context.names)],
     ['项目', projectName(issue)], ['优先级', model.priorities[issue.priority] || issue.priority || '未设置'],
     ['截止日期', issue.due || '未设置']];
@@ -286,6 +291,7 @@ async function openDetail(issue,button,viaTree=false,position=0,restore) {
     notice();
     const head = el('div', 'detail-meta');
     head.append(el('span', 'issue-key', row.identifier), status(row, model.dateKey()));
+    head.append(issueReference(ws,state.workspaces,row.identifier));
     const fields = [['负责人', model.actorName(row.assignee, state.context.names)],
       ['项目', projectName(row)], ['优先级', model.priorities[row.priority] || row.priority], ['截止日期', row.due || '未设置']];
     if (row.blockers) fields.push(['阻塞依赖', row.blockers + ' 项']);
