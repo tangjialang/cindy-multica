@@ -6,7 +6,7 @@ Choose the connected team and workspace, then open an issue to read its descript
 
 ## Reference an issue in a draft
 
-In a supported local task composer, open **引用工单**, select the workspace and find an issue by key or keyword. Preview the reference, then select **追加到草稿**. This requires the host draft capability. The plugin only appends text such as `[Multica · demo · EX-12]`. It never requests draft contents, sends a message, assigns work or posts a comment.
+In a supported local task composer, open **引用工单**, select the workspace and find an issue by key or keyword. Preview the reference, then select **追加到草稿**. This requires the host draft capability. The plugin only appends text such as `[Multica · demo · EX-12]`. The task toolbar confirms only the local task picker. Host session binding cancels stale actions and draft append preserves existing content and attachments. Cross-window and group-chat inputs were not tested.
 
 Alternatively, choose **复制引用** in the board list or details, or drag that button to a composer accepting plain text. If a group or partner chat has no picker, paste the reference, mention the partner yourself and review before sending. A reference grants no access.
 
