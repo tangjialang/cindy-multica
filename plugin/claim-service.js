@@ -561,7 +561,7 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
   async function destinations(workspaceId, fresh = false, progressive = false, _boardProfile) {
     await requireWorkspace(workspaceId,false,_boardProfile);
     const native = await nativeTargets(fresh);
-    return { ...native, groupSource: 'disabled', groupError: 'CINDY_GROUP_SERVICE_DISABLED', allowNamedGroup: false };
+    return native;
   }
   async function batchAccept({ workspaceId, issueIds, mode, targetId, modelRoute, editPolicy, viewId, _boardProfile }, guard) {
     if (!Array.isArray(issueIds) || issueIds.length < 1 || issueIds.length > 20 ||

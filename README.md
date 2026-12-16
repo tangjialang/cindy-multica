@@ -97,7 +97,7 @@ A 的项目新对话提交后，可以切到 B，在同一个 Cindy 项目为另
 
 ### 普通对话和伙伴调用
 
-“查设计组 EX-12 的派单进度”使用 `get_dispatch_status`。需要核实结果正文时可加 `includeResult=true`。原有 `get_issue`、`list_dispatch_targets` 和 `assign_issue` 继续可用。修改负责人和发给 Cindy 是两项独立操作。
+“查设计组 EX-12 的派单进度”使用 `get_dispatch_status`。需要核实结果正文时可加 `includeResult=true`。原有 `get_issue`、`get_dispatch_status` 和 `assign_issue` 继续可用。修改负责人和发给 Cindy 是两项独立操作。
 
 “预览把 EX-12 派到原型项目”使用 `preview_cindy_dispatch`。选定工作区和目标后，只有同一对话可用单次预览标识调用 `confirm_cindy_dispatch`。用户通过 Cindy 弹窗明确确认后，插件才会按看板流程提交。可选项目、已有对话或伙伴。账号、内容、目标变化或已有人承接时停止。改派仍在原工单看板操作。详见[派单手册](plugin/manual/dispatch/MANUAL.md)。
 

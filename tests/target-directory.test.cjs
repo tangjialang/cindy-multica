@@ -38,8 +38,8 @@ test('destinations expose native targets only and never query a group directory'
   const f=fixture();
   const result=await f.service.destinations(f.workspaceId);
   assert.deepEqual(result.options.map(e=>e.kind),['isolated','partner','project','task']);
-  assert.equal(result.groupSource,'disabled');
-  assert.equal(result.allowNamedGroup,false);
+  assert.equal(Object.hasOwn(result,'groupSource'),false);
+  assert.equal(Object.hasOwn(result,'allowNamedGroup'),false);
   assert.equal(f.calls.length,0);
   assert.equal(f.receipts.size,0);
 });
@@ -48,7 +48,7 @@ test('group service is never called while project or conversation routing remain
   let called=0;
   const f=fixture(()=>{called++;throw Error('group service must stay unused');},async()=>{throw Error('no partner service');});
   const partial=await f.service.destinations(f.workspaceId,false,true);
-  assert.equal(partial.groupSource,'disabled');
+  assert.equal(Object.hasOwn(partial,'groupSource'),false);
   assert.deepEqual(partial.options.map(r=>r.kind),['isolated','project','task']);
   assert.equal(called,0);
   const result=await f.service.accept({workspaceId:f.workspaceId,issueId:randomUUID(),mode:'task',targetId:f.dialog.id});

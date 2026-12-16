@@ -20,5 +20,6 @@ test('claim service exposes only native destinations and migration read-only sta
   const source = read('plugin/claim-service.js');
   assert.doesNotMatch(source, /groups\?\.memberOf|groups\.directory|previewGroup|sendGroup|writeGroupReply|writeSessionReply/);
   assert.match(source, /legacyChatBatchFor/);
-  assert.match(source, /CINDY_GROUP_SERVICE_DISABLED/);
+  assert.match(source, /return native;/);
+  assert.doesNotMatch(source, /groupSource|allowNamedGroup|groupError/);
 });
