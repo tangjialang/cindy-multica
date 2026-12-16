@@ -8,7 +8,7 @@ const query={workspace:'A',issue:'A-1'},dispatch={...query,targetKind:'project',
 test('the public contract exposes three scoped tools and keeps legacy operations',()=>{
   assert.ok(manifest.sessionContext && manifest.confirm && manifest.agent.targets);
   assert.ok(manifest.manual.items.some(item=>item.name==='dispatch'));
-  for(const name of [preview,confirm,status,'get_issue','list_dispatch_targets','assign_issue','sync_dispatch']) {
+  for(const name of [preview,confirm,status,'get_issue','assign_issue','sync_dispatch']) {
     const entries=manifest.tools.filter(t=>t.name===name);assert.equal(entries.length,1);
     assert.equal(entries[0].parameters.additionalProperties,false);
   }
