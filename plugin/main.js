@@ -152,19 +152,13 @@ function loadClaimScript(path) {
 
 function loadClaims() {
   if (!claims) {
-    claims = Promise.all(['/claim-service.js', '/isolated-task.js', '/group-relay.js', '/group-delivery.js', '/group-store.js'].map(loadClaimScript)).then(async () => {
+    claims = Promise.all(['/claim-service.js', '/isolated-task.js'].map(loadClaimScript)).then(async () => {
       const fingerprint = async (text) => {
         const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
         return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
       };
       const isolated = createIsolatedTasks({ tasks: cindy.tasks, worker, requireWorkspace: requireDispatchWorkspace, fingerprint });
-      const live = {directory: args=>worker('groupCliDirectory', args), resolve: args=>worker('groupCliResolve',args),
-        send: args=>worker('groupCliSend',args), replies: args=>worker('groupCliReplies',args)};
-      const groups = createGroupDelivery({ storage:localStorage, durable:createGroupStore(cindy), live, worker,
-        displayAccount:(fresh,_boardProfile)=>worker('boardAccount',{fresh,_boardProfile}), requireWorkspace:requireDispatchWorkspace,
-        relay:createGroupRelay(cindy), fingerprint, newId:()=>crypto.randomUUID() });
-      await groups.restore();
-      const service = createClaims({ host: cindy, storage: localStorage, worker, isolated, groups,
+      const service = createClaims({ host: cindy, storage: localStorage, worker, isolated,
         requireWorkspace: requireDispatchWorkspace, readReply: findDispatchReply });
       service.restore();
       return service;
@@ -313,24 +307,6 @@ cindy.onHostMessage(async (msg) => {
     try { reply = {ok:true,result:await checkCliUpdate(msg.callId)}; }
     catch (e) { reply = {ok:false,errorCode:e.code || 'MULTICA_CLI_FAILED',message:e.code ? e.message : '无法读取本机 CLI 版本。'}; }
     await cindy.send({type:'tool-result',callId:msg.callId,...reply});
-    return;
-  }
-  if (['write_group_reply_from_session','list_dispatch_targets','preview_group_dispatch'].includes(msg.tool)) {
-    try {
-      const claims = await loadClaims();
-      const ws = msg.args?.workspaceId;
-      let result;
-      if (msg.tool === 'write_group_reply_from_session') result = await claims.writeSessionReply(msg.args);
-      else if (msg.tool === 'list_dispatch_targets') result = await claims.destinations(ws,msg.args.fresh===true);
-      else {
-        const draft = await claims.previewGroup(msg.args);
-        result = {outcome:'preview',groupName:draft.groupName,count:draft.count,text:draft.text};
-      }
-      await cindy.send({type:'tool-result',callId:msg.callId,ok:true,result});
-    } catch (error) {
-      await cindy.send({type:'tool-result',callId:msg.callId,ok:false,errorCode:error.code || 'CINDY_TARGETS_UNAVAILABLE',
-        message:error.code ? error.message : '无法读取承接目录。'});
-    }
     return;
   }
   if (msg.tool === 'download_multica_attachment') {

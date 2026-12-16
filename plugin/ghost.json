@@ -72,17 +72,17 @@
       "parameters":{"type":"object","additionalProperties":false,"required":["previewId"],"properties":{"previewId":{"type":"string","description":"当前对话刚核对的单次预览标识。"}}}
     },
     {
-      "name":"preview_group_dispatch",
+      "name":"preview_group_dispatch_legacy_disabled",
       "description":"预览指定工单的群聊消息。groupId（目录中的群）与 groupName（完整群名）二选一。发送须在看板另行确认。",
       "parameters":{"type":"object","additionalProperties":false,"required":["workspaceId","issueIds"],"properties":{"workspaceId":{"type":"string","description":"用户明确指定且当前账号可访问的工作区 UUID。"},"groupId":{"type":"string","description":"来自承接目标目录的 Cindy 群 UUID。"},"groupName":{"type":"string","minLength":1,"maxLength":200,"description":"完整群名，重名时选择目录中的群 ID。"},"issueIds":{"type":"array","minItems":1,"maxItems":20,"uniqueItems":true,"items":{"type":"string"},"description":"同一工作区内所选工单 UUID。"}}}
     },
     {
-      "name":"write_group_reply_from_session",
+      "name":"write_group_reply_from_session_legacy_disabled",
       "description":"将用户选定的一条群话题回复写回原工单并读回。先在当前对话用原生 read_group_messages 读取原群 UUID、原 thread_root_id、limit 20，再指定回复 ID。只接受此工单已有批次中以 [工单编号] 开头的回复。",
       "parameters":{"type":"object","additionalProperties":false,"required":["workspaceId","issueId","sourceSessionId","replyId"],"properties":{"workspaceId":{"type":"string"},"issueId":{"type":"string","description":"原 Multica 工单 UUID。"},"sourceSessionId":{"type":"string","description":"刚读回原话题的现有 Cindy 对话 ID。"},"replyId":{"type":"string","description":"用户明确选定的原话题回复 ID。"}}}
     },
     {
-      "name":"list_dispatch_targets",
+      "name":"list_dispatch_targets_legacy_disabled",
       "description":"读取当前承接菜单的独立任务、项目、已有对话、伙伴，以及有直连服务时可用的群聊。groupSource 表示群服务状态。",
       "parameters":{"type":"object","additionalProperties":false,"required":["workspaceId"],"properties":{"workspaceId":{"type":"string","description":"用户明确指定且当前账号可访问的工作区 UUID。"},"fresh":{"type":"boolean","description":"重新读取目标及群目录回执。"}}}
     },

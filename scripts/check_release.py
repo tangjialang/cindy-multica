@@ -22,10 +22,10 @@ PAYLOAD = {
     "ghost.json", "main.js", "node/worker.cjs", "node/catalog.cjs",
     "node/comment-content.cjs", "node/desktop-tools.cjs", "node/dispatch.cjs",
     "node/issue-comments.cjs", "node/issue-editor.cjs", "node/multica.cjs",
-    "node/dashboard.cjs", "node/board-cache.cjs", "node/cindy-groups.cjs", "board/index.html", "board/board.css", "board/model.js",
+    "node/dashboard.cjs", "node/board-cache.cjs", "board/index.html", "board/board.css", "board/model.js",
     "board/bridge.js", "board/board.js",
     "claim-service.js", "isolated-task.js", "board/issue-actions.js", "node/issue-links.cjs",
-    "group-relay.js", "group-delivery.js", "group-store.js", "board/group-ui.js", "board/target-picker.js",
+    "board/target-picker.js",
 }
 PATTERNS = {
     "embedded UUID": r"(?i)\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b",
