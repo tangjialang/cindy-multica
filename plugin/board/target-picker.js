@@ -4,14 +4,12 @@ const TargetPicker = (() => {
     project: 'Cindy 项目',
     task: '已有对话 / 任务',
     partner: 'Cindy 伙伴',
-    group: 'Cindy 群聊'
   };
   const help = {
     isolated: '每条工单新建空白对话和独立工作目录。',
     project: '每条工单在所选 Cindy 项目中新建任务，使用该项目的工作目录。',
     task: '使用已有对话的模型和上下文，工单会加入该对话的队列。',
     partner: '使用伙伴主对话的模型和上下文。',
-    group: '通过已连接的群聊服务直接发送一条消息。回复使用各群成员自己的模型。'
   };
   function mount(container, workspace, issues, info, submit) {
     let active = true,
@@ -22,7 +20,6 @@ const TargetPicker = (() => {
     select.add(new Option('选择承接目标', ''));
     function appendOptions(rows, allowNamedGroup) {
       const additions = [...rows];
-      if (allowNamedGroup) additions.push({kind:'group', id:'', name:'输入完整群名…'});
       const indexed = new Map(), counts = new Map();
       for (const row of additions) {
         const index = options.push(row) - 1;

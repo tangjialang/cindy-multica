@@ -19,8 +19,7 @@ async function worker(method, params, callId) {
 const boardChannel = new BroadcastChannel('multica-bridge-board');
 const boardReads = new Set(['boardRelease','boardOverview', 'boardWorkspaces', 'boardContext', 'boardPage', 'boardLoginStatus']);
 const readerMethods = new Set(['boardDetail','boardDiscussion','boardDocument','boardRelations']);
-const boardActions = new Set(['boardInstall','boardBeginLogin','boardClaim', 'boardRetryClaim', 'boardBatchClaim', 'openBoardIssue',
-  'groupPreview', 'groupSend', 'groupReplies', 'groupWriteReply']);
+const boardActions = new Set(['boardInstall','boardBeginLogin','boardClaim', 'boardRetryClaim', 'boardBatchClaim', 'openBoardIssue']);
 const pendingBoardReads = new Set();
 // One handle per successful overview, never a process-wide active workspace.
 const views = new Map();
@@ -33,7 +32,7 @@ function dispatchGuard(params, method) {
     }
   }
   current();
-  if (['boardClaim','boardRetryClaim','boardBatchClaim','groupSend','groupWriteReply'].includes(method) && params.confirmed !== true)
+  if (['boardClaim','boardRetryClaim','boardBatchClaim'].includes(method) && params.confirmed !== true)
     throw dispatchError('MULTICA_CONFIRM_REQUIRED','请先确认本次操作。');
   return {current, accountId:view.accountId, async verify() {
     current();
@@ -45,7 +44,7 @@ function dispatchGuard(params, method) {
 }
 boardChannel.onmessage = async ({ data }) => {
   if (data?.type === 'releaseView') { views.delete(data.viewId); return; }
-  const read = data?.type === 'read' && (boardReads.has(data.method) || readerMethods.has(data.method) || ['boardClaimState','boardDestinations','boardReady','boardBatchProgress','groupReadStatus','groupStatus'].includes(data.method));
+  const read = data?.type === 'read' && (boardReads.has(data.method) || readerMethods.has(data.method) || ['boardClaimState','boardDestinations','boardReady','boardBatchProgress'].includes(data.method));
   if ((!read && !(data?.type === 'action' && boardActions.has(data.method))) || typeof data.id !== 'string' || data.id.length > 80) return;
   const { id, method, params } = data;
   boardChannel.postMessage({ type: 'accepted', id });
@@ -77,12 +76,6 @@ boardChannel.onmessage = async ({ data }) => {
     else if (method === 'boardDestinations') result = await (await loadClaims()).destinations(params.workspaceId,params.fresh===true,params.progressive===true,params._boardProfile);
     else if (method === 'boardBatchClaim') result = await (await loadClaims()).batchAccept(params,guard);
     else if (method === 'boardBatchProgress') result = await (await loadClaims()).batchProgress(params);
-    else if (method === 'groupReadStatus') result = await (await loadClaims()).groups.readStatus(params);
-    else if (method === 'groupPreview') result = await (await loadClaims()).previewGroup(params);
-    else if (method === 'groupSend') result = await (await loadClaims()).sendGroup(params,guard);
-    else if (method === 'groupStatus') result = await (await loadClaims()).groups.status(params);
-    else if (method === 'groupReplies') result = await (await loadClaims()).groups.replies(params);
-    else if (method === 'groupWriteReply') result = await (await loadClaims()).writeGroupReply(params,guard);
     else result = await worker(method, params ?? {});
     if (method === 'boardOverview' && result.workspace) {
       const accountId = result.context?.self?.split('/')[1];
@@ -183,7 +176,7 @@ function loadClaims() {
 loadClaims().catch(() => {});
 
 const releases = 'https://github.com/multica-ai/multica/releases';
-const bridgeAgent='Cindy-Multica-Bridge/0.16.7';
+const bridgeAgent='Cindy-Multica-Bridge/0.16.8';
 function compareRelease(local, tag) {
   const version = /^v?(\d+)\.(\d+)\.(\d+)(-[\w.-]+)?(?:\+[\w.-]+)?$/;
   const a = version.exec(local), b = version.exec(tag);

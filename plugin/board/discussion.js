@@ -67,7 +67,7 @@ function mountDiscussion({container,route,live,render,fallback,threads}) {
       expanded.set(id,state);message.textContent='';preserve(paint);
     }catch{if(active(seq))message.replaceChildren(fallback('讨论读取失败，可重试。'));}
   }
-  function resetTimer(){clearTimeout(timer);if(!stopped&&!document.hidden)timer=setTimeout(()=>load('poll'),60000);}
+  function resetTimer(){clearTimeout(timer);if(!stopped&&!document.hidden)timer=setTimeout(()=>load('poll'),90000);}
   async function load(mode){
     if(stopped||!live()||mode==='poll'&&(busy||document.hidden))return;
     const poll=mode==='poll',seq=poll?revision:++revision;busy=true;

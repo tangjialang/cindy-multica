@@ -2,7 +2,6 @@ const readline = require('node:readline');
 const { operations, MulticaError, withCliContext } = require('./multica.cjs');
 const dispatch = require('./dispatch.cjs');
 const dashboard = require('./dashboard.cjs');
-const groupCli = require('./cindy-groups.cjs');
 const issueWrites = new Set(['create_issue','update_issue','set_issue_status','assign_issue','add_issue_comment','writeDispatchResult']);
 const methods = { ...operations, ...require('./issue-editor.cjs'), ...require('./issue-comments.cjs'),
   referencePicker:input=>require('./reference.cjs')(input),
@@ -23,10 +22,7 @@ const methods = { ...operations, ...require('./issue-editor.cjs'), ...require('.
   boardBeginLogin:require('./cli-login.cjs').beginLogin,
   boardLoginStatus: () => require('./desktop-tools.cjs').get_multica_cli_onboarding(),
   ...require('./catalog.cjs'), ...require('./desktop-tools.cjs'), ...dashboard.reads, ...dispatch,
-  groupCliDirectory: groupCli.directory,
-  groupCliSend: params => groupCli.call('send', params),
-  groupCliResolve: params => groupCli.call('resolve', params),
-  groupCliReplies: params => groupCli.call('replies', params) };
+  };
 
 function reply(id, payload) {
   process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, ...payload }) + '\n');
