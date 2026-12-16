@@ -52,6 +52,10 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
     if (job.outcome==='writeback_unconfirmed' && job.writeStarted===undefined) job.writeStarted=true;
     // Old records cannot distinguish a partial output from a missing final pointer.
     if (job.outcome==='reply_unavailable' && !job.resultEvidence) job.legacyUncertain=true;
+    if (typeof job.startedAt==='string') {
+      const stamp=/^[0-9]{13}$/.test(job.startedAt)?Number(job.startedAt):/^\d{4}-\d\d-\d\dT/.test(job.startedAt)?Date.parse(job.startedAt):NaN;
+      if(Number.isSafeInteger(stamp) && stamp>0)job.startedAt=stamp;
+    }
     if(job.outcome==='written_and_verified'||job.executionOutcome==='completed'||['final','missing'].includes(job.resultEvidence))job.completedEvidence=true;
     if (job._boardProfile && route._boardProfile && job._boardProfile !== route._boardProfile)
       fail('MULTICA_ACCOUNT_CHANGED','请切回派单时使用的团队实例。');
@@ -132,10 +136,11 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
 
   function ended(job,receipt) {
     const outcome=receipt.result?.outcome ?? (receipt.status==='cancelled'?'cancelled':undefined);
-    const confirmed=receipt.settled===true && stopped.has(outcome) && typeof receipt.executionId==='string' &&
+    const confirmed=receipt.settled===true && stopped.has(receipt.result?.outcome) && typeof receipt.executionId==='string' &&
       receipt.executionId.startsWith('plugin-target:') && typeof receipt.taskId==='string' && !!receipt.taskId;
     const output=!!receipt.result?.outputMessageId;
-    const completedEvidence=!!(job.completedEvidence || job.executionOutcome==='completed' || ['final','missing'].includes(job.resultEvidence) || (job.outputPending && job.resultEvidence!=='partial'));
+    // Old readers marked every unavailable result pending. A generic flag alone is not a completed receipt.
+    const completedEvidence=!!(job.completedEvidence || job.executionOutcome==='completed' || ['final','missing'].includes(job.resultEvidence));
     const possibleOutput=!!(output || job.writeStarted || job.commentId || job.outputPending || job.legacyUncertain || job.resultEvidence || job.completedEvidence || job.writeUnknown);
     return {...job,completedEvidence,executionOutcome:outcome,canReassign:confirmed && !possibleOutput,
       outputPending:output || !!job.outputPending,resultEvidence:output?'partial':job.resultEvidence,
@@ -163,26 +168,41 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
 
   function canReviewPartial(job) {
     return ['project','task','partner'].includes(job.mode) && job.outcome==='reply_unavailable' &&
-      stopped.has(job.executionOutcome) && job.resultEvidence==='partial' && !job.completedEvidence &&
-      !job.writeStarted && !job.writeUnknown && !job.commentId && !job.legacyUncertain && !job.errorCode &&
-      !!job.accountId && !!job.taskId && !!job.executionId && Number.isSafeInteger(job.startedAt);
+      stopped.has(job.executionOutcome) && job.resultEvidence==='partial';
+  }
+  function rejectUnsafe(job,guard) {
+    if(!job || !guard?.accountId || job.accountId!==guard.accountId)fail('REVIEW_IDENTITY','请切回原账号和工作区。');
+    if(job.commentId || job.writeStarted || job.writeUnknown || job.outcome==='writeback_unconfirmed' ||
+       job.errorCode==='MULTICA_WRITEBACK_UNCONFIRMED')fail('REVIEW_WRITE','存在已写或在途回写证据，先查看原工单评论。');
+    if(job.completedEvidence || job.executionOutcome==='completed' || ['final','missing'].includes(job.resultEvidence))
+      fail('REVIEW_FINAL','原执行有完成记录，请核对最终回复和工单评论。');
+    if(!canReviewPartial(job) || !job.taskId || !job.executionId)fail('REVIEW_IDENTITY','旧记录缺少可核实的任务或执行信息，请保留原记录。');
+    if(job.errorCode && !['CINDY_RECEIPT_UNAVAILABLE','CINDY_DELIVERY_UNCERTAIN','MULTICA_PROFILE_REQUIRED','MULTICA_PROFILE_UNAVAILABLE','MULTICA_ACCOUNT_CHANGED','CINDY_HISTORY_UNAVAILABLE','CINDY_HISTORY_REJECTED'].includes(job.errorCode))
+      fail('REVIEW_UNCERTAIN','旧记录有尚未排除的异常，请保留原记录并分享脱敏诊断。');
   }
   async function checkPartial(job,guard) {
-    if (!guard?.accountId || job?.accountId!==guard.accountId || !canReviewPartial(job))
-      fail('CINDY_REVIEW_BLOCKED','原记录存在回写、完成或身份不明的风险，请核对原工单。');
+    rejectUnsafe(job,guard);
     await guard.verify();
     const receipt=await host.targets.get({requestKey:requestKey(job)});
-    if(!receipt.found) fail('CINDY_REVIEW_BLOCKED','原回执缺失，请重新核对。');
+    if(!receipt.found) fail('REVIEW_RECEIPT','宿主没有原执行回执。请在原电脑和账号检查任务记录。');
     assertReceipt(job,receipt,job);
-    if(receipt.settled!==true || receipt.result?.outcome!==job.executionOutcome ||
-       !receipt.result?.outputMessageId || !receipt.executionId?.startsWith('plugin-target:') ||
+    if(receipt.result?.outcome==='completed')fail('REVIEW_FINAL','已收到完成回执，请核对原结果。');
+    if(receipt.settled!==true || !receipt.result?.outcome)fail('REVIEW_RECEIPT','仅有投递状态，尚未取得可靠的执行终态。');
+    if(!receipt.result.outputMessageId)fail('REVIEW_MESSAGE','未找到与原执行对应的中断消息标识。');
+    if(receipt.result.outcome!==job.executionOutcome ||
+       !receipt.executionId?.startsWith('plugin-target:') ||
        receipt.executionId!==job.executionId || receipt.taskId!==job.taskId)
       fail('CINDY_REVIEW_BLOCKED','未能确认同一次执行已终止且只有部分输出，请重新核对。');
-    if(await readReply(job.taskId,null,job.executionId,job.startedAt,receipt.result.outputMessageId))
-      fail('CINDY_REVIEW_BLOCKED','原对话有完成结果，请先核对原对话和工单评论。');
-    const scan=await worker('reviewStoppedIssue',{workspaceId:job.workspaceId,issueId:job.issueId,accountId:job.accountId,
-      executionId:job.executionId,startedAt:job.startedAt,_boardProfile:job._boardProfile});
-    if(scan?.possibleWrite!==false)fail('CINDY_REVIEW_BLOCKED','工单中可能已有结果评论，不能放弃。请核对回写。');
+    const startedAt=Number.isSafeInteger(job.startedAt) && job.startedAt>0 && job.startedAt<=Date.now()?job.startedAt:undefined;
+    let final;
+    try {final=await readReply(job.taskId,null,job.executionId,startedAt,receipt.result.outputMessageId);}
+    catch(error){if(error.code==='REVIEW_MESSAGE')throw error;fail('REVIEW_HISTORY','无法完整读取原对话，请检查是否已归档或无权访问。');}
+    if(final)fail('REVIEW_FINAL','原对话有完成结果，请核对原工单评论。');
+    let scan;
+    try {scan=await worker('reviewStoppedIssue',{workspaceId:job.workspaceId,issueId:job.issueId,accountId:job.accountId,
+      executionId:job.executionId,startedAt:startedAt||1,_boardProfile:job._boardProfile});}
+    catch{fail('REVIEW_COMMENTS','无法完整核对工单评论，请检查账号和工单访问权限。');}
+    if(scan?.possibleWrite!==false)fail('REVIEW_WRITE','工单中可能已有结果评论，不能放弃。请核对回写。');
     await guard.verify();guard.current();
     const live=await host.targets.get({requestKey:requestKey(job)});
     if(!live.found || live.settled!==true || live.result?.outcome!==job.executionOutcome ||

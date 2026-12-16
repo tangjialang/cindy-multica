@@ -141,7 +141,7 @@ async function findDispatchReply(taskId, outputMessageId, executionId, startedAt
     cursor = history.nextCursor;
     cursors.add(cursor);
   }
-  if (reviewId && !matchedPartial) throw dispatchError('CINDY_HISTORY_UNAVAILABLE','未找到与原回执匹配的中断消息。请检查原对话及读取权限，暂不能重派。');
+  if (reviewId && !matchedPartial) throw dispatchError('REVIEW_MESSAGE','原对话中找不到与回执匹配的中断消息，不能放弃其他轮次。');
   if (!outputMessageId) return null;
   throw dispatchError('CINDY_DELEGATION_REPLY_UNAVAILABLE', '宿主未提供与该委派回执匹配的最终回复。');
 }
@@ -183,7 +183,7 @@ function loadClaims() {
 loadClaims().catch(() => {});
 
 const releases = 'https://github.com/multica-ai/multica/releases';
-const bridgeAgent='Cindy-Multica-Bridge/0.16.5';
+const bridgeAgent='Cindy-Multica-Bridge/0.16.6';
 function compareRelease(local, tag) {
   const version = /^v?(\d+)\.(\d+)\.(\d+)(-[\w.-]+)?(?:\+[\w.-]+)?$/;
   const a = version.exec(local), b = version.exec(tag);

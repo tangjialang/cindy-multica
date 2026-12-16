@@ -32,6 +32,32 @@ for(const outcome of ['cancelled','interrupted'])test('0.16.4 project '+outcome+
   await restart();f.finish(1);await f.tick();assert.equal(f.comments.length,1);
   assert.ok(f.comments[0].content.endsWith(f.receipts[1].taskId));
 });
+test('legacy unavailable + pending is reviewable after repeated starts, typed timestamps and stale lookup errors',async()=>{
+  for(const startedAt of [undefined,'2026-01-01T12:00:00Z','1700000000000','invalid']){
+    const {f,key,record,inspect,review,replace,restart}=await legacy();
+    f.journal.set(key,JSON.stringify({...record,startedAt,legacyUncertain:true,errorCode:'CINDY_RECEIPT_UNAVAILABLE'}));
+    await restart();await inspect();await restart();const state=await inspect();
+    assert.equal(state.legacyUncertain,true);assert.equal(state.completedEvidence,false);
+    assert.equal(state.partialReview,true);assert.equal(state.canReassign,false);
+    const checked=await review();assert.ok(checked.result.reviewToken);assert.equal(f.sends.length,1);
+    const sent=await replace(checked.result.reviewToken);assert.equal(sent.result.outcome,'submitted');
+    assert.equal(f.sends.length,2);assert.equal(f.comments.length,0);
+  }
+});
+test('cancelled delivery alone, mismatched history, final result and writeback remain protected',async()=>{
+  for(const reason of ['delivery','mismatch','completed','final','write','unknown']){
+    const {f,key,record,first,review}=await legacy();
+    const expected={delivery:'REVIEW_RECEIPT',mismatch:'REVIEW_MESSAGE',completed:'REVIEW_FINAL',final:'REVIEW_FINAL',write:'REVIEW_WRITE',unknown:'REVIEW_UNCERTAIN'};
+    if(reason==='delivery'){first.status='cancelled';delete first.result;}
+    if(reason==='mismatch')f.host.host.call=async()=>({structuredContent:{messages:[{role:'assistant',sessionId:first.taskId,id:'other',agentMeta:{replyToClientId:first.executionId}}]}});
+    if(reason==='completed')f.finish(0);
+    if(reason==='final')record.completedEvidence=true;
+    if(reason==='write')record.writeStarted=true;
+    if(reason==='unknown')record.errorCode='UNVERIFIED_FIXTURE';
+    f.journal.set(key,JSON.stringify(record));assert.equal((await review()).code,expected[reason]);
+    assert.equal(f.sends.length,1);assert.equal(f.comments.length,0);
+  }
+});
 test('review is scoped, non-persistent and invalidated by changed output or original receipt',async()=>{
   for(const change of ['restart','view','final','changed','unsettled','identity','late','comment','expired']){
     const {f,first,route,review,replace,restart}=await legacy();const token=(await review()).result.reviewToken;
@@ -48,7 +74,7 @@ test('review is scoped, non-persistent and invalidated by changed output or orig
   }
 });
 test('write intent, historical completion, missing proof, unknown owner or prior results stay protected',async()=>{
-  for(const flags of [{writeStarted:true},{commentId:'written'},{completedEvidence:true},{legacyUncertain:true},{writeUnknown:true},{accountId:'changed'},{outcome:'writeback_unconfirmed'},{resultEvidence:'final'},{resultEvidence:'missing'}]){
+  for(const flags of [{writeStarted:true},{commentId:'written'},{completedEvidence:true},{writeUnknown:true},{accountId:'changed'},{outcome:'writeback_unconfirmed'},{resultEvidence:'final'},{resultEvidence:'missing'}]){
     const {f,key,record,review}=await legacy();f.journal.set(key,JSON.stringify({...record,...flags}));
     assert.ok((await review()).error,JSON.stringify(flags));assert.equal(f.sends.length,1);assert.equal(f.comments.length,0);
   }

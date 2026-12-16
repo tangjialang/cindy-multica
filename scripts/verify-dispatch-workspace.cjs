@@ -1,5 +1,6 @@
 // Real Edge panel + main.js + claim services. No installed plugin or network access.
 const {chromium}=require('playwright-core');
+const fs=require('node:fs');
 const path=require('node:path'), assert=require('node:assert/strict');
 const fixture=require('../tests/fixtures/dispatch-host.cjs');
 async function verify(browser,colorScheme) {
@@ -65,7 +66,7 @@ async function verify(browser,colorScheme) {
   Object.assign(recovery.receipts[0],{settled:true,result:partial?{outcome:'cancelled',outputMessageId:'partial'}:{outcome:'interrupted'}});
   if(partial){
     const [[key,raw]]=recovery.journal;const old=JSON.parse(raw);delete old.writeStarted;
-    recovery.journal.set(key,JSON.stringify({...old,outcome:'reply_unavailable',resultEvidence:'partial',executionOutcome:'cancelled',outputPending:true}));
+    recovery.journal.set(key,JSON.stringify({...old,outcome:'reply_unavailable',resultEvidence:'partial',executionOutcome:'cancelled',outputPending:true,legacyUncertain:true,completedEvidence:false}));
   }
   if (colorScheme==='dark') await refresh.click();
   await p.getByText('诊断信息',{exact:true}).waitFor({timeout:8500});
@@ -83,9 +84,32 @@ async function verify(browser,colorScheme) {
   await p.evaluate(()=>window.permit=true);await p.getByText('复制摘要',{exact:true}).click();
   assert.equal(await p.evaluate(()=>window.sink),await summary.inputValue());
   if(partial){
+    const shot=async label=>{
+      const out=process.env.REVIEW_DEMO_DIR;
+      if(out){fs.mkdirSync(out,{recursive:true});await p.locator('#detail .claim-box').screenshot({path:path.join(out,label+'.png')});}
+    };
+    await p.getByText('诊断信息',{exact:true}).click();
+    await refresh.click();await p.getByText(/状态未变/).waitFor();await shot('01-check');
+    const original=recovery.targets.get;
+    const wait=Promise.withResolvers();let reads=0;
+    recovery.targets.get=async args=>{reads++;await wait.promise;return original(args);};
+    await p.evaluate(()=>{const timer=window.setTimeout;window.setTimeout=(fn,delay,...args)=>delay===20000?(window.fireTimeout=fn,97):timer(fn,delay,...args);});
+    await refresh.evaluate(el=>{el.click();el.click();});await p.getByText('正在核对原派单状态…').waitFor();
+    await p.evaluate(()=>window.fireTimeout());await p.getByText(/核对超时/).waitFor();
+    assert.equal(reads,1);wait.resolve();recovery.targets.get=original;
+    await p.getByText('重新查看承接状态',{exact:true}).click();await p.getByText(/状态未变/).waitFor();
+    const history=recovery.host.host.call;
+    recovery.host.host.call=async()=>({structuredContent:{messages:[]}});
+    await p.getByText('核对部分结果',{exact:true}).click();await p.getByText(/中断消息无法对应/).waitFor();
+    await p.getByText('诊断信息',{exact:true}).click();await p.waitForFunction(()=>document.querySelector('.dispatch-diagnostic textarea')?.value.includes('REVIEW_MESSAGE'));
+    await shot('02-protected');recovery.host.host.call=history;
     await p.getByText('核对部分结果',{exact:true}).click();
     const abandon=p.getByText('放弃未完成结果并重新选择',{exact:true});await abandon.waitFor();
-    assert.ok(await abandon.isDisabled());await p.locator('.claim-controls input[type=checkbox]').check();await abandon.click();
+    assert.ok(await abandon.isDisabled());await shot('03-confirm');
+    await p.getByText('保留原派单',{exact:true}).click();await p.getByText('核对部分结果',{exact:true}).click();
+    await p.locator('.claim-controls input[type=checkbox]').check();await abandon.click();
+    await p.getByText('取消重新选择',{exact:true}).click();await p.getByText('核对部分结果',{exact:true}).click();
+    await p.locator('.claim-controls input[type=checkbox]').check();await abandon.click();
     assert.equal(recovery.sends.length,1);
   }else await p.getByText('重新选择承接目标').click({timeout:8500});
   await p.getByText(/原目标：Shared project/).waitFor();

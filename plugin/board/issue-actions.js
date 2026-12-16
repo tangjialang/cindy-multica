@@ -1,4 +1,28 @@
 const IssueActions = (() => {
+  const reasons=Object.freeze({
+    REVIEW_WRITE:'原工单可能已有结果或回写尚未结束。请查看评论，未弄清前保留原派单。',
+    REVIEW_FINAL:'已有完成或待回写证据。请在原工单核实结果，不能放弃重派。',
+    REVIEW_RECEIPT:'未取得原执行的可靠终态。投递取消不能证明执行已停止，请在原电脑检查任务状态。',
+    REVIEW_IDENTITY:'无法核对原账号、目标或执行。请切回原账号及工作区，保留原记录。',
+    REVIEW_MESSAGE:'原执行与中断消息无法对应。请检查原任务是否已归档，恢复访问后再核对。',
+    REVIEW_HISTORY:'无法完整读取原对话。请核对账号、历史读取权限和归档状态，无需在对话内输入命令。',
+    REVIEW_COMMENTS:'未能完整读取原工单评论。请在 Multica 核对工单是否可访问及评论权限。',
+    REVIEW_UNCERTAIN:'旧记录仍有未排除的异常。请保留原派单，复制诊断摘要反馈。',
+    REVIEW_TIMEOUT:'核对超时，未发送或写回。请检查网络和 Cindy 连接后重试。',
+    CINDY_REVIEW_BLOCKED:'原回执发生变化或核对已过期。请返回当前工单，重新核对状态。',
+    CINDY_DELEGATION_TARGET_CONFLICT:'原任务、目标或执行不匹配。请保留原记录，不要另发。',
+    MULTICA_ACCOUNT_CHANGED:'请切回派单时的账号和团队。',
+    MULTICA_WORKSPACE_DENIED:'当前工作区无访问权限，请核对工作区成员身份。',
+    MULTICA_VIEW_CHANGED:'看板已切换，请在原工作区打开原工单。',
+  });
+  const reviewReason=code=>typeof code==='string' && Object.hasOwn(reasons,code)?code:'REVIEW_UNCERTAIN';
+  const partialProject=r=>r.mode==='project' && r.outcome==='reply_unavailable' && r.resultEvidence==='partial' &&
+    ['cancelled','interrupted','failed'].includes(r.executionOutcome);
+  function timedRead(promise){
+    let timer;
+    const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Object.assign(Error(),{code:'REVIEW_TIMEOUT'})),20000);});
+    return Promise.race([promise,timeout]).finally(()=>clearTimeout(timer));
+  }
   function diagnostic(result) {
     const safe=(value,allowed)=>allowed.includes(value)?value:'未知';
     const outcome=safe(result.outcome,['pending','submitted','delivery_uncertain','task_submit_unconfirmed','reply_unavailable','writeback_unconfirmed','ended_without_result','outside_workspace','existing_receipt','written_and_verified']);
@@ -10,7 +34,8 @@ const IssueActions = (() => {
       '目标类型 '+safe(result.mode,['project','isolated','partner','task','group']),
       '核对状态 '+outcome,'终止回执 '+execution,
       '输出证据 '+(result.legacyUncertain===true && evidence==='未知'?'旧记录待核对':evidence),
-      '回写证据 '+write,'可重选 '+(result.canReassign===true?'是':result.partialReview===true?'需核对并放弃部分结果':result.canReassign===false?'否':'未知')].join('\n');
+      '回写证据 '+write,'可重选 '+(result.canReassign===true?'是':result.reviewBlock?'否':result.partialReview===true?'需核对并放弃部分结果':result.canReassign===false?'否':'未知'),
+      '核对原因 '+(result.reviewBlock?reviewReason(result.reviewBlock):result.legacyUncertain===true?'旧记录需复核':'未报告')].join('\n');
   }
   async function copySummary(result,preview,note) {
     const summary=diagnostic(result);
@@ -40,7 +65,7 @@ const IssueActions = (() => {
   function readState(route, fresh = false) {
     const key = route.workspaceId + ':' + route.issueId;
     if (!fresh && stateFlights.has(key)) return stateFlights.get(key);
-    const flight = BoardBridge.read('boardClaimState', {...route, fresh})
+    const flight = BoardBridge.read('boardClaimState', {...route, fresh, ...(fresh?{readNonce:crypto.randomUUID()}:{})})
       .then(result => ({result}), error => ({error}))
       .finally(() => { if (stateFlights.get(key) === flight) stateFlights.delete(key); });
     stateFlights.set(key, flight);
@@ -53,6 +78,7 @@ const IssueActions = (() => {
     let poll;
     let closeGroup;
     let revision = 0;
+    let checking=false;
     const links = node('div', '', 'open-issue');
     function updateLinks(issue) {
       links.replaceChildren();
@@ -129,7 +155,7 @@ const IssueActions = (() => {
 
     function addDiagnostic(result) {
       const details=node('details','', 'dispatch-diagnostic');
-      const preview=node('textarea');preview.readOnly=true;preview.rows=7;
+      const preview=node('textarea');preview.readOnly=true;preview.rows=10;
       preview.setAttribute('aria-label','可复制的脱敏摘要');
       const copy=node('button','复制摘要','more-action');copy.type='button';
       const note=node('p','仅含状态摘要。请核对后再自行分享。','muted');note.setAttribute('role','status');
@@ -162,14 +188,15 @@ const IssueActions = (() => {
     }
 
     async function reviewPartial(previous){
-      if(!active)return;
+      if(!active||checking)return;
+      checking=true;
       const seq=++revision;clearTimeout(poll);actions.replaceChildren();
       status.textContent='正在核对原执行、对话及工单评论…';
       try {
-        const reviewed=await BoardBridge.read('boardClaimState',{...route,reviewPartial:true,expectedKey:previous.requestKey,executionId:previous.executionId});
+        const reviewed=await timedRead(BoardBridge.read('boardClaimState',{...route,readNonce:crypto.randomUUID(),reviewPartial:true,expectedKey:previous.requestKey,executionId:previous.executionId}));
         if(!active || seq!==revision)return;
         if(!reviewed.reviewToken)throw Error('请重新核对原回执。');
-        status.textContent='原执行已停止，可能已完成部分工作。未查到明确的完成结果或回写记录。请亲自核对原对话和原工单，确认没有已完成或正在回写的结果。放弃不会撤销已有工作。';
+        status.textContent='已核实原执行停止，未查到完成或回写记录。无需在对话中输入命令。请检查已有工作及原工单评论，无法确认时保留原派单。放弃不会撤销已有工作。';
         const check=node('input');check.type='checkbox';
         const label=node('label');label.append(check,node('span','我已核对原对话和工单，确认无待回写或已写回结果。'));
         actions.append(label);
@@ -178,7 +205,8 @@ const IssueActions = (() => {
         });
         abandon.disabled=true;check.onchange=()=>{abandon.disabled=!check.checked;};
         addButton('保留原派单',()=>load(true));
-      }catch(e){if(active && seq===revision)showError(e);}
+      }catch(e){if(active && seq===revision)showError(e,previous);}
+      finally{if(seq===revision)checking=false;}
     }
 
     async function openPicker(previous,refresh) {
@@ -231,18 +259,19 @@ const IssueActions = (() => {
       if (result.outcome==='reply_unavailable') {
         const reason=result.writeStarted?'原次回写已开始，结果未确认。请先核对原工单评论。'
           :result.completedEvidence?'已有完成或待回写证据。请核对原对话和工单评论。'
-          :result.partialReview?'原执行已停止并留下部分输出。请先核对原对话和工单，已完成的工作不会自动撤销。'
+          :result.partialReview||partialProject(result)?'原执行已停止，有部分输出。点下方「核对部分结果」即可检查，无需操作原对话。'
           :result.resultEvidence==='partial'?'执行停止前已有输出记录。请打开原对话核对，避免重复处理。'
           :result.resultEvidence==='missing'?'执行已完成，但尚未取得最终回复标识。请在原对话确认结果后重新核对状态。'
           :result.legacyUncertain?'旧记录无法确认是否已有输出。请核对原对话及工单评论。'
           :'原次执行可能已有输出，请核对原对话及工单评论。';
-        status.textContent=who+reason+(result.partialReview?'':' 暂不能重派。');
-        if(result.partialReview)addButton('核对部分结果',()=>reviewPartial(result));
+        const reviewable=result.partialReview||partialProject(result);
+        status.textContent=who+reason+(reviewable?'':' 暂不能重派。');
+        if(reviewable)addButton('核对部分结果',()=>reviewPartial(result));
       }
       if(result.outcome==='writeback_unconfirmed' && result.resultEvidence==='final' && !result.writeStarted)
         status.textContent=who+'已找到最终回复。核对原工单评论后，可点「核对并回写」。';
       if (['submitted','pending','delivery_uncertain','ended_without_result','reply_unavailable','writeback_unconfirmed'].includes(result.outcome)) {
-        addButton('重新核对状态',()=>load(true));
+        addButton('重新核对状态',()=>load(true,result));
       }
       if (['delivery_uncertain', 'writeback_unconfirmed', 'existing_receipt'].includes(result.outcome)) {
         addButton('核对并回写',retry);
@@ -251,25 +280,34 @@ const IssueActions = (() => {
       if(['delivery_uncertain','task_submit_unconfirmed','writeback_unconfirmed','reply_unavailable','outside_workspace','existing_receipt','ended_without_result'].includes(result.outcome))addDiagnostic(result);
     }
 
-    function showError(error) {
-      status.textContent = error.message || '暂时无法核对伙伴回执。';
+    function showError(error,previous) {
+      const block=reviewReason(error?.code);
+      status.textContent = previous || error?.code==='REVIEW_TIMEOUT' ? reasons[block] : error.message || '暂时无法核对伙伴回执。';
       actions.replaceChildren();
       if (['MULTICA_PROFILE_REQUIRED','MULTICA_PROFILE_UNAVAILABLE','MULTICA_ACCOUNT_CHANGED','MULTICA_WORKSPACE_DENIED','MULTICA_LOGIN_REQUIRED'].includes(error.code)) {
         addButton('返回看板核对团队实例', () => CliSetup.reviewProfile());
       }
-      addButton('重新查看承接状态', load);
-      addDiagnostic({});
+      if(previous && (partialProject(previous)||previous.partialReview))addButton('核对部分结果',()=>reviewPartial(previous));
+      addButton('重新查看承接状态',()=>load(true,previous));
+      addDiagnostic({...previous,reviewBlock:block});
     }
-    async function load(refresh=false) {
+    async function load(refresh=false,previous) {
+      if(!active||checking)return;
+      checking=true;
       clearTimeout(poll);
       closeGroup?.();closeGroup=null;
       const version = ++revision;
+      if(previous||refresh===true){status.textContent='正在核对原派单状态…';actions.replaceChildren();}
       const next = initialRead || readState(route,!!refresh);
       initialRead = null;
-      const {result,error} = await next;
+      const {result,error} = await timedRead(next).catch(error=>({error}));
       if (!active || version !== revision) return;
-      if (error) showError(error);
-      else show(result);
+      checking=false;
+      if (error) showError(error,previous);
+      else {
+        show(result);
+        if(previous)status.textContent='已核对 '+new Date().toLocaleTimeString('zh-CN')+' · '+(previous.outcome===result.outcome?'状态未变。':'状态已更新。')+status.textContent;
+      }
     }
     load();
     const dispose = () => {
