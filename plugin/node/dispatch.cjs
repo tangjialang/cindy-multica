@@ -58,4 +58,21 @@ async function writeDispatchResult({ workspaceId, issueId, executionId, text, ac
   return { commentId: posted.id };
 }
 
-module.exports = { dispatchSignal, boardClaimIssue, dispatchAccount, writeDispatchResult };
+// Legacy writes use a fixed prefix and an execution-derived idempotency key.
+// A negative scan is not proof of absence. The user must also review the original conversation and issue.
+async function reviewStoppedIssue({workspaceId,issueId,executionId,accountId,startedAt}) {
+  workspaceId=requireUUID(workspaceId);issueId=requireUUID(issueId);
+  if(!Number.isSafeInteger(startedAt) || startedAt<=0 || await dispatchAccount()!==accountId)throw unexpected();
+  await readIssue(issueId,workspaceId);
+  const rows=await command(['issue','comment','list',issueId,'--full'],workspaceId);
+  if(!Array.isArray(rows) || await dispatchAccount()!==accountId)throw unexpected();
+  const key='cindy-dispatch-'+executionId.replace(':','-');
+  for(const row of rows){
+    if(row.issue_id!==issueId || row.content_truncated || typeof row.content!=='string' || row.folded_count)throw unexpected();
+    if(row.idempotency_key===key)return {possibleWrite:true};
+    const time=Date.parse(row.created_at);
+    if(row.content.startsWith('Cindy 伙伴结果') && (!Number.isFinite(time)||time>=startedAt-60000))return {possibleWrite:true};
+  }
+  return {possibleWrite:false};
+}
+module.exports = { dispatchSignal, boardClaimIssue, dispatchAccount, writeDispatchResult, reviewStoppedIssue };

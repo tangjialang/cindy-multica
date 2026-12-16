@@ -53,7 +53,7 @@ function createIsolatedTasks({ tasks, requireWorkspace, worker, fingerprint }) {
     const accountId = await worker('dispatchAccount', {_boardProfile:route._boardProfile}, callId);
     const issue = await worker('boardClaimIssue', route, callId);
     const text = prompt(issue);
-    return { text, job: { ...route, mode: 'isolated', identifier: issue.identifier, accountId,
+    return { text, job: { ...route, mode: 'isolated', identifier: issue.identifier, accountId,writeStarted:false,
       promptHash: await fingerprint(text), watch: true, startedAt: Date.now(), outcome: 'task_submit_unconfirmed' } };
   }
 

@@ -61,18 +61,33 @@ async function verify(browser,colorScheme) {
   const refresh=p.getByText('重新核对状态',{exact:true});await refresh.waitFor();
   await refresh.click();await p.getByText(/未收到结束回执/).waitFor();
   assert.equal(await p.getByText('重新选择承接目标').count(),0);
-  Object.assign(recovery.receipts[0],{settled:true,result:{outcome:'interrupted'}});
+  const partial=colorScheme==='dark';
+  Object.assign(recovery.receipts[0],{settled:true,result:partial?{outcome:'cancelled',outputMessageId:'partial'}:{outcome:'interrupted'}});
+  if(partial){
+    const [[key,raw]]=recovery.journal;const old=JSON.parse(raw);delete old.writeStarted;
+    recovery.journal.set(key,JSON.stringify({...old,outcome:'reply_unavailable',resultEvidence:'partial',executionOutcome:'cancelled',outputPending:true}));
+  }
   if (colorScheme==='dark') await refresh.click();
   await p.getByText('诊断信息',{exact:true}).waitFor({timeout:8500});
   await p.getByText('诊断信息',{exact:true}).click();
   const summary=p.getByLabel('可复制的脱敏摘要');
-  await p.waitForFunction(()=>document.querySelector('.dispatch-diagnostic textarea')?.value.includes('interrupted'));
+  await p.waitForFunction(status=>document.querySelector('.dispatch-diagnostic textarea')?.value.includes(status),partial?'cancelled':'interrupted');
   assert.doesNotMatch(await summary.inputValue(),/Shared project|plugin-target|Multica ·|https?:/);
-  await p.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:undefined,configurable:true}));
+  await p.evaluate(()=>{
+    Object.defineProperty(navigator,'clipboard',{value:undefined,configurable:true});
+    document.execCommand=cmd=>{if(cmd==='copy'&&window.permit){window.sink=document.activeElement.value;return true;}return false;};
+  });
   await p.getByText('复制摘要',{exact:true}).click();
   assert.ok(await summary.evaluate(el=>el.selectionEnd===el.value.length && el.selectionStart===0));
   assert.equal(recovery.sends.length,1);assert.equal(recovery.comments.length,0);
-  await p.getByText('重新选择承接目标').click({timeout:8500});
+  await p.evaluate(()=>window.permit=true);await p.getByText('复制摘要',{exact:true}).click();
+  assert.equal(await p.evaluate(()=>window.sink),await summary.inputValue());
+  if(partial){
+    await p.getByText('核对部分结果',{exact:true}).click();
+    const abandon=p.getByText('放弃未完成结果并重新选择',{exact:true});await abandon.waitFor();
+    assert.ok(await abandon.isDisabled());await p.locator('.claim-controls input[type=checkbox]').check();await abandon.click();
+    assert.equal(recovery.sends.length,1);
+  }else await p.getByText('重新选择承接目标').click({timeout:8500});
   await p.getByText(/原目标：Shared project/).waitFor();
   imported=true;await p.getByText('刷新可用目标').click();
   await p.getByLabel('选择 Cindy 承接目标').selectOption({label:'模拟伙伴'});

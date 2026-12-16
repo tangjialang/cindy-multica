@@ -4,13 +4,30 @@ const IssueActions = (() => {
     const outcome=safe(result.outcome,['pending','submitted','delivery_uncertain','task_submit_unconfirmed','reply_unavailable','writeback_unconfirmed','ended_without_result','outside_workspace','existing_receipt','written_and_verified']);
     const execution=safe(result.executionOutcome,['cancelled','failed','interrupted','completed']);
     const evidence=safe(result.resultEvidence,['missing','partial','final']);
-    const write=result.writeStarted===true?'已尝试':outcome==='written_and_verified'?'已核实':'未知';
+    const write=result.writeEvidence==='verified'||outcome==='written_and_verified'?'已核实':result.writeStarted===true?'已尝试':result.writeEvidence==='not_started'?'未开始':'未知';
     const version=typeof result.pluginVersion==='string' && /^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}$/.test(result.pluginVersion)?result.pluginVersion:'未知';
     return ['Multica 看板 '+version,
       '目标类型 '+safe(result.mode,['project','isolated','partner','task','group']),
       '核对状态 '+outcome,'终止回执 '+execution,
       '输出证据 '+(result.legacyUncertain===true && evidence==='未知'?'旧记录待核对':evidence),
-      '回写证据 '+write,'可重选 '+(result.canReassign===true?'是':result.canReassign===false?'否':'未知')].join('\n');
+      '回写证据 '+write,'可重选 '+(result.canReassign===true?'是':result.partialReview===true?'需核对并放弃部分结果':result.canReassign===false?'否':'未知')].join('\n');
+  }
+  async function copySummary(result,preview,note) {
+    const summary=diagnostic(result);
+    preview.value=summary;
+    const select=()=>{preview.focus({preventScroll:true});preview.select();};
+    const copied=()=>{note.textContent='摘要已复制，尚未提交。';};
+    // Keep the selection operation in the click stack. Never read the clipboard.
+    select();
+    try {
+      if(document.activeElement===preview && preview.selectionStart===0 && preview.selectionEnd===summary.length &&
+         document.execCommand?.('copy')===true){copied();return;}
+    } catch { /* Try the asynchronous API before yielding the user gesture. */ }
+    try {
+      const write=navigator.clipboard?.writeText(summary);
+      if(!write || typeof write.then!=='function')throw Error();
+      await write;copied();
+    } catch {select();note.textContent='当前环境未允许自动复制。已选中摘要，请按 Ctrl+C 复制。';}
   }
   const stateFlights = new Map();
   function node(tag, text, className) {
@@ -119,11 +136,7 @@ const IssueActions = (() => {
       const link=node('a','在 GitHub 反馈问题 ↗','original');
       link.href='https://github.com/tangjialang/cindy-multica/issues/new/choose';link.target='_blank';link.rel='noopener noreferrer';
       details.ontoggle=()=>{if(details.open)preview.value=diagnostic(result);};
-      copy.onclick=async()=>{
-        const summary=diagnostic(result);preview.value=summary;
-        try {await navigator.clipboard.writeText(summary);note.textContent='摘要已复制，尚未提交。';}
-        catch {preview.focus();preview.select();note.textContent='已选中摘要，请手动复制。';}
-      };
+      copy.onclick=()=>copySummary(result,preview,note);
       details.append(node('summary','诊断信息'),preview,note,copy,link);actions.append(details);
     }
 
@@ -136,6 +149,7 @@ const IssueActions = (() => {
         if (previous) {
           params.replaceExecutionId=previous.executionId;
           params.replaceRequestKey=previous.requestKey;
+          if(previous.reviewToken){params.reviewToken=previous.reviewToken;params.abandonPartial=true;}
         }
         if (modelRoute) params.modelRoute = modelRoute;
         if (editPolicy?.status || editPolicy?.priority) params.editPolicy = editPolicy;
@@ -145,6 +159,26 @@ const IssueActions = (() => {
       });
       addButton('刷新可用目标',()=>openPicker(previous,true));
       if (previous) addButton('取消重新选择',()=>load(true));
+    }
+
+    async function reviewPartial(previous){
+      if(!active)return;
+      const seq=++revision;clearTimeout(poll);actions.replaceChildren();
+      status.textContent='正在核对原执行、对话及工单评论…';
+      try {
+        const reviewed=await BoardBridge.read('boardClaimState',{...route,reviewPartial:true,expectedKey:previous.requestKey,executionId:previous.executionId});
+        if(!active || seq!==revision)return;
+        if(!reviewed.reviewToken)throw Error('请重新核对原回执。');
+        status.textContent='原执行已停止，可能已完成部分工作。未查到明确的完成结果或回写记录。请亲自核对原对话和原工单，确认没有已完成或正在回写的结果。放弃不会撤销已有工作。';
+        const check=node('input');check.type='checkbox';
+        const label=node('label');label.append(check,node('span','我已核对原对话和工单，确认无待回写或已写回结果。'));
+        actions.append(label);
+        const abandon=addButton('放弃未完成结果并重新选择',()=>{
+          if(active && seq===revision && check.checked)openPicker(reviewed,true);
+        });
+        abandon.disabled=true;check.onchange=()=>{abandon.disabled=!check.checked;};
+        addButton('保留原派单',()=>load(true));
+      }catch(e){if(active && seq===revision)showError(e);}
     }
 
     async function openPicker(previous,refresh) {
@@ -196,11 +230,14 @@ const IssueActions = (() => {
       }
       if (result.outcome==='reply_unavailable') {
         const reason=result.writeStarted?'原次回写已开始，结果未确认。请先核对原工单评论。'
+          :result.completedEvidence?'已有完成或待回写证据。请核对原对话和工单评论。'
+          :result.partialReview?'原执行已停止并留下部分输出。请先核对原对话和工单，已完成的工作不会自动撤销。'
           :result.resultEvidence==='partial'?'执行停止前已有输出记录。请打开原对话核对，避免重复处理。'
           :result.resultEvidence==='missing'?'执行已完成，但尚未取得最终回复标识。请在原对话确认结果后重新核对状态。'
           :result.legacyUncertain?'旧记录无法确认是否已有输出。请核对原对话及工单评论。'
           :'原次执行可能已有输出，请核对原对话及工单评论。';
-        status.textContent=who+reason+' 暂不能重派。';
+        status.textContent=who+reason+(result.partialReview?'':' 暂不能重派。');
+        if(result.partialReview)addButton('核对部分结果',()=>reviewPartial(result));
       }
       if(result.outcome==='writeback_unconfirmed' && result.resultEvidence==='final' && !result.writeStarted)
         status.textContent=who+'已找到最终回复。核对原工单评论后，可点「核对并回写」。';
@@ -244,5 +281,5 @@ const IssueActions = (() => {
     dispose.updateLinks = updateLinks;
     return dispose;
   }
-  return { mount, readState, diagnostic };
+  return { mount, readState, diagnostic, copySummary };
 })();

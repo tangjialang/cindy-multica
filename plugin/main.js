@@ -67,7 +67,11 @@ boardChannel.onmessage = async ({ data }) => {
     else if(method==='boardInstall') result=await installFromRelease(params);
     else if (method === 'boardReady') result = true;
     else if (readerMethods.has(method)) result = await worker(method, {...params, expectedAccount:guard.accountId});
-    else if (method === 'boardClaimState') result = {...await (await loadClaims()).inspect(params),pluginVersion:bridgeAgent.split('/')[1]};
+    else if (method === 'boardClaimState') {
+      const claims=await loadClaims();
+      const state=params.reviewPartial===true?await claims.reviewPartial(params,guard):await claims.inspect(params);
+      result={...state,pluginVersion:bridgeAgent.split('/')[1]};
+    }
     else if (method === 'boardClaim') result = await (await loadClaims()).accept(params,{guard});
     else if (method === 'boardRetryClaim') result = await (await loadClaims()).retry(params,guard);
     else if (method === 'boardDestinations') result = await (await loadClaims()).destinations(params.workspaceId,params.fresh===true,params.progressive===true,params._boardProfile);
@@ -102,9 +106,9 @@ async function requireDispatchWorkspace(workspaceId, fresh = false, _boardProfil
   }
 }
 
-async function findDispatchReply(taskId, outputMessageId, executionId, startedAt) {
+async function findDispatchReply(taskId, outputMessageId, executionId, startedAt, reviewId) {
   // Only the assistant message identified by the terminal receipt can leave Cindy.
-  let cursor;
+  let cursor, matchedPartial=false;
   const cursors = new Set();
   for (;;) {
     const response = await cindy.host.call('cindy_helper', 'get_chat_history', {
@@ -120,15 +124,24 @@ async function findDispatchReply(taskId, outputMessageId, executionId, startedAt
     if (!Array.isArray(history.messages)) {
       throw dispatchError('CINDY_HISTORY_UNAVAILABLE', '宿主未返回指定委派任务的历史消息。');
     }
+    if (reviewId) {
+      for (const row of history.messages) {
+        if (row.sessionId!==taskId || row.role!=='assistant' || row.agentMeta?.replyToClientId!==executionId) continue;
+        if (row.agentMeta.turnCompleted===true && row.agentMeta.assistantPhase==='final_answer') return true;
+        if (row.id===reviewId || row.clientId===reviewId) matchedPartial=true;
+      }
+    }
     const match = history.messages.find((row) => row.sessionId === taskId && row.role === 'assistant' &&
       row.agentMeta?.replyToClientId === executionId && (outputMessageId
         ? row.clientId === outputMessageId || row.id === outputMessageId
         : row.agentMeta?.assistantPhase === 'final_answer' && row.agentMeta?.turnCompleted === true));
     if (typeof match?.content === 'string' && match.content.trim()) return match.content;
-    if (!history.nextCursor || cursors.has(history.nextCursor)) break;
+    if (!history.nextCursor) break;
+    if(cursors.has(history.nextCursor))throw dispatchError('CINDY_HISTORY_UNAVAILABLE','无法完整核对原对话。');
     cursor = history.nextCursor;
     cursors.add(cursor);
   }
+  if (reviewId && !matchedPartial) throw dispatchError('CINDY_HISTORY_UNAVAILABLE','未找到与原回执匹配的中断消息。请检查原对话及读取权限，暂不能重派。');
   if (!outputMessageId) return null;
   throw dispatchError('CINDY_DELEGATION_REPLY_UNAVAILABLE', '宿主未提供与该委派回执匹配的最终回复。');
 }
@@ -170,7 +183,7 @@ function loadClaims() {
 loadClaims().catch(() => {});
 
 const releases = 'https://github.com/multica-ai/multica/releases';
-const bridgeAgent='Cindy-Multica-Bridge/0.16.4';
+const bridgeAgent='Cindy-Multica-Bridge/0.16.5';
 function compareRelease(local, tag) {
   const version = /^v?(\d+)\.(\d+)\.(\d+)(-[\w.-]+)?(?:\+[\w.-]+)?$/;
   const a = version.exec(local), b = version.exec(tag);
