@@ -18,8 +18,8 @@ const TargetPicker = (() => {
     select.setAttribute('aria-label', '选择 Cindy 承接目标');
     const options = [];
     select.add(new Option('选择承接目标', ''));
-    function appendOptions(rows, allowNamedGroup) {
-      const additions = [...rows];
+    function appendOptions(rows) {
+      const additions = [...rows].filter(row => row.kind !== 'group');
       const indexed = new Map(), counts = new Map();
       for (const row of additions) {
         const index = options.push(row) - 1;
@@ -40,32 +40,20 @@ const TargetPicker = (() => {
         select.append(section);
       }
     }
-    appendOptions(info.options || [], info.allowNamedGroup);
+    appendOptions(info.options || []);
     const single = issues.length === 1;
     const initial = single && !info.replacing ? options.findIndex((o) => o.kind === 'isolated') : -1;
     select.value = initial >= 0 ? String(initial) : '';
     const note = document.createElement('p');
     note.className = 'claim-status';
     const control = document.createElement('div');
-    control.className = 'claim-controls group-form';
+    control.className = 'claim-controls';
     const hint = document.createElement('small');
     function showSource(data) {
-      const scope=data.unavailable?.includes('bot') ? '伙伴目录或委派权限不可用，请核对 Cindy 授权并刷新。' : '只列出此电脑上 Cindy 可委派的伙伴。普通会话请在已有对话中选择。';
-      if (info.replacing) {hint.textContent=scope+' 重新派单不支持群聊。';return;}
-      hint.textContent = data.groupSource === 'cli' ? '群聊来自已授权的 CLI 连接。'
-        : data.groupSource === 'loading' ? '正在读取群聊，其他承接目标已可选择。'
-        : data.groupSource === 'unavailable' ? '群聊目录暂不可用，请检查连接并刷新。其他目标仍可选择。'
-        : '此电脑尚未连接可直接收发的群聊服务，群聊派单未启用。';
-      hint.textContent=scope+hint.textContent;
+      const scope = data.unavailable?.includes('bot') ? 'Partner directory or delegation permission is unavailable. Check Cindy authorization and refresh.' : '';
+      hint.textContent = scope + (info.replacing ? ' Select a normal target to reassign.' : '');
     }
     showSource(info);
-    if (!info.replacing && info.groupSource === 'loading') {
-      BoardBridge.read('boardDestinations', {workspaceId:workspace.id}).then(data => {
-        if (!active || select.disabled) return;
-        appendOptions(data.options.filter(row => row.kind === 'group'), data.allowNamedGroup);
-        showSource(data);
-      }).catch(() => { if (active) showSource({groupSource:'unavailable'}); });
-    }
     container.replaceChildren(select, note, control, hint);
     function change() {
       closePreview?.();
@@ -79,19 +67,6 @@ const TargetPicker = (() => {
       if (!chosen) return;
       note.textContent = help[chosen.kind];
       if (info.replacing) note.textContent='新目标：'+chosen.name+'。'+note.textContent;
-      if (chosen.kind === 'group') {
-        const compose=group=>{control.replaceChildren();closePreview=GroupUI.compose(control,workspace,issues,group,()=>{select.disabled=true;});};
-        if (chosen.id) compose(chosen);
-        else {
-          const name=document.createElement('input');name.type='text';name.maxLength=200;name.placeholder='完整群名';
-          name.setAttribute('aria-label','完整 Cindy 群名');
-          const preview=document.createElement('button');preview.type='button';preview.className='more-action';
-          preview.textContent='预览群消息';preview.disabled=true;name.oninput=()=>{preview.disabled=!name.value.trim();};
-          preview.onclick=()=>{if(name.value.trim())compose({id:null,name:name.value.trim()});};
-          control.append(name,preview);
-        }
-        return;
-      }
       const confirm = document.createElement('button');
       confirm.type = 'button';
       confirm.className = 'claim-button';

@@ -111,12 +111,6 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .select-issue { display: flex; align-items: center; gap: 8px; }
 .select-issue .issue-row { flex: 1; min-width: 0; }
 .select-issue input { width: 17px; height: 17px; accent-color: var(--accent-ink); }
-#group-picker:not([hidden]) { display: flex; align-items: center; gap: 12px; margin: 10px 0; }
-.group-form input, .group-form select { max-width: 100%; padding: 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--base); }
-.group-form button, .group-form input, .group-form select { margin: 5px 7px 4px 0; }
-.group-preview { width: 100%; max-height: 18em; overflow: auto; padding: 8px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--base); font: inherit; }
-.group-options { width: 100%; max-height: 15em; overflow-y: auto; }
-.group-options button { display: block; text-align: left; overflow-wrap: anywhere; }
 @media (prefers-color-scheme: dark) {
   :root { --ink: var(--text-primary,#e4e8e0); --muted: var(--text-secondary,#acb4a8); --line: var(--border-default,#41463f); --base: var(--panel-bg,#222621); --tile: color-mix(in srgb, var(--base) 92%,var(--ink)); --accent-ink: color-mix(in srgb,#76c1ab 85%,var(--ink)); --risk: color-mix(in srgb,#ed9985 85%,var(--ink)); --warn: color-mix(in srgb,#deb16f 85%,var(--ink)); }
 }

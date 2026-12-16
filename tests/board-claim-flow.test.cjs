@@ -64,7 +64,7 @@ test('panel confirmation through the real bridge finishes the original issue aft
   }, setTimeout:(fn)=>{scheduled.push(fn);return scheduled.length;},clearTimeout(){},
     fetch:async()=>({ok:true,json:async()=>({dispatch_workspace_id:randomUUID()})}) });
   main.document={createElement:()=>({}),head:{append(script){
-    assert.ok(['/claim-service.js', '/isolated-task.js', '/group-relay.js', '/group-delivery.js','/group-store.js'].includes(script.src));
+     assert.ok(['/claim-service.js', '/isolated-task.js'].includes(script.src));
     vm.runInContext(source(script.src.slice(1)),main);script.onload();
   }}};
   vm.runInContext(source('main.js'),main);

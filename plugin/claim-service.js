@@ -1,6 +1,6 @@
 // Host receipts are authoritative. The local journal contains only the routing and
 // delivery metadata needed to finish a user's explicitly accepted issue after restart.
-function createClaims({ host, storage, requireWorkspace, worker, readReply, isolated, groups, timer = setTimeout, cancelTimer = clearTimeout }) {
+function createClaims({ host, storage, requireWorkspace, worker, readReply, isolated, timer = setTimeout, cancelTimer = clearTimeout }) {
   const prefix = 'multica-bridge.claim.';
   const locks = new Map();
   const inspectCache = new Map();
@@ -66,6 +66,21 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
       fail('CINDY_CLAIM_STORAGE_FAILED', '本机承接记录无法校验。');
     }
     return job;
+  }
+  const legacyChatBatchPrefix = 'multica-bridge.group-batch.';
+  function legacyChatBatchFor(route) {
+    for (let i = 0; i < storage.length; i++) {
+      const name = storage.key(i);
+      if (!name?.startsWith(legacyChatBatchPrefix)) continue;
+      let record;
+      try { record = JSON.parse(storage.getItem(name)); } catch { continue; }
+      if (!record || name !== legacyChatBatchPrefix + record.id || record.workspaceId !== route.workspaceId || !Array.isArray(record.issues)) continue;
+      if (!record.issues.some(item => item && item.id === route.issueId)) continue;
+      return { mode: 'legacy_group', outcome: 'legacy_group_read_only', issueId: route.issueId, batchId: record.id,
+        groupName: typeof record.groupName === 'string' ? record.groupName : undefined, accountId: record.accountId,
+        migrationOnly: true, message: 'Cindy native group chat manages this record; the plugin no longer sends.' };
+    }
+    return null;
   }
   function save(job) {
     inspectCache.delete(key(job));
@@ -323,7 +338,6 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
   async function acceptIsolated(route, callId, modelRoute, guard, params) {
     return locked(route, async () => {
       await requireWorkspace(route.workspaceId,false,route._boardProfile);
-      if (groups?.memberOf(route)) fail('CINDY_DELEGATION_TARGET_CONFLICT', '此工单已选择群聊协作。');
       const prior = saved(route);
       const attempt=await nextAttempt(route,params,prior,guard);
       if (prior && attempt===route) {
@@ -375,7 +389,6 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
     }
     return locked(route, async () => {
       await ready(route, mode);
-      if (groups?.memberOf(route)) fail('CINDY_DELEGATION_TARGET_CONFLICT', '此工单已选择群聊协作。');
       const target = standard ? {kind:mode,id:params.targetId} : { kind: 'bot', id: teammateId };
       const owner = standard ? {mode,targetId:target.id} : {mode:'partner',teammateId};
       const prior=saved(route);
@@ -458,14 +471,11 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
       throw error;
     }
     const job = saved(route);
-    const batch = groups?.memberOf(route);
-    if (readAccount && ((job && job.accountId!==readAccount) || (batch && batch.accountId!==readAccount) ||
-        (job?._boardProfile && job._boardProfile!==route._boardProfile))) fail('MULTICA_ACCOUNT_CHANGED','请核对原账号。');
-    if (batch) {
-      if (batch._boardProfile && batch._boardProfile !== route._boardProfile) fail('MULTICA_ACCOUNT_CHANGED','请切回派单时使用的团队实例。');
-      if (await (groups.displayAccount ? groups.displayAccount(false,route._boardProfile) : worker('dispatchAccount', {_boardProfile:route._boardProfile})) !== batch.accountId) fail('MULTICA_ACCOUNT_CHANGED', '请切回派单时使用的 Multica 账号。');
-      return groups.publicRecord(batch, route.issueId);
-    }
+    const legacy = legacyChatBatchFor(route);
+    if (readAccount && ((job && job.accountId !== readAccount) ||
+        (job?._boardProfile && job._boardProfile !== route._boardProfile) ||
+        (legacy?.accountId && legacy.accountId !== readAccount))) fail('MULTICA_ACCOUNT_CHANGED', 'account changed');
+    if (legacy) return legacy;
     if (job?.accountId && params.viewId && job.accountId !== await worker('boardAccount',{_boardProfile:route._boardProfile})) fail('MULTICA_ACCOUNT_CHANGED','请切回派单账号。');
     if (job && (params.fresh || job.outcome==='ended_without_result' || (params.viewId && ['submitted','pending','reply_unavailable'].includes(job.outcome)))) {
       const updated=await refreshStatus(job);
@@ -550,19 +560,9 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
 
   async function destinations(workspaceId, fresh = false, progressive = false, _boardProfile) {
     await requireWorkspace(workspaceId,false,_boardProfile);
-    const fetchGroups = groups ? groups.directory({workspaceId,fresh,_boardProfile}).catch(e=>({groups:[],unavailable:true,
-      source:'unavailable',reason:e.code || 'CINDY_GROUP_DIRECTORY_FAILED'})) : Promise.resolve({groups:[],source:'unavailable'});
-    let timeout;
-    const groupRead=progressive ? Promise.race([fetchGroups,new Promise(resolve=>{
-      timeout=setTimeout(()=>resolve({groups:[],source:'loading'}),160);
-    })]).finally(()=>clearTimeout(timeout)) : fetchGroups;
-    const [native,directory]=await Promise.all([nativeTargets(fresh),groupRead]);
-    return {...native, options:[...native.options,...directory.groups.map(g=>({kind:'group',id:g.id,name:g.name}))],
-      groupSyncedAt:directory.syncedAt || null, groupSource:directory.source, groupError:directory.reason,
-      allowNamedGroup: directory.source==='cli',
-      unavailable:directory.unavailable?[...native.unavailable,'group']:native.unavailable};
+    const native = await nativeTargets(fresh);
+    return { ...native, groupSource: 'disabled', groupError: 'CINDY_GROUP_SERVICE_DISABLED', allowNamedGroup: false };
   }
-
   async function batchAccept({ workspaceId, issueIds, mode, targetId, modelRoute, editPolicy, viewId, _boardProfile }, guard) {
     if (!Array.isArray(issueIds) || issueIds.length < 1 || issueIds.length > 20 ||
         new Set(issueIds.map(id=>routeOf({workspaceId,issueId:id}).issueId)).size !== issueIds.length) {
@@ -596,62 +596,6 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
     return {items:state.items,done:state.done};
   }
 
-  async function verifyGroupSelection(draft) {
-    if (groups.covered(draft)) return;
-    const conflicts = [];
-    for (let i=0; i<draft.issues.length; i+=4) {
-      const part=draft.issues.slice(i,i+4);
-      const taken=await Promise.all(part.map(async item=>{
-        const route={workspaceId:draft.workspaceId,issueId:item.id,_boardProfile:draft._boardProfile};
-        return Boolean(saved(route) || (host.targets?.get && (await host.targets.get({requestKey:key(route)})).found));
-      }));
-      part.forEach((item,n)=>{if(taken[n])conflicts.push(item.identifier);});
-    }
-    if (conflicts.length) fail('CINDY_DELEGATION_TARGET_CONFLICT', '请移除已有承接目标的工单：' + conflicts.join('、'));
-  }
-
-  async function previewGroup(params) {
-    const preview = await groups.preview(params);
-    await verifyGroupSelection(groups.draftFor(preview.token));
-    return preview;
-  }
-
-  async function sendGroup({ token, retry = false, workspaceId, viewId }, guard) {
-    const draft = groups.draftFor(token);
-    if (draft.viewId !== viewId || (viewId && draft.workspaceId !== workspaceId)) fail('MULTICA_VIEW_CHANGED','请在当前工作区重新预览。');
-    const routes = draft.issues.map(i => ({workspaceId:draft.workspaceId,issueId:i.id})).sort((a,b)=>a.issueId.localeCompare(b.issueId));
-    // Batch and single-issue paths use the same locks. Write one durable batch
-    // record so a crash cannot reserve only a subset of the selected issues.
-    function acquire(index) {
-      if (index < routes.length) return locked(routes[index], () => acquire(index + 1));
-      return (async () => {
-        await requireWorkspace(draft.workspaceId,false,draft._boardProfile);
-        await verifyGroupSelection(draft);
-        try { return await groups.send(draft, retry === true, guard); }
-        finally {
-          for (const route of routes) {
-            inspectCache.delete(key(route));
-            inspectFlights.delete(key(route));
-          }
-        }
-      })();
-    }
-    return acquire(0);
-  }
-
-  function writeGroupReply(params,guard) {
-    return locked(routeOf(params), () => groups.writeReply(params,guard));
-  }
-
-  async function writeSessionReply(params) {
-    const route=routeOf(params);
-    if (!params.sourceSessionId) fail('MULTICA_GROUP_REQUEST','请提供刚读取该群话题的当前对话。');
-    const {token}=await groups.replies(route,params.sourceSessionId);
-    const proof=await groups.readStatus({token});
-    if (proof.state!=='verified') fail('MULTICA_GROUP_REQUEST','请在当前对话用原群 UUID、话题根 ID 和 limit 20 读取原话题后重试。');
-    return writeGroupReply({...route,token,replyId:params.replyId});
-  }
-
   function restore() {
     for (let i = 0; i < storage.length; i++) {
       const name = storage.key(i);
@@ -668,8 +612,8 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
     const route = routeOf(params);
     return locked(route, async () => {
       await requireWorkspace(route.workspaceId,false,route._boardProfile);
-      const batch = groups?.memberOf(route);
-      if (batch) return groups.status({...route,batchId:batch.id});
+      const legacy = legacyChatBatchFor(route);
+      if (legacy) return legacy;
       let job = saved(route);
       if (params.expectedKey && params.expectedKey!==requestKey(job || route))
         fail('CINDY_DELEGATION_TARGET_CONFLICT','派单已变化，请重新核对。');
@@ -709,7 +653,7 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
     if (!accountId) fail('MULTICA_ACCOUNT_CHANGED','请核对账号。');
     return locked(routeOf(route),()=>inspectFresh({...route,fresh:true},accountId));
   }
-  return { accept, inspect, inspectAgent, reviewPartial, loadTargets, retry, restore, stop, groups, previewGroup, sendGroup, writeGroupReply, writeSessionReply, destinations, batchAccept, batchProgress };
+  return { accept, inspect, inspectAgent, reviewPartial, loadTargets, retry, restore, stop, destinations, batchAccept, batchProgress };
 }
 
 if (typeof module !== 'undefined') module.exports = { createClaims };

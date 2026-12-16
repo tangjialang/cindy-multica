@@ -31,7 +31,7 @@ const IssueActions = (() => {
     const write=result.writeEvidence==='verified'||outcome==='written_and_verified'?'已核实':result.writeStarted===true?'已尝试':result.writeEvidence==='not_started'?'未开始':'未知';
     const version=typeof result.pluginVersion==='string' && /^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}$/.test(result.pluginVersion)?result.pluginVersion:'未知';
     return ['Multica 看板 '+version,
-      '目标类型 '+safe(result.mode,['project','isolated','partner','task','group']),
+      '目标类型 '+safe(result.mode,['project','isolated','partner','task']),
       '核对状态 '+outcome,'终止回执 '+execution,
       '输出证据 '+(result.legacyUncertain===true && evidence==='未知'?'旧记录待核对':evidence),
       '回写证据 '+write,'可重选 '+(result.canReassign===true?'是':result.reviewBlock?'否':result.partialReview===true?'需核对并放弃部分结果':result.canReassign===false?'否':'未知'),
@@ -168,7 +168,7 @@ const IssueActions = (() => {
 
     function choose(info,previous) {
       status.textContent = previous ? '原目标：'+(previous.targetName || previous.teammateName || (previous.mode==='isolated'?'独立任务':'原对话'))+'。请重新选择并确认派单。' : '';
-      if (previous) info={...info,replacing:true,options:info.options.filter(item=>item.kind!=='group'),allowNamedGroup:false};
+      if (previous) info={...info,replacing:true};
       closeGroup?.();
       closeGroup = TargetPicker.mount(actions, workspace, [issue], info, (target, modelRoute, editPolicy) => {
         const params = { ...route, mode: target.kind };
@@ -224,9 +224,6 @@ const IssueActions = (() => {
     function show(result) {
       clearTimeout(poll);
       actions.replaceChildren();
-      if (result.mode==='group') {
-        status.textContent='群聊协作';closeGroup?.();closeGroup=GroupUI.result(actions,route,result);return;
-      }
       if (result.outcome === 'available') {
         status.textContent = '';
         addButton('选择承接目标',()=>openPicker(null,fresh));
@@ -254,7 +251,6 @@ const IssueActions = (() => {
       if (result.canReassign) addButton('重新选择承接目标',()=>openPicker(result,true));
       if (['submitted','pending','delivery_uncertain'].includes(result.outcome)) {
         status.textContent+=' 如已停止，请在 Cindy 核对原对话后刷新。未收到结束回执前不能重派。';
-        poll=setTimeout(()=>load(true),5000);
       }
       if (result.outcome==='reply_unavailable') {
         const reason=result.writeStarted?'原次回写已开始，结果未确认。请先核对原工单评论。'
@@ -275,7 +271,6 @@ const IssueActions = (() => {
       }
       if (['delivery_uncertain', 'writeback_unconfirmed', 'existing_receipt'].includes(result.outcome)) {
         addButton('核对并回写',retry);
-        if (result.outcome==='writeback_unconfirmed' && !result.errorCode) poll=setTimeout(()=>load(true),5000);
       }
       if(['delivery_uncertain','task_submit_unconfirmed','writeback_unconfirmed','reply_unavailable','outside_workspace','existing_receipt','ended_without_result'].includes(result.outcome))addDiagnostic(result);
     }

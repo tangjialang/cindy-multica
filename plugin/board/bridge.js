@@ -16,7 +16,7 @@ const BoardBridge = (() => {
     if (params.viewId && view?.id !== params.viewId) throw Error('看板已切换，请重新选择。');
   }
   function scoped(method,params){
-    if (/^(boardClaim|boardRetryClaim|boardBatch|boardDestinations|boardDetail|boardDiscussion|boardDocument|boardRelations|group)/.test(method)) {
+    if (/^(boardClaim|boardRetryClaim|boardBatch|boardDestinations|boardDetail|boardDiscussion|boardDocument|boardRelations)/.test(method)) {
       if (!view?.id || params.workspaceId !== view.workspaceId) throw Error('看板已切换，请重新选择。');
       params = {...params, viewId:view.id};
     }

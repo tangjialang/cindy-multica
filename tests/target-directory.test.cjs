@@ -8,7 +8,6 @@ function fixture(directory, capabilities) {
   const project={kind:'project',id:'sample-project',label:'样例项目'};
   const dialog={kind:'task',id:'example-dialog',label:'已有会话'};
   const bot={kind:'bot',id:'bot_example',label:'工作伙伴'};
-  const group={id:randomUUID(),name:'协作示例'};
   const host={host:{call(){}},targets:{
     capabilities:capabilities || (async()=>({delegation:{execution:true,receiptQuery:true,settled:true}})),
     list:async({targetKind})=>({targets:[project,dialog,bot].filter(t=>t.kind===targetKind)}),
@@ -23,36 +22,52 @@ function fixture(directory, capabilities) {
     }
   }};
   const outputs=new Map();
-  const service=createClaims({host,storage:{get length(){return data.size},getItem:k=>data.get(k)??null,
-    setItem:(k,v)=>data.set(k,v),key:i=>[...data.keys()][i]},isolated:{available:async()=>true},
-    groups:{directory:directory || (async()=>({groups:[group],syncedAt:1})),memberOf:()=>null},
+  const storage={get length(){return data.size},getItem:k=>data.get(k)??null,
+    setItem:(k,v)=>data.set(k,v),key:i=>[...data.keys()][i]};
+  const service=createClaims({host,storage,isolated:{available:async()=>true},
     requireWorkspace:async w=>assert.equal(w,workspaceId),
     worker:async (m,p)=>{
       if(m==='dispatchAccount')return 'account';
       if(m==='boardClaimIssue')return {identifier:'EX-1',title:'样例',description:'测试说明'};
       assert.equal(m,'writeDispatchResult');writes.push(p);return {commentId:randomUUID()};
     },readReply:async(t,msg,exec)=>outputs.get(t+exec)??null,timer:()=>1,cancelTimer:()=>{}});
-  return {workspaceId,service,calls,writes,receipts,outputs,project,dialog};
+  return {workspaceId,service,calls,writes,receipts,outputs,project,dialog,storage};
 }
 
-test('a single directory provides five target kinds without creating tasks or sending inputs', async()=>{
+test('destinations expose native targets only and never query a group directory', async()=>{
   const f=fixture();
-  assert.deepEqual((await f.service.destinations(f.workspaceId)).options.map(e=>e.kind),['isolated','partner','project','task','group']);
+  const result=await f.service.destinations(f.workspaceId);
+  assert.deepEqual(result.options.map(e=>e.kind),['isolated','partner','project','task']);
+  assert.equal(result.groupSource,'disabled');
+  assert.equal(result.allowNamedGroup,false);
   assert.equal(f.calls.length,0);
   assert.equal(f.receipts.size,0);
 });
 
-test('slow group directory and absent delegation do not block project or conversation routing',async()=>{
-  let complete;
-  const pending=new Promise(resolve=>{complete=resolve;});
-  const f=fixture(()=>pending,async()=>{throw Error('no partner service');});
+test('group service is never called while project or conversation routing remains available',async()=>{
+  let called=0;
+  const f=fixture(()=>{called++;throw Error('group service must stay unused');},async()=>{throw Error('no partner service');});
   const partial=await f.service.destinations(f.workspaceId,false,true);
-  assert.equal(partial.groupSource,'loading');
+  assert.equal(partial.groupSource,'disabled');
   assert.deepEqual(partial.options.map(r=>r.kind),['isolated','project','task']);
-  complete({groups:[],source:'native'});
-  assert.equal((await f.service.destinations(f.workspaceId)).allowNamedGroup,false);
+  assert.equal(called,0);
   const result=await f.service.accept({workspaceId:f.workspaceId,issueId:randomUUID(),mode:'task',targetId:f.dialog.id});
   assert.equal(result.taskId,f.dialog.id);
+});
+
+test('legacy group batch is read-only migration metadata and cannot send',async()=>{
+  const f=fixture();
+  const issueId=randomUUID(), batchId=randomUUID();
+  const record={id:batchId,workspaceId:f.workspaceId,accountId:'account',groupName:'legacy room',issues:[{id:issueId,identifier:'EX-legacy'}]};
+  const storageKey='multica-bridge.group-batch.'+batchId;
+  f.storage.setItem(storageKey,JSON.stringify(record));
+  const result=await f.service.inspect({workspaceId:f.workspaceId,issueId:issueId,fresh:true});
+  assert.equal(result.outcome,'legacy_group_read_only');
+  assert.equal(result.migrationOnly,true);
+  assert.match(result.message,/no longer sends/);
+  assert.deepEqual(await f.service.retry({workspaceId:f.workspaceId,issueId:issueId}),result);
+  assert.equal(typeof f.service.previewGroup,'undefined');
+  assert.equal(typeof f.service.sendGroup,'undefined');
 });
 
 test('project creates and queues a task, existing dialogue reuses its ID; exact receipts own the result',async()=>{

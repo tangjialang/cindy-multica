@@ -32,13 +32,11 @@ async function run(browser,multiple,benchmark=false) {
   const child=require('node:child_process').spawn(process.execPath,['-r',require.resolve('../tests/fixtures/profile-cli.cjs'),require.resolve('../plugin/node/worker.cjs')],{
     windowsHide:true,cwd:home,env:{SystemRoot:process.env.SystemRoot,USERPROFILE:home,HOME:home,LOCALAPPDATA:home,APPDATA:home,TEMP:home,TMP:home,FIXTURE_HOME:home,FIXTURE_DELAY:benchmark?'1':''},stdio:['pipe','pipe','inherit']});
   const requests=new Map(), faults=[];
-  const group={name:'Test room',id:randomUUID()};
   require('node:readline').createInterface({input:child.stdout}).on('line',line=>{
     const {id,result}=JSON.parse(line);const {resolve,method,params}=requests.get(id);requests.delete(id);
     if(!result.ok)faults.push([method,params._boardProfile,result.errorCode]);resolve({ok:true,result});
   });
   f.request=({method,params})=>new Promise(resolve=>{
-    if(method==='groupCliDirectory')return resolve({ok:true,result:{ok:true,result:{configured:true,groups:[group],self:randomUUID()}}});
     const id=randomUUID();requests.set(id,{resolve,method,params});child.stdin.write(JSON.stringify({id,method,params})+'\n');
   });
   const p=await browser.newPage({viewport:{width:740,height:820}});p.setDefaultTimeout(4500);
@@ -101,10 +99,9 @@ async function run(browser,multiple,benchmark=false) {
     }
     await open();await p.click('#back');await open();
     await p.getByText('选择承接目标',{exact:true}).click();
-    await p.getByLabel('选择 Cindy 承接目标').selectOption({label:group.name});
-    await p.getByText('确认发送到此群',{exact:true}).waitFor();
-    assert.ok((await p.textContent('.group-preview')).includes(teams[name].issue.identifier));
-    await p.getByLabel('选择 Cindy 承接目标').selectOption({label:'Shared project'});
+    const picker=p.getByLabel('閫夋嫨 Cindy 鎵挎帴鐩爣');
+    assert.equal(await picker.locator('option').filter({hasText:'Test room'}).count(),0);
+    await picker.selectOption({label:'Shared project'});
     assert.equal(f.sends.length,0);await p.getByText('在项目中新建任务',{exact:true}).click();await p.getByText(/已提交，正在等待/).waitFor();
     await p.click('#back');
     if(multiple){await apply(a);await open();await p.click('#back');}

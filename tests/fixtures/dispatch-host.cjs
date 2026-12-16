@@ -36,7 +36,6 @@ module.exports = function fixture() {
     } else if(method==='boardDetail')result=issue(p.issueId,p.workspaceId);
     else if(method==='boardLoginStatus')result={available:true,signedIn:true,cliSource:'desktop',version:'0.15.1'};
     else if(method==='cliLocal')throw Error('offline');
-    else if(method==='groupCliDirectory')result={configured:false};
     else if(mod.exports[method])result=await mod.exports[method](p);
     else throw Error(method);
     return {ok:true,result:{ok:true,result}};
