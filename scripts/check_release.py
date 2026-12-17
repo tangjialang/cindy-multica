@@ -27,6 +27,7 @@ PAYLOAD = {
     "claim-service.js", "isolated-task.js", "board/issue-actions.js", "node/issue-links.cjs",
     "board/target-picker.js",
 }
+FORGE_GENERATED = {'icon.png'}
 PATTERNS = {
     "embedded UUID": r"(?i)\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b",
     "teammate ID": r"\bbot_\d+_[\w-]+",
@@ -110,9 +111,14 @@ def main():
     package = args.package or SOURCE / f"{manifest['id']}-{manifest['version']}.cindy"
     with ZipFile(package) as archive:
         entries = archive.infolist()
-        if archive.comment or len(entries) != len(PAYLOAD) or set(archive.namelist()) != PAYLOAD:
+        names = set(archive.namelist())
+        if archive.comment or names not in (PAYLOAD, PAYLOAD | FORGE_GENERATED):
             raise ValueError("Unexpected archive contents or metadata")
         for entry in entries:
+            if entry.filename in FORGE_GENERATED:
+                if entry.comment or entry.file_size < 8 or archive.read(entry)[:8] != b'\x89PNG\r\n\x1a\n':
+                    raise ValueError(f"{entry.filename}: invalid Forge-generated icon")
+                continue
             source = (SOURCE / entry.filename).read_bytes()
             if entry.comment or entry.file_size != len(source) or archive.read(entry) != source:
                 raise ValueError(f"{entry.filename}: unexpected metadata or source mismatch")

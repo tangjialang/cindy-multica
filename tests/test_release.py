@@ -54,6 +54,16 @@ class ReleaseChecks(unittest.TestCase):
                         with self.assertRaises(ValueError):
                             release.main()
 
+    def test_forge_generated_icon_is_allowed_and_validated(self):
+        with tempfile.TemporaryDirectory() as directory:
+            package = Path(directory) / 'fixture.cindy'
+            with ZipFile(package, 'w') as out:
+                for name in release.PAYLOAD:
+                    out.writestr(name, (release.SOURCE / name).read_bytes())
+                out.writestr('icon.png', b'\x89PNG\r\n\x1a\nfixture')
+            with patch.object(sys, 'argv', ['check_release', '--package', str(package)]), contextlib.redirect_stdout(io.StringIO()):
+                release.main()
+
     def test_roadmap_is_plan_and_states_runtime_boundaries(self):
         roadmap = (release.ROOT / 'ROADMAP.md').read_text(encoding='utf-8')
         for marker in ('Phase 1', 'Phase 2', 'Phase 3', 'Phase 4', 'Multica GUI 关闭', 'Cindy 看板关闭', 'Cindy 应用完全退出', '0.16.9 当前是候选'):
