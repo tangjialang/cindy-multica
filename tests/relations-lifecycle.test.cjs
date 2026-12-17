@@ -5,9 +5,13 @@ const fs=require('node:fs');
 test('relation refresh keeps expanded state and coalesces scoped child reads',()=>{
   const source=fs.readFileSync('plugin/board/relations.js','utf8');
   assert.match(source,/const flights=new Map()/);
-  assert.ok(source.includes('const expanded=[...shown]'));
-  assert.match(source,/Collapsed nodes keep their state/);
+  assert.ok(source.includes('const expandedBefore=[...shown]'));
+  assert.ok(source.includes('path-only links are rebuilt'));
   assert.ok(source.includes('root.open) await children(row)'));
+  assert.ok(source.includes('const expandedBefore=[...shown]'));
+  assert.ok(source.includes('const branchesBefore=new Set'));
+  assert.ok(source.includes('await parents(5)'));
+  assert.ok(source.includes('path-only links are rebuilt'));
 });
 
 test('performance verifier reports synthetic counters instead of screenshots',()=>{

@@ -36,6 +36,14 @@ const IssueReader = (() => {
   function attachmentId(raw) {
     return attachmentPath(raw)?.slice('/api/attachments/'.length);
   }
+  function attachmentName(raw) {
+    if (typeof raw!=='string' || raw.length>512 || /[\x00-\x1f\\]/.test(raw) || /^[a-z][a-z\d+.-]*:/i.test(raw) || raw.startsWith('//')) return;
+    try {
+      const value=decodeURIComponent(raw.split(/[?#]/,1)[0]).replaceAll('\\','/');
+      const name=value.split('/').filter(Boolean).pop();
+      return name && !/[<>:"|?*]/.test(name) ? name.normalize('NFC').toLowerCase() : undefined;
+    } catch { return; }
+  }
   // Mentions are inert text. Never attach an href, action or notification.
   function highlightMentions(body, labels) {
     const walker=document.createTreeWalker(body,NodeFilter.SHOW_TEXT);
@@ -105,7 +113,7 @@ const IssueReader = (() => {
         const raw=el.getAttribute(image?'data-source':'href')||'';
         const label=(image ? el.alt : el.textContent) || (image?'图片':'链接');
         if (!image && el.querySelector('img')) {el.replaceWith(...el.childNodes);continue;}
-        const url=safeUrl(raw), path=attachmentPath(raw), id=attachmentId(raw) || (path && aliases.get(path)) || (url && aliases.get(url));
+        const url=safeUrl(raw), path=attachmentPath(raw), name=attachmentName(raw), id=attachmentId(raw) || (path && aliases.get(path)) || (url && aliases.get(url)) || (name && aliases.get(name));
         if (id) el.replaceWith(reference(id,label));
         else if (url) el.replaceWith(external(url,image?'外部图片 · '+label+' ↗':label));
         else el.replaceWith(document.createTextNode(image?label+'（图片来源不可用）':label));
@@ -318,7 +326,19 @@ const IssueReader = (() => {
         if (file.type.startsWith('image/')) return photo(file,label||file.name,commentId);
         return card(file,commentId);
       }
-      const aliases=new Map(attachments.filter(f=>f.markdownUrl).map(f=>[f.markdownUrl,f.id]));
+      const aliases=new Map();
+      const ambiguous=new Set();
+      const alias=(name,id)=>{
+        if(!name || ambiguous.has(name))return;
+        const prior=aliases.get(name);
+        if(prior && prior!==id){aliases.delete(name);ambiguous.add(name);return;}
+        aliases.set(name,id);
+      };
+      for(const file of attachments){
+        alias(file.markdownUrl,file.id);
+        alias(attachmentName(file.name),file.id);
+        alias(attachmentName(file.name.split('/').pop()),file.id);
+      }
       container.append(formatted(text,'markdown',reference,aliases,mentionNames));
       if (remaining.size) {
         container.append(node('h4','reader-label','附件 · '+remaining.size));

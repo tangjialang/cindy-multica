@@ -68,21 +68,29 @@ function relationPanel(row,ws,active,navigate,history,restore){
   }
   async function start(refresh=false){
     const seq=++generation;started=true;status.textContent='';
+    const expandedBefore=[...shown];
+    const branchesBefore=new Set([...expandedBefore].filter(id=>kids.get(id)&&!kids.get(id).pathOnly));
     if(!refresh){map.clear();kids.clear();shown.clear();body.replaceChildren();}
     if(refresh){
-      const expanded=[...shown];
-      try{const data=await request(row.id);if(!active()||generation!==seq)return;row=data.item;}
+      try{
+        const data=await request(row.id);if(!active()||generation!==seq)return;row=data.item;
+        map.clear();kids.clear();shown.clear();body.replaceChildren();
+      }
       catch{if(active()&&seq===generation)status.textContent='任务已删除或访问受限。';return;}}
     top=row;map.set(row.id,row);paint();
-    if(!refresh)await parents(5);
+    await parents(5);
     if(refresh){
-      // Re-read only expanded branches. Collapsed nodes keep their state and
-      // are intentionally not prefetched during a manual refresh.
-      for(const id of expanded){
+      // Re-read only branches that were fully loaded and expanded. Parent
+      // path-only links are rebuilt by parents() and never replace children.
+      for(const id of branchesBefore){
         if(!active()||seq!==generation) return;
         const item=map.get(id); if(!item) continue;
         kids.delete(id); await children(item);
       }
+      for(const id of expandedBefore){
+        if(map.has(id) && !shown.has(id) && !branchesBefore.has(id)) shown.add(id);
+      }
+      if(active()&&seq===generation)paint();
     } else if(active()&&seq===generation && root.open) await children(row);
     if(restore && !refresh){
       for(const id of restore){

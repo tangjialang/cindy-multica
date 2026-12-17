@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.16.10 candidate
+
+- Persisted safe reference-picker selections across app reopen and fixed stale workspace handling.
+- Preserved validated assignee and creator scope fields, bound relative attachment filenames, and rebuilt task-tree parent chains on manual refresh.
+- This candidate has not been submitted to the market or released on GitHub.
+
 ## 0.16.9 candidate
 
 - Carries forward the attachment, task-tree, workspace-call, reference, performance, and roadmap work from 0.16.8.

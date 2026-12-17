@@ -18,8 +18,9 @@ function durableLink(raw) {
 }
 function documents(row,workspaceId=row.workspace_id) {
   return (Array.isArray(row.attachments) ? row.attachments : []).filter(a => UUID.test(a?.id || '') &&
-    (!a.workspace_id || a.workspace_id===workspaceId) && (!a.issue_id || a.issue_id===(row.issue_id||row.id)) &&
-    (!a.comment_id || (row.issue_id && a.comment_id===row.id)))
+    (!a.workspace_id || (typeof a.workspace_id==='string' && a.workspace_id.toLowerCase()===String(workspaceId).toLowerCase())) &&
+    (!a.issue_id || (typeof a.issue_id==='string' && a.issue_id.toLowerCase()===String(row.issue_id||row.id).toLowerCase())) &&
+    (!a.comment_id || (row.id && typeof a.comment_id==='string' && a.comment_id.toLowerCase()===String(row.id).toLowerCase())))
     .slice(0,48).map(a => ({ id:a.id.toLowerCase(), name:String(a.filename || '').slice(0,255),
       version:String(a.sha256 || a.updated_at || a.created_at || '').slice(0,100),
       markdownUrl:durableLink(a.markdown_url),
@@ -141,7 +142,8 @@ async function boardRelations(p){
       }
     }
     const offset=Number.isSafeInteger(p.offset)&&p.offset>=0?p.offset:0;
-    return {item,total:nodes.size,children:[...nodes.values()].slice(offset,offset+40),partial:response.total>nodes.size};
+    const total=Number.isSafeInteger(response.total)&&response.total>=nodes.size?response.total:nodes.size;
+    return {item,total,children:[...nodes.values()].slice(offset,offset+40),partial:total>nodes.size};
   });
 }
 const imageTypes = new Map([['image/jpeg','ffd8ff'],['image/png','89504e470d0a1a0a'],['image/gif','47494638'],['image/webp','52494646']]);

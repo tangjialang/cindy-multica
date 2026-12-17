@@ -11,6 +11,9 @@ test('reference picker persists session-bound instance and workspace selections'
   assert.match(source,/clearSpaceSelection()/);
   assert.match(source,/data.stale==='space'/);
   assert.match(source,/更多请搜索/);
+  assert.match(source,/localStorage/);
+  assert.match(source,/multica-reference:v2:/);
+  assert.match(source,/function stores()/);
 });
 test('reference picker exposes safe scope tabs and keeps draft append host-bound',()=>{
   assert.match(source,/data-scope="assigned"/);

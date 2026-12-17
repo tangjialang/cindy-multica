@@ -26,7 +26,7 @@ test('staged and unstaged children filter cycles, duplicates and unrelated paren
   const rows=Array.from({length:51},()=>({...f.issue,id:randomUUID(),parent_issue_id:f.issue.id}));
   f.children={stages:[{stage:2,issues:rows.slice(0,2)}],unstaged:[...rows, f.issue,{...rows[0],id:randomUUID(),parent_issue_id:randomUUID()}],total:55};
   const first=await f.boardRelations({...f.p,children:true});
-  assert.equal(first.children.length,40);assert.equal(first.children[0].stage,2);assert.equal(first.total,51);
+  assert.equal(first.children.length,40);assert.equal(first.children[0].stage,2);assert.equal(first.total,55);
   assert.equal((await f.boardRelations({...f.p,children:true,offset:40})).children.length,11);
   rows[0].workspace_id=randomUUID();await assert.rejects(f.boardRelations({...f.p,children:true}));
 });
@@ -84,6 +84,15 @@ test('attachment aliases accept relative, versioned and signed markdown URLs wit
   assert.equal(f.documents(f.issue)[0].markdownUrl,'/api/attachments/'+f.p.attachmentId);
   f.file.markdown_url='https://files.example.invalid/static/readme.md';
   assert.equal(f.documents(f.issue)[0].markdownUrl,undefined);
+});
+test('document metadata keeps bound issue and comment attachments with case-normalized IDs',()=>{
+  const f=setup();
+  const commentId=randomUUID();
+  const commentFile={...f.file,id:f.p.attachmentId.toUpperCase(),comment_id:commentId,issue_id:f.p.issueId,workspace_id:f.p.workspaceId};
+  assert.equal(f.documents({...f.issue,attachments:[commentFile]}).length,0);
+  assert.equal(f.documents({id:commentId,issue_id:f.p.issueId,attachments:[commentFile]},f.p.workspaceId).length,1);
+  const wrong={...commentFile,issue_id:randomUUID()};
+  assert.equal(f.documents({id:commentId,issue_id:f.p.issueId,attachments:[wrong]}).length,0);
 });
 test('account and profile changes before or during download discard responses',async()=>{
   const f=setup(); f.account=randomUUID();await assert.rejects(f.boardDocument(f.p),{code:'MULTICA_ACCOUNT_CHANGED'});assert.equal(f.calls.length,0);

@@ -42,14 +42,19 @@ const note=$('#note'),retry=$('#retry'),instance=$('#instance'),space=$('#space'
 const items=$('#items'),footer=$('footer'),preview=$('output'),append=$('#append'),scopes=$('#scopes');
 const short={timeout:10000,maxTotalTimeout:10000};
 let app,session,controller,selected,busy=false,closed=false,writing=false,scopeMode='assigned';
-const storagePrefix='multica-reference:';
-function storage(){try{return window.sessionStorage;}catch{return null;}}
+const storagePrefix='multica-reference:v2:';
+function persistentStorage(){try{return window.localStorage;}catch{return null;}}
+function sessionStorageFallback(){try{return window.sessionStorage;}catch{return null;}}
+function storage(){return persistentStorage()||sessionStorageFallback();}
 function sessionKey(){return session?storagePrefix+session:null;}
-function selectionKey(value=instance.value){const key=sessionKey();return key&&value?key+':'+value:null;}
-function loadSelection(){const store=storage(),key=sessionKey();if(!store||!key)return;try{const last=JSON.parse(store.getItem(key)||'null');const value=last?.instance?JSON.parse(store.getItem(selectionKey(last.instance))||'null'):last;if(value?.instance)instance.value=value.instance;if(value?.space)space.value=value.space;}catch{try{store.removeItem(key);}catch{}}}
-function saveSelection(){const store=storage(),key=sessionKey(),itemKey=selectionKey();if(!store||!key||!itemKey||!instance.value||!space.value)return;try{const value=JSON.stringify({instance:instance.value,space:space.value});store.setItem(itemKey,value);store.setItem(key,value);}catch{}}
-function clearSelection(){const store=storage(),key=sessionKey(),itemKey=selectionKey();try{if(store&&key)store.removeItem(key);if(store&&itemKey)store.removeItem(itemKey);}catch{}instance.value='';space.value='';}
-function clearSpaceSelection(){const store=storage(),key=sessionKey(),itemKey=selectionKey();try{if(store&&key)store.removeItem(key);if(store&&itemKey)store.removeItem(itemKey);}catch{}space.value='';}
+function lastKey(){return storagePrefix+'last';}
+function selectionKey(value=instance.value){return value?storagePrefix+value:null;}
+function stores(){return [persistentStorage(),sessionStorageFallback()].filter((value,index,array)=>value&&array.indexOf(value)===index);}
+function readStored(store,key){try{return JSON.parse(store?.getItem(key)||'null');}catch{return null;}}
+function loadSelection(){for(const store of stores()){const last=readStored(store,lastKey())||readStored(store,sessionKey());const value=last?.instance?readStored(store,selectionKey(last.instance)):last;if(value?.instance){instance.value=value.instance;if(value.space)space.value=value.space;return;}}}
+function saveSelection(){const store=storage(),itemKey=selectionKey();if(!store||!itemKey||!instance.value||!space.value)return;try{const value=JSON.stringify({instance:instance.value,space:space.value});store.setItem(itemKey,value);store.setItem(lastKey(),value);if(sessionKey())store.setItem(sessionKey(),value);}catch{}}
+function clearSelection(){const store=storage(),itemKey=selectionKey();try{if(store)store.removeItem(lastKey());if(store&&itemKey)store.removeItem(itemKey);if(store&&sessionKey())store.removeItem(sessionKey());}catch{}instance.value='';space.value='';}
+function clearSpaceSelection(){const store=storage(),itemKey=selectionKey();try{if(store&&itemKey){const value=readStored(store,itemKey);if(value)store.setItem(itemKey,JSON.stringify({...value,space:''}));}if(store)store.setItem(lastKey(),JSON.stringify({instance:instance.value,space:''}));if(store&&sessionKey())store.setItem(sessionKey(),JSON.stringify({instance:instance.value,space:''}));}catch{}space.value='';}
 function clearInstanceSelection(){clearSelection();}
 function busyState(value) {
   busy=value;
