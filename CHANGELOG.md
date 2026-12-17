@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.16.9 candidate
+
+- Carries forward the attachment, task-tree, workspace-call, reference, performance, and roadmap work from 0.16.8.
+- Updates the candidate manifest and bridge User-Agent. This candidate has not been submitted to the market or released on GitHub.
+
 ## 0.16.8
 
 - Removed plugin-owned group directory, preview, send, polling, relay, and group reply writeback paths. Cindy native group chat remains responsible for messages, topics, and @partner sessions.
