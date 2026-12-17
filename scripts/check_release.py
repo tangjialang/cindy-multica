@@ -87,7 +87,7 @@ def check_source(manifest):
         scan(name, text)
         if 'dispatch_workspace_id' in text or '派发工作区' in text:
             raise ValueError('Legacy dispatch setting found')
-    for name in ('README.md', 'CLI-COVERAGE.md', 'READER.md', 'DISPATCH_RECOVERY.md'):
+    for name in ('README.md', 'CLI-COVERAGE.md', 'READER.md', 'DISPATCH_RECOVERY.md', 'ROADMAP.md'):
         scan(name, (ROOT / name).read_text(encoding='utf-8'))
 
 
