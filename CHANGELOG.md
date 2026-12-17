@@ -6,3 +6,7 @@
 - Kept legacy group batch records as read-only migration notices. The plugin does not delete, resend, or write them back.
 - Removed automatic five-second claim refresh. Status checks remain available through the manual recheck action.
 - Preserved task references, draft append with content and attachments, and plain-text drag-and-drop fallback.
+- Attachment aliases now accept relative/versioned API paths and signed URLs are reduced to a bound UUID alias before preview.
+- Task-tree refresh keeps expanded branches, pauses collapsed branches, coalesces same-scope reads, and discards stale generations.
+- Added isolated verify-performance counters and offline release provenance checks. 0.16.8 remains a candidate until installation is verified.
+- Workspace selection accepts an exact UUID, name, or slug, reuses a short-lived profile-scoped list, and returns compact ambiguity candidates without guessing.

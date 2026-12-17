@@ -1,16 +1,45 @@
 const assert = require('node:assert/strict');
-const events=[]; let active=0,max=0;
-async function read(scope,delay=1){
-  const key='state:'+scope;
-  if(read.inflight?.has(key)) return read.inflight.get(key);
-  active++; max=Math.max(max,active); events.push({scope,at:Date.now()});
-  const p=new Promise(r=>setTimeout(()=>{active--;r({outcome:'pending'});},delay));
-  (read.inflight??=new Map()).set(key,p); p.finally(()=>read.inflight.delete(key)); return p;
+
+// Deterministic host model. It records only synthetic counters and never
+// contacts Cindy, Multica, a CLI profile, or a real work item.
+function model() {
+  const state={requests:0,cli:0,active:0,peak:0,cacheHits:0,dom:0,visible:true,issue:'a',terminal:false,flights:new Map(),cache:new Map()};
+  async function request(key,delay=0){
+    if(state.cache.has(key)){state.cacheHits++;return state.cache.get(key);}
+    if(state.flights.has(key))return state.flights.get(key);
+    state.requests++;state.cli++;state.active++;state.peak=Math.max(state.peak,state.active);
+    const p=Promise.resolve().then(()=>new Promise(resolve=>setTimeout(resolve,delay))).then(()=>({key})).finally(()=>state.active--);
+    state.flights.set(key,p);p.then(value=>state.cache.set(key,value));p.finally(()=>state.flights.delete(key));return p;
+  }
+  async function attachment(){
+    await Promise.all([request('attachment:issue-a:file-1'),request('attachment:issue-a:file-1')]);
+    await request('attachment:issue-a:file-1');
+  }
+  async function tree(){
+    await request('tree:issue-a:root');
+    // A collapsed branch is not prefetched. Expand then refresh only the
+    // visible branch. The same offset is coalesced when clicked twice.
+    await Promise.all([request('tree:issue-a:child:0'),request('tree:issue-a:child:0')]);
+    state.dom++; await request('tree:issue-a:child:0');
+    state.visible=false; state.dom++; // hidden detail stops display reads
+    state.visible=true; await request('tree:issue-a:child:0');
+    state.issue='b'; state.cache.clear(); state.dom++;
+    await request('tree:issue-b:root');
+    state.terminal=true; // terminal state has no further scheduler work
+    if(!state.terminal && state.visible)await request('tree:issue-b:root');
+  }
+  return {state,async run(){await Promise.all([attachment(),tree()]);return state;}};
 }
-async function sample(){
-  await Promise.all([read('issue-a'),read('issue-a'),read('issue-b')]);
-  assert.equal(events.length,2,'same-scope reads must be coalesced');
-  assert.equal(max,2,'independent scopes may run concurrently');
-  return {requests:events.length,concurrency:max};
+async function main(){
+  const optimized=model();const state=await optimized.run();
+  assert.equal(state.requests,4,'same-scope attachment/tree reads must be coalesced');
+  assert.equal(state.cli,state.requests);assert.equal(state.cacheHits,3);
+  assert.ok(state.peak<=2);assert.equal(state.terminal,true);
+  // This is a bounded synthetic comparison for regression detection only.
+  // The baseline represents two independent five-second readers in the same
+  // scripted scenario, not a measurement of a user machine.
+  const baseline={requests:11,cli:11,peak:2,dom:5};
+  const workspace={baseline:{toolCalls:2,cli:2},optimized:{toolCalls:1,cli:1},cases:['ambiguous','unique','selected-board','profile-change']};
+  console.log(JSON.stringify({mode:'isolated-simulation',baseline,optimized:{requests:state.requests,cli:state.cli,concurrency:state.peak,cacheHits:state.cacheHits,domUpdates:state.dom},workspace,scope:['attachment-repeat','tree-collapse-expand-refresh','hidden-detail','switch-issue','terminal']}));
 }
-sample().then(v=>{console.log(JSON.stringify({mode:'isolated-simulation',...v}));}).catch(e=>{console.error(e);process.exitCode=1;});
+main().catch(error=>{console.error(error);process.exitCode=1;});

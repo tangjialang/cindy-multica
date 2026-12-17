@@ -38,3 +38,5 @@ cd ../cindy-multica-123
 main 是开发分支。准备发布时，在专门的 PR 中核对版本号、更新说明、最低宿主版本、权限变化、第三方声明和验收记录。通过 CI 后，从目标提交的干净工作目录构建，防止混入未跟踪文件。用 Cindy Forge 检查并生成包，再运行 `python scripts/check_release.py` 比对文件，最后在隔离的 Windows Cindy 环境验证安装与回退。
 
 验收通过并获得发布授权后，在该提交上创建带说明的 vX.Y.Z 标签，核对标签指向和产物哈希，再发布对应版本。安装、发布及市场提交需要单独确认。
+
+每个可对外引用的稳定版本只在代码审查、CI、干净包 SHA 和 Cindy 安装验收完成后创建并推送一次 vX.Y.Z 标签。开发提交、候选包和未安装版本使用 commit SHA 或 vX.Y.Z-rc.N 候选标识，不能把候选冒充稳定版本。verify_release_metadata.py 生成 release-metadata.json，记录标签、提交、包 SHA、CI run URL 和状态，并拒绝移动同名标签。Issue 复现应同时给出 tag 或 commit、Cindy 版本/操作系统和包 SHA。

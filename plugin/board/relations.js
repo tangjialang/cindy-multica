@@ -7,8 +7,16 @@ function relationPanel(row,ws,active,navigate,history,restore){
   const map=new Map([[row.id,row]]), kids=new Map(), shown=new Set();
   const line=n=>[n.stage!=null?'阶段 '+n.stage:'',n.identifier,n.title,n.statusName||n.status].filter(Boolean).join(' · ');
   let generation=0,started=false,top=row;
+  const flights=new Map();
   root.append(summary,button('刷新任务树',()=>start(true)),status,body);
   const read=(issueId,extra={})=>BoardBridge.read('boardRelations',{workspaceId:ws.id,issueId,...extra});
+  function request(issueId,extra={}){
+    const key=ws.id+'\0'+issueId+'\0'+(extra.offset||0)+'\0'+(extra.children?'children':'item');
+    const activeFlight=flights.get(key);
+    if(activeFlight)return activeFlight;
+    const flight=Promise.resolve().then(()=>read(issueId,extra)).finally(()=>flights.delete(key));
+    flights.set(key,flight);return flight;
+  }
   function paint(){
     const parts=[];
     function visit(item,ancestors){
@@ -36,7 +44,7 @@ function relationPanel(row,ws,active,navigate,history,restore){
     if(kids.has(item.id)&&!offset&&!kids.get(item.id).pathOnly){shown.add(item.id);paint();return;}
     const seq=generation;shown.add(item.id);paint();
     try{
-      const data=await read(item.id,{children:true,offset});if(!active()||seq!==generation)return;
+      const data=await request(item.id,{children:true,offset});if(!active()||seq!==generation)return;
       const entries=new Map((offset?kids.get(item.id).rows:[]).map(n=>[n.id,n]));
       for(const child of data.children){entries.set(child.id,child);map.set(child.id,child);}
       const pathChild=kids.get(item.id)?.pathChild;
@@ -51,7 +59,7 @@ function relationPanel(row,ws,active,navigate,history,restore){
       const prior=top;
       if(map.has(prior.parent)){status.textContent='检测到循环关系。';break;}
       try{
-        const {item}=await read(prior.parent);if(!active()||generation!==seq||top!==prior)return;
+        const {item}=await request(prior.parent);if(!active()||generation!==seq||top!==prior)return;
         map.set(item.id,item);top=item;shown.add(item.id);
         kids.set(item.id,{pathOnly:true,pathChild:prior,rows:[prior],offset:0,total:1});
       }catch{if(active()&&generation===seq)status.textContent='父任务已删除或访问受限。';break;}
@@ -59,11 +67,23 @@ function relationPanel(row,ws,active,navigate,history,restore){
     if(active()&&generation===seq)paint();
   }
   async function start(refresh=false){
-    const seq=++generation;started=true;map.clear();kids.clear();shown.clear();body.replaceChildren();status.textContent='';
-    if(refresh){try{const data=await read(row.id);if(!active()||generation!==seq)return;row=data.item;}
+    const seq=++generation;started=true;status.textContent='';
+    if(!refresh){map.clear();kids.clear();shown.clear();body.replaceChildren();}
+    if(refresh){
+      const expanded=[...shown];
+      try{const data=await request(row.id);if(!active()||generation!==seq)return;row=data.item;}
       catch{if(active()&&seq===generation)status.textContent='任务已删除或访问受限。';return;}}
-    top=row;map.set(row.id,row);paint();await parents(5);
-    if(active()&&generation===seq)await children(row);
+    top=row;map.set(row.id,row);paint();
+    if(!refresh)await parents(5);
+    if(refresh){
+      // Re-read only expanded branches. Collapsed nodes keep their state and
+      // are intentionally not prefetched during a manual refresh.
+      for(const id of expanded){
+        if(!active()||seq!==generation) return;
+        const item=map.get(id); if(!item) continue;
+        kids.delete(id); await children(item);
+      }
+    } else if(active()&&seq===generation && root.open) await children(row);
     if(restore && !refresh){
       for(const id of restore){
         if(!active()||seq!==generation)return;

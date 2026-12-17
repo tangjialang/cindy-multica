@@ -19,14 +19,22 @@ const IssueReader = (() => {
     if (!/^https?:\/\//i.test(raw) || /[\x00-\x1f\\]/.test(raw)) return;
     try {const url=new URL(raw); if (!url.username && !url.password) return url.href;} catch {}
   }
+  function attachmentPath(raw) {
+    if (typeof raw!=='string' || raw.length>2048 || /[\x00-\x1f\\]/.test(raw)) return;
+    try {
+      const url=new URL(raw,'https://panel.invalid');
+      if (url.username || url.password) return;
+      const match=url.pathname.match(/(?:^|\/)api\/(?:v\d+\/)?attachments\/([a-f\d-]{36})(?:\/download)?\/?$/i);
+      return match && '/api/attachments/'+match[1].toLowerCase();
+    } catch {}
+  }
   function external(url,label) {
     const a=node('a','',label); a.href=url;
     a.rel='noopener noreferrer'; a.referrerPolicy='no-referrer'; a.title=url;
     return a;
   }
   function attachmentId(raw) {
-    if (!raw || !(raw.startsWith('/api/') || safeUrl(raw))) return;
-    return new URL(raw,'https://panel.invalid').pathname.match(/^\/api\/attachments\/([a-f\d-]{36})(?:\/download)?\/?$/i)?.[1].toLowerCase();
+    return attachmentPath(raw)?.slice('/api/attachments/'.length);
   }
   // Mentions are inert text. Never attach an href, action or notification.
   function highlightMentions(body, labels) {
@@ -97,7 +105,7 @@ const IssueReader = (() => {
         const raw=el.getAttribute(image?'data-source':'href')||'';
         const label=(image ? el.alt : el.textContent) || (image?'图片':'链接');
         if (!image && el.querySelector('img')) {el.replaceWith(...el.childNodes);continue;}
-        const url=safeUrl(raw), id=attachmentId(raw) || (url && aliases.get(url));
+        const url=safeUrl(raw), path=attachmentPath(raw), id=attachmentId(raw) || (path && aliases.get(path)) || (url && aliases.get(url));
         if (id) el.replaceWith(reference(id,label));
         else if (url) el.replaceWith(external(url,image?'外部图片 · '+label+' ↗':label));
         else el.replaceWith(document.createTextNode(image?label+'（图片来源不可用）':label));

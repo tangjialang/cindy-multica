@@ -75,6 +75,16 @@ test('only bound attachment IDs reach the CLI and no signed link leaves the work
     const bad=setup();bad.file[name]=randomUUID();await assert.rejects(bad.boardDocument(bad.p));assert.equal(bad.calls.length,0);
   }
 });
+test('attachment aliases accept relative, versioned and signed markdown URLs without trusting hosts',async()=>{
+  const f=setup();
+  f.file.markdown_url='/api/v2/attachments/'+f.p.attachmentId+'/download?expires=tomorrow&sig=redacted';
+  const docs=f.documents(f.issue);
+  assert.equal(docs[0].markdownUrl,'/api/attachments/'+f.p.attachmentId);
+  f.file.markdown_url='https://files.example.invalid/api/attachments/'+f.p.attachmentId+'?sig=old';
+  assert.equal(f.documents(f.issue)[0].markdownUrl,'/api/attachments/'+f.p.attachmentId);
+  f.file.markdown_url='https://files.example.invalid/static/readme.md';
+  assert.equal(f.documents(f.issue)[0].markdownUrl,undefined);
+});
 test('account and profile changes before or during download discard responses',async()=>{
   const f=setup(); f.account=randomUUID();await assert.rejects(f.boardDocument(f.p),{code:'MULTICA_ACCOUNT_CHANGED'});assert.equal(f.calls.length,0);
   for (const key of ['account','revision']) {const g=setup();g.onFetch=()=>g[key]=randomUUID();await assert.rejects(g.boardDocument(g.p),{code:'MULTICA_ACCOUNT_CHANGED'});}

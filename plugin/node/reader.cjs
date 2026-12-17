@@ -5,10 +5,15 @@ const { fetchAttachment } = require('./desktop-tools.cjs');
 const { dispatchAccount } = require('./dispatch.cjs');
 
 function durableLink(raw) {
-  if (typeof raw!=='string'||raw.length>1024) return;
+  if (typeof raw!=='string'||raw.length>2048) return;
+  // Keep only an attachment path as an alias. Signed query strings are
+  // intentionally discarded, and arbitrary external URLs never enter the
+  // worker or the preview cache.
   try {
-    const url=new URL(raw);
-    if (url.protocol==='https:' && !url.search && !url.hash && !url.username && !url.password) return url.href;
+    const url=new URL(raw, 'https://multica.invalid');
+    if (url.username || url.password) return;
+    const match=url.pathname.match(/(?:^|\/)api\/(?:v\d+\/)?attachments\/([a-f\d-]{36})(?:\/download)?\/?$/i);
+    if (match) return '/api/attachments/'+match[1].toLowerCase();
   } catch {}
 }
 function documents(row,workspaceId=row.workspace_id) {

@@ -10,3 +10,7 @@ description: Multica 看板插件准备新版本、核对市场版本占用、�
 3. 从干净快照的 plugin/ 用 ghost_forge_pack 打包。日常验包运行 `python scripts/check_release.py`，可追加 `--package PATH`。正式检查追加 `--release --current X.Y.Z --occupied X.Y.Z,A.B.C --pending none`，传入刚查到的真实值，占用号含上架版、已受理及退回的号。待审时传该版号。脚本只离线检查，不上传。
 4. 按授权用 ghost_forge_install 原位更新用户选择的 local 实例。核对安装、授权、配置保留和实际界面，重新核对安装产生的包 SHA 和文件。只读冒烟测试，不派单。缺少账号权限转本人任务。用 ghost_contribution_prepare 固定已验收实例。blockers 非空则解决后再准备，临时票据不得写入仓库、日志或报告。
 5. 仅在当前任务得到正式提交授权时，按同一快照调用一次 ghost_contribution_submit，用 ghost_contribution_status 查询该次处理结果。结果不明先核实，不重复提交。已受理即占号，待审仍需平台审核，上架以市场可用版本为准。
+
+## 可审计版本标记
+
+稳定标签只用于已完成审查、测试、干净包 SHA、CI 和 Cindy 原位安装验收的提交。未安装候选使用 commit SHA 或 vX.Y.Z-rc.N，不创建稳定标签。verify_release_metadata.py 离线写入 release-metadata.json，记录 tag、tag commit、manifest 版本、包 SHA、CI run URL 和候选/安装/稳定状态，并拒绝同名标签移动。Issue 需要引用 tag URL 或 commit SHA、Cindy/OS 和包 SHA。

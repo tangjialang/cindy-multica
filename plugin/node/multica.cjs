@@ -196,22 +196,45 @@ function commandText(args, workspaceId) {
   return runCli(args, workspaceId, undefined, false);
 }
 
+const workspaceCache = new Map();
+const workspaceFlights = new Map();
+const WORKSPACE_TTL = 20000;
+async function workspaceList() {
+  const profile = currentProfile() || '';
+  const key = profile;
+  const hit = workspaceCache.get(key);
+  if (hit && hit.until > Date.now()) return hit.rows;
+  if (workspaceFlights.has(key)) return workspaceFlights.get(key);
+  const flight = command(['workspace', 'list']).then(rows => {
+    if (!Array.isArray(rows) || rows.some((row) => typeof row?.id !== 'string' || !UUID.test(row.id))) throw unexpected();
+    const normalized = rows.map(row => ({ id:row.id.toLowerCase(), name:typeof row.name==='string'?row.name.slice(0,120):'', slug:typeof row.slug==='string'?row.slug.slice(0,80):'' }));
+    workspaceCache.set(key,{rows:normalized,until:Date.now()+WORKSPACE_TTL});
+    return normalized;
+  }).finally(()=>workspaceFlights.delete(key));
+  workspaceFlights.set(key,flight);
+  return flight;
+}
+function clearWorkspaceCache() { workspaceCache.clear(); workspaceFlights.clear(); }
 async function selectWorkspace(workspaceId) {
   if (workspaceId !== undefined) {
-    if (typeof workspaceId !== 'string' || !UUID.test(workspaceId)) invalid('workspaceId 必须是工作区 UUID。');
-    return { id: workspaceId.toLowerCase() };
+    if (typeof workspaceId !== 'string' || !workspaceId.trim() || workspaceId.length>160) invalid('workspaceId 必须是工作区 UUID、完整名称或短名。');
+    const value=workspaceId.trim();
+    if (UUID.test(value)) return { id:value.toLowerCase() };
+    const rows=await workspaceList();
+    const needle=value.toLowerCase();
+    const matches=rows.filter(row=>[row.name,row.slug].some(candidate=>candidate && candidate.toLowerCase()===needle));
+    if(matches.length===1)return {id:matches[0].id};
+    if(matches.length>1)return {choices:matches};
+    throw new MulticaError('MULTICA_WORKSPACE_NOT_FOUND','找不到指定的 Multica 工作区，请选择候选。');
   }
-  const rows = await command(['workspace', 'list']);
-  if (!Array.isArray(rows) || rows.some((row) => typeof row?.id !== 'string' || !UUID.test(row.id))) {
-    throw unexpected();
-  }
+  const rows = await workspaceList();
   if (rows.length === 1) return { id: rows[0].id.toLowerCase() };
   if (rows.length === 0) throw new MulticaError('MULTICA_NO_WORKSPACE', '当前账号没有可用的 Multica 工作区。');
   return { choices: rows.map(({ id, name, slug }) => ({ id, name, slug })) };
 }
 
 function workspaceChoices(choices) {
-  return { outcome: 'workspace_required', message: '请选择 Multica 工作区并传入 workspaceId。', workspaces: choices };
+  return { outcome: 'workspace_required', message: '请选择工作区后重试。', workspaces: choices.map(({id,name,slug})=>({id,name,slug})).slice(0,32) };
 }
 
 function validateIssue(issue) {
@@ -341,7 +364,7 @@ async function setIssueStatus({ workspaceId, issue, status }) {
 }
 
 module.exports = { profileState, selection, managedFile, MulticaError, command, commandText, desktopDirectory, discoverProfile, resolveCliExecutable, cliExecutable, currentProfile, withCliContext, loginHelp, loginCommands, UUID, readIssue, readIssueRecord, summarize,
-  validateIssue, validateStatus, selectWorkspace, workspaceChoices, invalid, unexpected, operations: {
+  validateIssue, validateStatus, selectWorkspace, workspaceChoices, clearWorkspaceCache, invalid, unexpected, operations: {
   list_issues: listIssues,
   get_issue: getIssue,
   search_issues: searchIssues,
