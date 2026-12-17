@@ -1,3 +1,9 @@
+## 0.16.12 candidate
+
+- Persist reference picker workspace selection through the host Library slot using opaque hashes, with account and workspace revalidation.
+- Keep unresolved description attachment links pending until discussion metadata is available, while retaining UUID, issue, comment, and workspace checks.
+- Preserve task-tree expansion and parent-chain state through manual refresh without deep prefetch.
+
 # Changelog
 
 ## 0.16.11 candidate

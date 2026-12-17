@@ -4,6 +4,75 @@ const tools = new Set(['list_issues', 'get_issue', 'search_issues', 'set_issue_s
   'get_multica_daemon_status', 'get_multica_user_profile', 'multica_cli_account', 'get_multica_cli_onboarding',
   'get_multica_chat_history', 'list_multica_environments']);
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+const referenceSelectionPath = 'multica-bridge/reference-selection-v3.json';
+let referenceSelectionFlight;
+let referenceSelectionCache;
+let referenceSelectionWrite = Promise.resolve();
+const opaqueHash = value => typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value) ? value.toLowerCase() : null;
+function validReferenceSelections(value) {
+  const rows = Array.isArray(value?.selections) ? value.selections : [];
+  const selections = rows.map(row => ({instance:opaqueHash(row?.instance),space:opaqueHash(row?.space)}))
+    .filter(row => row.instance && row.space).slice(-8);
+  return {version:3,selections};
+}
+async function libraryRequest(params) {
+  if (typeof cindy.send !== 'function') return null;
+  try {
+    const result = await cindy.send({type:'library-request',...params});
+    return result && typeof result === 'object' ? result : null;
+  } catch { return null; }
+}
+async function readReferenceSelections() {
+  if (referenceSelectionCache) return referenceSelectionCache;
+  if (!referenceSelectionFlight) referenceSelectionFlight = (async () => {
+    const opened = await libraryRequest({op:'open'});
+    if (!opened?.ok) return validReferenceSelections(null);
+    const result = await libraryRequest({op:'read',path:referenceSelectionPath});
+    if (!result?.ok || typeof result.content !== 'string') return validReferenceSelections(null);
+    try { return validReferenceSelections(JSON.parse(result.content)); } catch { return validReferenceSelections(null); }
+  })().catch(() => validReferenceSelections(null));
+  referenceSelectionCache = await referenceSelectionFlight;
+  referenceSelectionFlight = null;
+  return referenceSelectionCache;
+}
+function writeReferenceSelections(next) {
+  const value=validReferenceSelections(next);
+  referenceSelectionCache=value;
+  referenceSelectionWrite=referenceSelectionWrite.then(async()=>{
+    const opened=await libraryRequest({op:'open'});
+    if (!opened?.ok) return;
+    const content=JSON.stringify(value);
+    await libraryRequest({op:'write',path:referenceSelectionPath,content});
+  }).catch(()=>{});
+  return referenceSelectionWrite;
+}
+async function prepareReferencePickerArgs(args) {
+  const next={...(args||{})};
+  if (!next.instance || !next.space) {
+    const saved=await readReferenceSelections();
+    const candidate=saved.selections.find(row=>!next.instance || row.instance===next.instance);
+    if (candidate) { next.instance ??= candidate.instance; next.space ??= candidate.space; }
+  }
+  return next;
+}
+async function reconcileReferenceSelection(args,result) {
+  const current=validReferenceSelections(await readReferenceSelections());
+  const instance=opaqueHash(result?.instance), space=opaqueHash(result?.space);
+  const stale=String(result?.stale||'');
+  if (stale==='instance') {
+    const removed=opaqueHash(args?.instance);
+    return writeReferenceSelections({selections:current.selections.filter(row=>row.instance!==removed)});
+  }
+  if (stale==='space') {
+    const removedInstance=opaqueHash(args?.instance);
+    return writeReferenceSelections({selections:current.selections.filter(row=>!(row.instance===removedInstance && row.space===opaqueHash(args?.space)))});
+  }
+  if (instance && space) {
+    const selections=current.selections.filter(row=>row.instance!==instance);
+    selections.push({instance,space});
+    return writeReferenceSelections({selections});
+  }
+}
 
 function dispatchError(code, message) {
   return Object.assign(new Error(message), { code });
@@ -170,7 +239,7 @@ function loadClaims() {
 loadClaims().catch(() => {});
 
 const releases = 'https://github.com/multica-ai/multica/releases';
-const bridgeAgent='Cindy-Multica-Bridge/0.16.11';
+const bridgeAgent='Cindy-Multica-Bridge/0.16.12';
 function compareRelease(local, tag) {
   const version = /^v?(\d+)\.(\d+)\.(\d+)(-[\w.-]+)?(?:\+[\w.-]+)?$/;
   const a = version.exec(local), b = version.exec(tag);
@@ -279,7 +348,9 @@ cindy.onHostMessage(async (msg) => {
     let result;
     try {
       if (!msg.callId || context?.archived || context?.hidden) throw Error();
-      const data=await worker('referencePicker',args,msg.callId);
+      const prepared=await prepareReferencePickerArgs(args);
+      const data=await worker('referencePicker',prepared,msg.callId);
+      await reconcileReferenceSelection(prepared,data);
       result={content:[],structuredContent:data};
     } catch {
       result={isError:true,content:[{type:'text',text:'请检查授权、实例和工作区后重新打开工单选择器。'}]};

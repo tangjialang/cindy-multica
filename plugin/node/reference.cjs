@@ -8,6 +8,25 @@ const { profileRevision } = require('./board-cache.cjs');
 const key = (...values) => createHash('sha256').update(JSON.stringify(values)).digest('hex');
 const label = value => String(value || '').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu,' ').slice(0,120);
 const validIssue = value => typeof value==='string' && /^[a-z][a-z0-9]{0,31}-[0-9]{1,12}$/i.test(value);
+const workspaceCache = new Map();
+const workspaceTtlMs = 15000;
+async function cachedWorkspaces(profile, owner, stamp) {
+  if (!stamp) return command(['workspace','list']);
+  const key = JSON.stringify([profile,owner,stamp]);
+  const now = Date.now();
+  const hit = workspaceCache.get(key);
+  if (hit && (hit.loading || hit.until > now)) return hit.value;
+  const next = {loading:true,until:0};
+  next.value = Promise.resolve().then(() => command(['workspace','list']))
+    .then(rows => {
+      if (!Array.isArray(rows)) throw Error('Invalid workspace list');
+      next.loading=false; next.until=Date.now()+workspaceTtlMs;
+      return rows;
+    }).catch(error => { workspaceCache.delete(key); throw error; });
+  workspaceCache.set(key,next);
+  while (workspaceCache.size>8) workspaceCache.delete(workspaceCache.keys().next().value);
+  return next.value;
+}
 function check(condition) { if (!condition) throw Error('Invalid or stale reference'); }
 
 module.exports = async function referencePicker(input) {
@@ -27,10 +46,10 @@ module.exports = async function referencePicker(input) {
   if(index<0){ if(selected) check(false); return {instances,spaces:[],items:[],stale:'instance'}; }
   const profile = profiles[index];
   return withCliContext(async()=>{
-    check(currentProfile()===profile);
+    if (currentProfile()!==profile) return {instances,spaces:[],items:[],stale:'instance'};
     const owner = await dispatchAccount();
     const stamp = await profileRevision();
-    const rows = await command(['workspace','list']);
+    const rows = await cachedWorkspaces(profile,owner,stamp);
     check(Array.isArray(rows) && UUID.test(owner));
     const spaces = rows.map(w=>{
       check(UUID.test(w.id));
@@ -73,7 +92,8 @@ module.exports = async function referencePicker(input) {
       });
       if (selected) check(result.items.length===1 && result.items[0].id===selected);
     }
-    check(await dispatchAccount()===owner && await profileRevision()===stamp);
+    if (await dispatchAccount()!==owner || await profileRevision()!==stamp)
+      return {instances,spaces:[],items:[],stale:'instance'};
     return result;
   },profile);
 };

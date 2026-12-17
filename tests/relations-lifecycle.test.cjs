@@ -10,7 +10,12 @@ test('relation refresh keeps expanded state and coalesces scoped child reads',()
   assert.ok(source.includes('root.open) await children(row)'));
   assert.ok(source.includes('const expandedBefore=[...shown]'));
   assert.ok(source.includes('const branchesBefore=new Set'));
-  assert.ok(source.includes('await parents(5)'));
+  assert.match(source,/function request\(issueId,extra=\{\},force=false\)/);
+  assert.match(source,/if\(activeFlight&&!force\)return activeFlight/);
+  assert.match(source,/if\(flights\.get\(key\)===flight\)flights\.delete\(key\)/);
+  assert.match(source,/request\(row.id,\{\},true\)/);
+  assert.match(source,/await children\(item,0,true\)/);
+  assert.match(source,/await parents\(5,refresh\)/);
   assert.ok(source.includes('path-only links are rebuilt'));
 });
 

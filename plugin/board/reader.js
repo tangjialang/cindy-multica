@@ -78,7 +78,7 @@ const IssueReader = (() => {
       if(offset){out.append(text.slice(offset));leaf.replaceWith(out);}
     }
   }
-  function formatted(text,kind,reference,aliases=new Map(),mentionNames) {
+  function formatted(text,kind,reference,aliases=new Map(),mentionNames,unresolved) {
     const body=node('div','document-text');
     if (kind==='text') {body.append(node('pre','plain-text',text));return body;}
     try {
@@ -116,6 +116,7 @@ const IssueReader = (() => {
         const url=safeUrl(raw), path=attachmentPath(raw), name=attachmentName(raw), id=attachmentId(raw) || (path && aliases.get(path)) || (url && aliases.get(url)) || (name && aliases.get(name));
         if (id) el.replaceWith(reference(id,label));
         else if (url) el.replaceWith(external(url,image?'外部图片 · '+label+' ↗':label));
+        else if (name && unresolved) el.replaceWith(unresolved(name,label));
         else el.replaceWith(document.createTextNode(image?label+'（图片来源不可用）':label));
       }
       for (const table of clean.querySelectorAll('table')) {
@@ -139,6 +140,36 @@ const IssueReader = (() => {
     let active=true, dialog, observer;
     const live=()=>active && current();
     const files=new Map();
+    const deferred=new Map();
+    const aliasesByName=new Map();
+    const ambiguousAliases=new Set();
+    function rememberAlias(name,file,commentId) {
+      if (!name || !file || ambiguousAliases.has(name)) return;
+      const prior=aliasesByName.get(name);
+      if (prior && prior.file.id!==file.id) { aliasesByName.delete(name); ambiguousAliases.add(name); return; }
+      aliasesByName.set(name,{file,commentId});
+    }
+    function pendingAttachment(name,label) {
+      const box=node('span','reader-attachment-pending',label+'（正在关联附件…）');
+      box.dataset.alias=name;
+      const list=deferred.get(name)||[];list.push({box,label});deferred.set(name,list);
+      return box;
+    }
+    function resolvePending(final=false) {
+      for (const [name,items] of deferred) {
+        const match=aliasesByName.get(name);
+        const unavailable=ambiguousAliases.has(name)||(final&&!match);
+        if (!match && !unavailable) continue;
+        for (const item of items) if (item.box.isConnected) {
+          const related=files.get(match?.file.id);
+          const replacement=match && related
+            ? (related.file.type.startsWith('image/') ? photo(related.file,item.label||related.file.name,match.commentId) : card(related.file,match.commentId))
+            : fallback(item.label+' attachment unavailable');
+          item.box.replaceWith(replacement);
+        }
+        deferred.delete(name);
+      }
+    }
     function fallback(message) {
       const tip=node('span','reader-tip',message+' ');
       if (original) tip.append(external(original,'查看原工单 ↗'));
@@ -318,7 +349,12 @@ const IssueReader = (() => {
     function section(text,attachments=[],commentId) {
       const container=node('div','reader-section');
       const remaining=new Map(attachments.map(f=>[f.id,f]));
-      for (const file of attachments) files.set(file.id,{file,commentId});
+      for (const file of attachments) {
+        files.set(file.id,{file,commentId});
+        rememberAlias(attachmentName(file.markdownUrl),file,commentId);
+        rememberAlias(attachmentName(file.name),file,commentId);
+        rememberAlias(attachmentName(file.name.split('/').pop()),file,commentId);
+      }
       function reference(id,label) {
         const file=remaining.get(id);
         if (!file) return files.has(id)?node('span','reader-repeat',label):fallback(label+' · 未找到此附件。');
@@ -339,7 +375,7 @@ const IssueReader = (() => {
         alias(attachmentName(file.name),file.id);
         alias(attachmentName(file.name.split('/').pop()),file.id);
       }
-      container.append(formatted(text,'markdown',reference,aliases,mentionNames));
+      container.append(formatted(text,'markdown',reference,aliases,mentionNames,pendingAttachment));
       if (remaining.size) {
         container.append(node('h4','reader-label','附件 · '+remaining.size));
         for (const file of remaining.values()) container.append(reference(file.id,file.name));
@@ -350,7 +386,7 @@ const IssueReader = (() => {
     if (row.descriptionTruncated) root.append(fallback('描述较长，已显示部分内容。'));
     const discussion=node('section','reader-discussion');
     root.append(discussion);
-    const stop=mountDiscussion({container:discussion,route,live,fallback,threads,render(c){
+    const stop=mountDiscussion({container:discussion,route,live,fallback,threads,onUpdate(settled){resolvePending(settled===true);},onFailure(){resolvePending(true);},render(c){
         const item=node('article','reader-comment');
         const meta=node('header','comment-byline');
         const kind=c.authorType;

@@ -1,5 +1,5 @@
 // A snapshot belongs to one mounted issue. Background checks never move the reader.
-function mountDiscussion({container,route,live,render,fallback,threads}) {
+function mountDiscussion({container,route,live,render,fallback,threads,onUpdate,onFailure}) {
   const make=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;return el;};
   function button(label,fn){const b=make('button',label);b.className='more-action';b.onclick=fn;return b;}
   const list=make('div',''), bar=make('div',''), message=make('span',''), more=make('div','');
@@ -102,12 +102,14 @@ function mountDiscussion({container,route,live,render,fallback,threads}) {
       alert.hidden=true;preserve(paint);
       message.textContent=page.total===undefined?'':roots.size+' / '+page.total;
       if(page.truncated)message.replaceChildren(fallback('部分历史可能未返回。'));
+      onUpdate?.(mode!=='poll');
     }catch(e){
       if(active(seq)){
         if(['MULTICA_ACCOUNT_CHANGED','MULTICA_LOGIN_REQUIRED','MULTICA_WORKSPACE_DENIED','MULTICA_VIEW_CHANGED'].includes(e.code)){
           list.replaceChildren();more.replaceChildren();alert.hidden=true;summary=null;roots.clear();expanded.clear();elements.clear();
         }
         message.replaceChildren(fallback('无法完整读取，请刷新重试。'));
+        onFailure?.();
       }
     }finally{if(active(seq)){refresh.disabled=false;busy=false;resetTimer();}}
   }

@@ -23,3 +23,12 @@ test('reference picker exposes safe scope tabs and keeps draft append host-bound
   assert.match(boardReference,/text\/plain/);
   assert.doesNotMatch(source,/navigator.clipboard.readText/);
 });
+test('reader delays unresolved attachment aliases until discussion metadata arrives',()=>{
+  const reader=fs.readFileSync('plugin/board/reader.js','utf8');
+  const discussion=fs.readFileSync('plugin/board/discussion.js','utf8');
+  assert.match(reader,/reader-attachment-pending/);
+  assert.match(reader,/pendingAttachment/);
+  assert.match(reader,/onUpdate\(settled\)\{resolvePending\(settled===true\)/);
+  assert.match(discussion,/onUpdate\?\.\(mode!==['"]poll['"]\)/);
+  assert.match(discussion,/onFailure\?\.\(\)/);
+});
