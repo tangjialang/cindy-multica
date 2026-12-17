@@ -123,7 +123,10 @@ function drawLoads(rows) {
 }
 
 function status(issue, today) {
-  const node = el('span', 'status', model.statusLabel(issue));
+  const label = model.statusLabel(issue);
+  const node = el('span', 'status', issue.statusDirectoryAvailable === false ? label + ' · 原始状态' : label);
+  if (issue.statusColor && /^[#a-z0-9(),.% -]{1,80}$/i.test(issue.statusColor)) node.dataset.color = issue.statusColor;
+  if (issue.statusDirectoryAvailable === false) node.title = '状态目录不可用，当前显示 CLI 返回的原始状态';
   if (model.matches(issue, 'blocked', today)) node.dataset.tone = 'risk';
   else if (model.matches(issue, 'review', today)) node.dataset.tone = 'review';
   else if (model.matches(issue, 'working', today)) node.dataset.tone = 'active';

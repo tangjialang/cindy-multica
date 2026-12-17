@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.16.11 candidate
+
+- Preserved new Multica status keys, names, categories, and colors across list, detail, task tree, reference picker, filters, and Agent issue reads.
+- Used the workspace issue-status directory only when inline status metadata is incomplete, with profile/workspace scoped short-TTL request de-duplication and raw-status fallback when unavailable.
+- Status editing continues to validate the CLI key shape without a finite enum. This candidate has not been submitted to the market or released on GitHub.
+
 ## 0.16.10 candidate
 
 - Persisted safe reference-picker selections across app reopen and fixed stale workspace handling.

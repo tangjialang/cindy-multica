@@ -59,10 +59,18 @@ module.exports = async function referencePicker(input) {
       };
       result.scope = scope;
       result.more = more;
-      result.items = issues.filter(row=>validIssue(row?.identifier) && inScope(row)).map(row=>({
+      result.items = issues.filter(row=>validIssue(row?.identifier) && inScope(row)).map(row=>{
+        const rawStatus = row?.status && typeof row.status === 'object' ? row.status : null;
+        const status = typeof row?.status === 'string' ? row.status : rawStatus?.key;
+        const statusName = row?.statusName || row?.status_name || rawStatus?.name || status;
+        const statusCategory = row?.statusCategory || row?.status_category || rawStatus?.category || null;
+        return {
         id:key(result.space,row.id,row.identifier),identifier:row.identifier,title:label(row.title),
+        status, statusName:label(statusName), statusCategory, statusColor:row.statusColor || row.status_color || rawStatus?.color || null,
+        statusDirectoryAvailable:row.statusDirectoryAvailable !== false,
         text:'[Multica · '+rows[pos].slug+' · '+row.identifier+']'
-      }));
+        };
+      });
       if (selected) check(result.items.length===1 && result.items[0].id===selected);
     }
     check(await dispatchAccount()===owner && await profileRevision()===stamp);

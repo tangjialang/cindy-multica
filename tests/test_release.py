@@ -16,7 +16,7 @@ import check_release as release
 class ReleaseChecks(unittest.TestCase):
     def test_fresh_version_and_numeric_order(self):
         release.market_check('0.16.3', '0.16.2', '0.16.1,0.16.2', 'none')
-        release.market_check('0.16.10', '0.16.9', '0.16.9', 'none')
+        release.market_check('0.16.11', '0.16.10', '0.16.10', 'none')
 
     def test_existing_older_pending_and_unknown(self):
         for candidate, current, used, pending in [
@@ -66,6 +66,6 @@ class ReleaseChecks(unittest.TestCase):
 
     def test_roadmap_is_plan_and_states_runtime_boundaries(self):
         roadmap = (release.ROOT / 'ROADMAP.md').read_text(encoding='utf-8')
-        for marker in ('Phase 1', 'Phase 2', 'Phase 3', 'Phase 4', 'Multica GUI 关闭', 'Cindy 看板关闭', 'Cindy 应用完全退出', '0.16.10 当前是候选'):
+        for marker in ('Phase 1', 'Phase 2', 'Phase 3', 'Phase 4', 'Multica GUI 关闭', 'Cindy 看板关闭', 'Cindy 应用完全退出', '0.16.11 当前是候选'):
             self.assertIn(marker, roadmap)
         self.assertIn('不代表当前版本已经实现', (release.ROOT / 'README.md').read_text(encoding='utf-8'))

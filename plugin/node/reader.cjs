@@ -1,5 +1,5 @@
 // Resolve only IDs in current, authenticated Multica metadata. Never fetch document URLs.
-const { UUID, MulticaError, command, readIssueRecord, invalid, unexpected } = require('./multica.cjs');
+const { UUID, MulticaError, command, readIssueRecord, statusFields, invalid, unexpected } = require('./multica.cjs');
 const { profileRevision } = require('./board-cache.cjs');
 const { fetchAttachment } = require('./desktop-tools.cjs');
 const { dispatchAccount } = require('./dispatch.cjs');
@@ -122,8 +122,11 @@ async function boardDiscussion(params) {
   });
 }
 function treeItem(row,workspaceId,stage){
-  if(!UUID.test(row.id)||row.workspace_id!==workspaceId||typeof row.identifier!=='string'||typeof row.title!=='string')throw unexpected();
-  return {id:row.id,identifier:row.identifier,title:row.title.slice(0,300),status:row.status,statusName:row.status_name||row.status,
+  const status = statusFields(row);
+  if(!UUID.test(row.id)||String(row.workspace_id||'').toLowerCase()!==String(workspaceId||'').toLowerCase()||typeof row.identifier!=='string'||typeof row.title!=='string')throw unexpected();
+  return {id:row.id,identifier:row.identifier,title:row.title.slice(0,300),status:status.key||null,statusKey:status.key||null,
+    statusName:status.name||status.key||null,statusCategory:status.category,status_category:status.category,
+    statusColor:status.color,status_color:status.color,
     parent:UUID.test(row.parent_issue_id||'')?row.parent_issue_id:null,stage:stage??row.stage??null};
 }
 async function boardRelations(p){

@@ -59,3 +59,20 @@ test('overdue and blocked items precede ordinary items; workspace status labels 
   assert.equal(sorted[1], blocked);
   assert.equal(model.statusLabel(task({status:'custom', statusName:'待签收'})), '待签收');
 });
+
+test('unknown status remains visible but does not enter lifecycle statistics', () => {
+  const unknown = task({status:'awaiting_customer', statusName:'等待客户', category:null});
+  assert.equal(model.statusLabel(unknown), '等待客户');
+  assert.equal(model.isOpen(unknown), false);
+  assert.equal(model.isTerminal(unknown), false);
+  assert.equal(model.matches(unknown, 'open', today), false);
+  assert.equal(model.matches(unknown, 'finished', today), false);
+});
+
+test('explicit directory categories define lifecycle semantics for new status keys', () => {
+  const waiting = task({status:'awaiting_customer', statusName:'等待客户', category:'started'});
+  const closed = task({status:'released', statusName:'已发布', category:'resolved'});
+  assert.equal(model.isOpen(waiting), true);
+  assert.equal(model.isTerminal(closed), true);
+  assert.equal(model.matches(closed, 'finished', today), true);
+});

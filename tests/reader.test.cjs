@@ -30,6 +30,14 @@ test('staged and unstaged children filter cycles, duplicates and unrelated paren
   assert.equal((await f.boardRelations({...f.p,children:true,offset:40})).children.length,11);
   rows[0].workspace_id=randomUUID();await assert.rejects(f.boardRelations({...f.p,children:true}));
 });
+test('task-tree items preserve new status key, name, category and color',async()=>{
+  const f=setup();Object.assign(f.issue,{title:'root',identifier:'EX-1',status:{key:'awaiting_customer',name:'等待客户',category:'started',color:'#159578'}});
+  const result=await f.boardRelations({...f.p,children:false});
+  assert.equal(result.item.status,'awaiting_customer');
+  assert.equal(result.item.statusName,'等待客户');
+  assert.equal(result.item.statusCategory,'started');
+  assert.equal(result.item.statusColor,'#159578');
+});
 test('summary includes old reply counters, full thread is neither folded nor tailed',async()=>{
   const f=setup();f.rows=Array.from({length:65},(_,i)=>({id:randomUUID(),issue_id:f.p.issueId,content:'demo',reply_count:i}));
   const page=await f.boardDiscussion({...f.p,summary:true});assert.equal(page.next,40);assert.equal(page.summary.length,65);

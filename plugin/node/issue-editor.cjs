@@ -1,4 +1,4 @@
-const { command, UUID, readIssueRecord, summarize, validateIssue, selectWorkspace, workspaceChoices,
+const { command, UUID, readIssueRecord, summarize, enrichStatusRows, validateIssue, selectWorkspace, workspaceChoices,
   invalid, MulticaError } = require('./multica.cjs');
 const { neutralizeActionMentions } = require('./comment-content.cjs');
 
@@ -55,6 +55,7 @@ async function verifyIssue(id, workspaceId, matches, writeError) {
   } catch {
     return { issueId: id, confirmed: false, outcome: 'readback_failed', writeError };
   }
+  row = (await enrichStatusRows([row], workspaceId))[0];
   const confirmed = matches(row);
   return { issue: details(row, workspaceId), confirmed, outcome: confirmed ? 'verified' : 'mismatch', writeError };
 }

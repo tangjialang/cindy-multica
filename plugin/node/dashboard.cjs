@@ -1,4 +1,4 @@
-const { command, invalid, readIssueRecord, summarize, unexpected, UUID, MulticaError } = require('./multica.cjs');
+const { command, invalid, readIssueRecord, summarize, enrichStatusRows, clearStatusCache, unexpected, UUID, MulticaError } = require('./multica.cjs');
 const { findDesktop, openBoardIssue, configuredBase, issuePrefix, appBase } = require('./issue-links.cjs');
 const { createBoardCache, profileRevision } = require('./board-cache.cjs');
 const cache = createBoardCache();
@@ -15,7 +15,7 @@ function checkedId(value) {
 }
 
 function boardIssue(row, workspaceId) {
-  return { ...summarize(row, workspaceId), category: row.status_category || row.status,
+  return { ...summarize(row, workspaceId), category: row.status_category || null,
     priority: row.priority || 'none', due: row.due_date?.slice(0, 10) || null,
     assignee: row.assignee_id ? (row.assignee_type || 'member') + '/' + row.assignee_id : null,
     creator: row.creator_id ? (row.creator_type || 'member') + '/' + row.creator_id : null,
@@ -36,7 +36,8 @@ async function readPage({ workspaceId, offset = 0 }) {
   if (!page || !Object.hasOwn(page, 'issues') || typeof page.has_more !== 'boolean') throw unexpected();
   const rows = page.issues ?? [];
   if (!Array.isArray(rows) || (page.has_more && !rows.length)) throw unexpected();
-  return { issues: rows.map((row) => boardIssue(row, scope)), nextOffset: page.has_more ? offset + rows.length : null };
+  const enriched = await enrichStatusRows(rows, scope);
+  return { issues: enriched.map((row) => boardIssue(row, scope)), nextOffset: page.has_more ? offset + rows.length : null };
 }
 
 async function readContext({ workspaceId, fresh }) {
@@ -75,7 +76,8 @@ async function readContext({ workspaceId, fresh }) {
 
 async function readDetail({ workspaceId, issueId }) {
   const scope = checkedId(workspaceId);
-  const [row, desktop] = await Promise.all([readIssueRecord(checkedId(issueId), scope), findDesktop()]);
+  const [raw, desktop] = await Promise.all([readIssueRecord(checkedId(issueId), scope), findDesktop()]);
+  const row = (await enrichStatusRows([raw], scope))[0];
   const description = typeof row.description === 'string' ? row.description : '';
   return { ...boardIssue(row, scope), parent:UUID.test(row.parent_issue_id||'')?row.parent_issue_id:null, stage:row.stage,
     description: description.slice(0, 64000), attachments:require('./reader.cjs').documents(row),
@@ -125,6 +127,7 @@ function boardDetail({workspaceId, issueId, fresh = false}) {
 }
 
 async function boardOverview({selectedId, fresh = false} = {}) {
+  if (fresh) clearStatusCache();
   const selected = selectedId ? checkedId(selectedId) : null;
   const owner = await profileRevision();
   const list = boardWorkspaces({fresh});
@@ -146,4 +149,4 @@ async function boardOverview({selectedId, fresh = false} = {}) {
 
 module.exports = { reads:{ boardOverview, boardWorkspaces, boardAccount, boardPage, boardContext,
     boardDetail: params=>require('./reader.cjs').verified(params,()=>boardDetail(params)), boardGroupIssue, boardGroupTitles, openBoardIssue },
-  invalidate:cache.clear };
+  invalidate:()=>{ cache.clear(); clearStatusCache(); } };

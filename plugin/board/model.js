@@ -14,24 +14,36 @@ const BoardModel = (() => {
     return issue.statusName && issue.statusName !== issue.status ? issue.statusName : statuses[issue.status] || issue.status;
   }
 
+  const terminalCategories = new Set(['done', 'completed', 'closed', 'cancelled', 'canceled', 'terminal', 'resolved']);
+  const openCategories = new Set(['backlog', 'unstarted', 'todo', 'started', 'in_progress', 'in_review', 'review', 'blocked', 'open']);
+  function categoryOf(issue) {
+    const value = issue?.category ?? issue?.statusCategory;
+    return typeof value === 'string' ? value.toLowerCase() : '';
+  }
+
+  function isTerminal(issue) {
+    return terminalCategories.has(categoryOf(issue));
+  }
+
   function isOpen(issue) {
-    const terminal = ['done', 'completed', 'closed', 'cancelled', 'canceled'];
-    return !terminal.includes(issue.category) && !terminal.includes(issue.status);
+    // A new or unknown status is displayable but has no lifecycle semantics
+    // until the workspace directory supplies an explicit category.
+    return openCategories.has(categoryOf(issue));
   }
 
   function matches(issue, filter, today) {
     if (filter === 'all') return true;
-    if (filter === 'finished') return !isOpen(issue);
+    if (filter === 'finished') return isTerminal(issue);
     if (!isOpen(issue)) return false;
     switch (filter) {
       case 'open': return true;
       case 'overdue': return Boolean(issue.due && issue.due < today);
       case 'today': return issue.due === today;
-      case 'blocked': return issue.status === 'blocked' || issue.category === 'blocked' || issue.blockers > 0;
-      case 'review': return issue.status === 'in_review' || issue.category === 'in_review';
+      case 'blocked': return categoryOf(issue) === 'blocked' || issue.status === 'blocked' || issue.blockers > 0;
+      case 'review': return ['in_review', 'review'].includes(categoryOf(issue)) || issue.status === 'in_review';
       case 'unassigned': return !issue.assignee;
-      case 'working': return issue.status === 'in_progress' || issue.category === 'in_progress' ||
-        (issue.category === 'started' && !matches(issue, 'blocked', today) && !matches(issue, 'review', today));
+      case 'working': return (['in_progress', 'started'].includes(categoryOf(issue)) || issue.status === 'in_progress') &&
+        !matches(issue, 'blocked', today) && !matches(issue, 'review', today);
       default: return false;
     }
   }
@@ -80,5 +92,5 @@ const BoardModel = (() => {
       .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh-CN'));
   }
 
-  return { dateKey, statusLabel, priorities, filters, isOpen, matches, sortIssues, scoped, initialScope, actorName, workload };
+  return { dateKey, statusLabel, isOpen, isTerminal, priorities, filters, matches, sortIssues, scoped, initialScope, actorName, workload };
 })();

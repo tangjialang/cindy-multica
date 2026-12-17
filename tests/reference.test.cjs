@@ -2,7 +2,7 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const {randomUUID}=require('node:crypto');
 const create=require('./fixtures/reference.cjs');
 const manifest=require('../plugin/ghost.json');
-const {summarize}=require('../plugin/node/multica.cjs');
+const {summarize,statusFields,validateStatus}=require('../plugin/node/multica.cjs');
 test('task-only contribution, app-only picker, no model tool for writing drafts',()=>{
   const {host,ui}=manifest.mcpApps;
   assert.deepEqual(host.capabilities,['draft']);
@@ -98,6 +98,32 @@ test('picker scopes accept member identity fields and reject other identity type
   assert.equal((await f.pick(args)).structuredContent.items.length,0);
   issue.assignee_type='member'; issue.assignee_id=randomUUID();
   assert.equal((await f.pick(args)).structuredContent.items.length,0);
+});
+test('new status shapes keep the raw key, name, category and color',()=>{
+  const workspaceId=randomUUID(), id=randomUUID();
+  const row={id,workspace_id:workspaceId,identifier:'EX-23',title:'New status',
+    status:{key:'awaiting_customer',name:'等待客户',category:'waiting',color:'#159578'}};
+  const summary=summarize(row,workspaceId);
+  assert.equal(summary.status,'awaiting_customer');
+  assert.equal(summary.statusKey,'awaiting_customer');
+  assert.equal(summary.statusName,'等待客户');
+  assert.equal(summary.statusCategory,'waiting');
+  assert.equal(summary.statusColor,'#159578');
+});
+test('flat status aliases from older and newer CLI projections normalize without an enum',()=>{
+  assert.deepEqual(statusFields({status_key:'Awaiting_Customer',status_label:'等待客户',status_category:'started',status_color:'#159578'}),
+    {key:'Awaiting_Customer',name:'等待客户',category:'started',color:'#159578'});
+  assert.equal(validateStatus('Awaiting_Customer'),'Awaiting_Customer');
+  assert.throws(()=>validateStatus('status with spaces'));
+});
+test('reference picker carries the original status name for a new workspace status',async()=>{
+  const f=await create();
+  f.issues[0].status={key:'awaiting_customer',name:'等待客户',category:'waiting',color:'#159578'};
+  f.allowed=f.spaces.slice(0,1);
+  const first=(await f.pick({})).structuredContent;
+  const result=(await f.pick({instance:first.instance,space:first.spaces[0].id,query:'EX-12'})).structuredContent;
+  assert.equal(result.items[0].status,'awaiting_customer');
+  assert.equal(result.items[0].statusName,'等待客户');
 });
 test('picker reports stale instance or workspace without discarding unrelated selection state',async()=>{
   const f=await create();

@@ -51,7 +51,7 @@ function loginHelp(profile) {
 }
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const ISSUE_KEY = /^[a-z][a-z0-9]{0,31}-[0-9]{1,12}$/i;
-const STATUS_KEY = /^[a-z][a-z0-9_-]{0,63}$/;
+const STATUS_KEY = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 
 class MulticaError extends Error {
   constructor(code, message) {
@@ -251,9 +251,92 @@ function validateStatus(status) {
   return status;
 }
 
+function statusFields(row) {
+  const nested = row?.status && typeof row.status === 'object' && !Array.isArray(row.status) ? row.status : null;
+  const key = typeof row?.status === 'string' ? row.status :
+    (typeof row?.status_key === 'string' ? row.status_key : nested?.key);
+  const name = typeof row?.status_name === 'string' ? row.status_name :
+    (typeof row?.status_label === 'string' ? row.status_label :
+      (typeof nested?.name === 'string' ? nested.name : key));
+  const category = typeof row?.status_category === 'string' ? row.status_category :
+    (typeof nested?.category === 'string' ? nested.category : null);
+  const color = typeof row?.status_color === 'string' ? row.status_color :
+    (typeof row?.color === 'string' ? row.color :
+      (typeof nested?.color === 'string' ? nested.color : null));
+  return {
+    key: typeof key === 'string' ? key.slice(0, 80) : '',
+    name: typeof name === 'string' ? name.slice(0, 160) : '',
+    category: category ? category.slice(0, 80) : null,
+    color: color ? color.slice(0, 80) : null
+  };
+}
+
+const statusCache = new Map();
+const statusFlights = new Map();
+const STATUS_TTL = 20000;
+function clearStatusCache() { statusCache.clear(); statusFlights.clear(); }
+async function statusDirectory(workspaceId) {
+  const profile = currentProfile() || '';
+  const key = profile + ':' + workspaceId;
+  const hit = statusCache.get(key);
+  if (hit && hit.until > Date.now()) {
+    if (hit.unavailable) throw unexpected();
+    return hit.rows;
+  }
+  if (statusFlights.has(key)) return statusFlights.get(key);
+  const flight = command(['issue-status', 'list'], workspaceId).then(result => {
+    const rows = Array.isArray(result) ? result : result?.statuses || result?.issue_statuses || result?.items;
+    if (!Array.isArray(rows)) throw unexpected();
+    const normalized = rows.map(row => {
+      const value = statusFields({ ...row, status: row.status ?? row.key });
+      return {
+        key: value.key, name: value.name, category: value.category, color: value.color
+      };
+    }).filter(row => row.key);
+    statusCache.set(key, { rows: normalized, until: Date.now() + STATUS_TTL });
+    return normalized;
+  }).finally(() => statusFlights.delete(key));
+  statusFlights.set(key, flight);
+  return flight;
+}
+async function enrichStatusRows(rows, workspaceId) {
+  if (!Array.isArray(rows)) throw unexpected();
+  const needDirectory = rows.some(row => {
+    const value = statusFields(row);
+    return !value.category || !value.name || !value.color;
+  });
+  let directory = [];
+  let available = true;
+  if (needDirectory) {
+    try { directory = await statusDirectory(workspaceId); }
+    catch {
+      available = false;
+      let profile = '';
+      try { profile = currentProfile() || ''; } catch {}
+      statusCache.set(profile + ':' + workspaceId, { rows: [], unavailable: true, until: Date.now() + STATUS_TTL });
+    }
+  }
+  const byKey = new Map(directory.map(row => [row.key.toLowerCase(), row]));
+  return rows.map(row => {
+    const value = statusFields(row);
+    const known = byKey.get(value.key.toLowerCase());
+    const merged = {
+      ...row,
+      status: value.key || row.status,
+      status_name: value.name || known?.name || value.key,
+      status_category: value.category || known?.category || null,
+      status_color: value.color || known?.color || null,
+      _status_source: value.category || value.color ? 'inline' : known ? 'directory' : 'raw',
+      _status_directory_available: available && (!needDirectory || Boolean(known) || Boolean(value.category) || Boolean(value.color))
+    };
+    return merged;
+  });
+}
+
 function summarize(row, workspaceId) {
+  const status = statusFields(row);
   if (!row || typeof row.id !== 'string' || !UUID.test(row.id) ||
-      row.workspace_id?.toLowerCase() !== workspaceId || typeof row.status !== 'string' ||
+      String(row.workspace_id || '').toLowerCase() !== String(workspaceId || '').toLowerCase() || !status.key ||
       typeof row.identifier !== 'string' || typeof row.title !== 'string') {
     throw unexpected();
   }
@@ -268,8 +351,15 @@ function summarize(row, workspaceId) {
     id: row.id,
     identifier: row.identifier,
     title: row.title,
-    status: row.status,
-    statusName: row.status_name || row.status,
+    status: status.key,
+    statusKey: status.key,
+    statusName: status.name || status.key,
+    statusCategory: status.category,
+    status_category: status.category,
+    statusColor: status.color,
+    status_color: status.color,
+    statusSource: row._status_source || (status.category || status.color ? 'inline' : 'raw'),
+    statusDirectoryAvailable: row._status_directory_available !== false,
     assignee_id: assigneeId,
     assignee_type: assigneeId ? assigneeType : null,
     creator_id: creatorId,
@@ -286,7 +376,7 @@ async function readIssueRecord(issue, workspaceId) {
 }
 
 async function readIssue(issue, workspaceId, includeDescription = false) {
-  const row = await readIssueRecord(issue, workspaceId);
+  const row = (await enrichStatusRows([await readIssueRecord(issue, workspaceId)], workspaceId))[0];
   const current = summarize(row, workspaceId);
   return includeDescription
     ? { ...current, description: typeof row.description === 'string' ? row.description.slice(0, 6000) : '' }
@@ -304,9 +394,10 @@ async function listIssues({ workspaceId, status, limit = 20, offset = 0 }) {
   if (!page || typeof page.has_more !== 'boolean' || !Object.hasOwn(page, 'issues')) throw unexpected();
   const rows = page.issues ?? [];
   if (!Array.isArray(rows) || (page.has_more && rows.length === 0)) throw unexpected();
+  const enriched = await enrichStatusRows(rows, workspace.id);
   return {
     workspaceId: workspace.id,
-    issues: rows.map((row) => summarize(row, workspace.id)),
+    issues: enriched.map((row) => summarize(row, workspace.id)),
     total: page.total,
     nextOffset: page.has_more ? offset + rows.length : null
   };
@@ -316,7 +407,7 @@ async function getIssue({ workspaceId, issue }) {
   validateIssue(issue);
   const workspace = await selectWorkspace(workspaceId);
   if (workspace.choices) return workspaceChoices(workspace.choices);
-  const row = await readIssueRecord(issue, workspace.id);
+  const row = (await enrichStatusRows([await readIssueRecord(issue, workspace.id)], workspace.id))[0];
   return { workspaceId: workspace.id, issue: { ...summarize(row, workspace.id),
     priority: row.priority ?? null, description: row.description ?? '', descriptionRevision: row.description_revision,
     assigneeId: row.assignee_id ?? null, assigneeType: row.assignee_type ?? null } };
@@ -335,7 +426,8 @@ async function searchIssues({ workspaceId, query, limit = 20, includeClosed = fa
   if (!response || !Object.hasOwn(response, 'issues')) throw unexpected();
   const rows = response.issues ?? [];
   if (!Array.isArray(rows)) throw unexpected();
-  return { workspaceId: workspace.id, issues: rows.map((row) => ({
+  const enriched = await enrichStatusRows(rows, workspace.id);
+  return { workspaceId: workspace.id, issues: enriched.map((row) => ({
     ...summarize(row, workspace.id), matchSource: row.match_source
   })) };
 }
@@ -374,8 +466,8 @@ async function setIssueStatus({ workspaceId, issue, status }) {
   };
 }
 
-module.exports = { profileState, selection, managedFile, MulticaError, command, commandText, desktopDirectory, discoverProfile, resolveCliExecutable, cliExecutable, currentProfile, withCliContext, loginHelp, loginCommands, UUID, readIssue, readIssueRecord, summarize,
-  validateIssue, validateStatus, selectWorkspace, workspaceChoices, clearWorkspaceCache, invalid, unexpected, operations: {
+module.exports = { profileState, selection, managedFile, MulticaError, command, commandText, desktopDirectory, discoverProfile, resolveCliExecutable, cliExecutable, currentProfile, withCliContext, loginHelp, loginCommands, UUID, readIssue, readIssueRecord, summarize, statusFields, enrichStatusRows, statusDirectory,
+  validateIssue, validateStatus, selectWorkspace, workspaceChoices, clearWorkspaceCache, clearStatusCache, invalid, unexpected, operations: {
   list_issues: listIssues,
   get_issue: getIssue,
   search_issues: searchIssues,
