@@ -24,7 +24,7 @@ module.exports = async function referencePicker(input) {
   const instances = profiles.map((profile,i)=>({id:key('instance',profile),label:'实例 '+(i+1)}));
   if (instances.length>1 && !instance) return {instances,spaces:[],items:[]};
   const index = instance ? instances.findIndex(i=>i.id===instance) : 0;
-  check(index>=0);
+  if(index<0){ if(selected) check(false); return {instances,spaces:[],items:[],stale:'instance'}; }
   const profile = profiles[index];
   return withCliContext(async()=>{
     check(currentProfile()===profile);
@@ -40,22 +40,25 @@ module.exports = async function referencePicker(input) {
       return {id:key(profile,owner,stamp,w.id,slug),label:label(w.name)+' · '+label(slug),disabled:!unique};
     });
     const pos = space ? spaces.findIndex(w=>w.id===space) : spaces.length===1 && !spaces[0].disabled ? 0 : -1;
-    check(!space || (pos>=0 && !spaces[pos].disabled));
     const result = {instances,instance:instances[index].id,spaces,items:[]};
+    if(space && (pos<0 || spaces[pos].disabled)) { if(selected) check(false); result.stale='space'; return result; }
     if (pos>=0) {
       const workspaceId = rows[pos].id.toLowerCase();
       result.space = spaces[pos].id;
       const term = query.trim();
-      const issues = validIssue(term) ? [await readIssue(term,workspaceId)] : term
-        ? (await operations.search_issues({workspaceId,query:term,includeClosed:true,limit:20})).issues
-        : (await operations.list_issues({workspaceId,limit:20})).issues;
-      const identity = value => value === owner || value === 'member/'+owner;
+      let more=false;
+      let issues;
+      if(validIssue(term)) issues=[await readIssue(term,workspaceId)];
+      else if(term) issues=(await operations.search_issues({workspaceId,query:term,includeClosed:true,limit:20})).issues;
+      else { const page=await operations.list_issues({workspaceId,limit:20}); issues=page.issues; more=page.nextOffset!==null; }
+      const identity = (id,type,legacy) => (id === owner && (!type || type === 'member')) || legacy === 'member/'+owner;
       const inScope = row => {
         if (!row || scope === 'team' || scope === 'all') return Boolean(row);
-        if (scope === 'assigned') return identity(row.assignee_id) || identity(row.assignee);
-        return identity(row.creator_id) || identity(row.creator);
+        if (scope === 'assigned') return identity(row.assignee_id,row.assignee_type,row.assignee);
+        return identity(row.creator_id,row.creator_type,row.creator);
       };
       result.scope = scope;
+      result.more = more;
       result.items = issues.filter(row=>validIssue(row?.identifier) && inScope(row)).map(row=>({
         id:key(result.space,row.id,row.identifier),identifier:row.identifier,title:label(row.title),
         text:'[Multica · '+rows[pos].slug+' · '+row.identifier+']'

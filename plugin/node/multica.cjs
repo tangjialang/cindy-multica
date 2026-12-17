@@ -257,12 +257,23 @@ function summarize(row, workspaceId) {
       typeof row.identifier !== 'string' || typeof row.title !== 'string') {
     throw unexpected();
   }
+  const identityType = value => value === undefined || value === null || value === '' ? 'member' :
+    (['member','agent','squad'].includes(value) ? value : null);
+  const identityId = value => typeof value === 'string' && UUID.test(value) ? value.toLowerCase() : null;
+  const assigneeId = identityId(row.assignee_id);
+  const creatorId = identityId(row.creator_id);
+  const assigneeType = identityType(row.assignee_type);
+  const creatorType = identityType(row.creator_type);
   return {
     id: row.id,
     identifier: row.identifier,
     title: row.title,
     status: row.status,
-    statusName: row.status_name || row.status
+    statusName: row.status_name || row.status,
+    assignee_id: assigneeId,
+    assignee_type: assigneeId ? assigneeType : null,
+    creator_id: creatorId,
+    creator_type: creatorId ? creatorType : null
   };
 }
 
@@ -289,7 +300,7 @@ async function listIssues({ workspaceId, status, limit = 20, offset = 0 }) {
   const workspace = await selectWorkspace(workspaceId);
   if (workspace.choices) return workspaceChoices(workspace.choices);
   const page = await command(['issue', 'list', '--limit', String(limit), '--offset', String(offset),
-    '--fields', 'id,workspace_id,identifier,title,status,status_name', ...filter], workspace.id);
+    '--fields', 'id,workspace_id,identifier,title,status,status_name,assignee_id,assignee_type,creator_id,creator_type', ...filter], workspace.id);
   if (!page || typeof page.has_more !== 'boolean' || !Object.hasOwn(page, 'issues')) throw unexpected();
   const rows = page.issues ?? [];
   if (!Array.isArray(rows) || (page.has_more && rows.length === 0)) throw unexpected();
@@ -320,7 +331,7 @@ async function searchIssues({ workspaceId, query, limit = 20, includeClosed = fa
   const workspace = await selectWorkspace(workspaceId);
   if (workspace.choices) return workspaceChoices(workspace.choices);
   const flags = includeClosed ? ['--include-closed'] : [];
-  const response = await command(['issue', 'search', '--limit', String(limit), ...flags, '--', query.trim()], workspace.id);
+  const response = await command(['issue', 'search', '--limit', String(limit), '--fields', 'id,workspace_id,identifier,title,status,status_name,assignee_id,assignee_type,creator_id,creator_type', ...flags, '--', query.trim()], workspace.id);
   if (!response || !Object.hasOwn(response, 'issues')) throw unexpected();
   const rows = response.issues ?? [];
   if (!Array.isArray(rows)) throw unexpected();

@@ -49,6 +49,8 @@ function selectionKey(value=instance.value){const key=sessionKey();return key&&v
 function loadSelection(){const store=storage(),key=sessionKey();if(!store||!key)return;try{const last=JSON.parse(store.getItem(key)||'null');const value=last?.instance?JSON.parse(store.getItem(selectionKey(last.instance))||'null'):last;if(value?.instance)instance.value=value.instance;if(value?.space)space.value=value.space;}catch{try{store.removeItem(key);}catch{}}}
 function saveSelection(){const store=storage(),key=sessionKey(),itemKey=selectionKey();if(!store||!key||!itemKey||!instance.value||!space.value)return;try{const value=JSON.stringify({instance:instance.value,space:space.value});store.setItem(itemKey,value);store.setItem(key,value);}catch{}}
 function clearSelection(){const store=storage(),key=sessionKey(),itemKey=selectionKey();try{if(store&&key)store.removeItem(key);if(store&&itemKey)store.removeItem(itemKey);}catch{}instance.value='';space.value='';}
+function clearSpaceSelection(){const store=storage(),key=sessionKey(),itemKey=selectionKey();try{if(store&&key)store.removeItem(key);if(store&&itemKey)store.removeItem(itemKey);}catch{}space.value='';}
+function clearInstanceSelection(){clearSelection();}
 function busyState(value) {
   busy=value;
   for(const el of document.querySelectorAll('input,select,button')) el.disabled=value;
@@ -105,6 +107,8 @@ async function refresh() {
   note.textContent='正在读取工单…';
   try {
     const data=await lookup({...scope(),query:query.value.trim()});
+    if(data.stale==='instance') { clearInstanceSelection(); reset(); choices(instance,data.instances,'','按看板顺序选择实例'); note.textContent='实例已变化，请重新选择。'; return; }
+    if(data.stale==='space') { clearSpaceSelection(); reset(); choices(instance,data.instances,data.instance,'按看板顺序选择实例'); choices(space,data.spaces,'','选择工作区'); note.textContent='工作区已变化，请重新选择。'; find.hidden=true; scopes.hidden=true; return; }
     choices(instance,data.instances,data.instance,'按看板顺序选择实例');
     choices(space,data.spaces,data.space,'选择工作区');
     if(data.instance && data.space) { saveSelection(); scopes.hidden=false; }
@@ -112,7 +116,7 @@ async function refresh() {
     find.hidden=!data.space;
     note.textContent=!data.instance?'请按看板中的顺序选择实例。':!data.space?
       '请选择工作区。没有可用短名时请核对看板。':data.items.length?'选择工单预览引用，最多显示 20 条。':'未找到工单，请换个关键词。';
-    if(data.space){const range={assigned:'\u6211\u8d1f\u8d23',created:'\u6211\u521b\u5efa',team:'\u56e2\u961f\u5168\u90e8'}[scopeMode]||scopeMode;note.textContent=data.items.length?range+'：请选择工单引用。':range+'：未找到工单，可搜索或切换范围。';}
+    if(data.space){const range={assigned:'\u6211\u8d1f\u8d23',created:'\u6211\u521b\u5efa',team:'\u56e2\u961f\u5168\u90e8'}[scopeMode]||scopeMode;note.textContent=data.items.length?range+'：请选择工单引用。'+(data.more?'前 20 条，更多请搜索。':''):range+'：未找到工单，可搜索或切换范围。';}
     for(const item of data.items){
       const row=document.createElement('button'), title=document.createElement('span');
       row.textContent=item.identifier;
@@ -131,7 +135,7 @@ async function refresh() {
     }
   } catch {
     if(closed)return;
-    if(instance.value || space.value){ clearSelection(); reset(); }
+    if(space.value) clearSpaceSelection(); else if(instance.value) clearInstanceSelection();
     note.textContent='未能读取，请检查实例、工单编号和授权。';
     retry.hidden=false;
     retry.onclick=refresh;

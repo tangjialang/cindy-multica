@@ -2,6 +2,7 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const {randomUUID}=require('node:crypto');
 const create=require('./fixtures/reference.cjs');
 const manifest=require('../plugin/ghost.json');
+const {summarize}=require('../plugin/node/multica.cjs');
 test('task-only contribution, app-only picker, no model tool for writing drafts',()=>{
   const {host,ui}=manifest.mcpApps;
   assert.deepEqual(host.capabilities,['draft']);
@@ -67,4 +68,44 @@ test('reference scopes use explicit CLI assignee and creator fields',async()=>{
   assert.equal((await f.pick({...args,scope:'team'})).structuredContent.items.length,1);
   assert.equal((await f.pick({...args,scope:'all'})).structuredContent.items.length,1);
   assert.equal((await f.pick({...args,scope:'invalid'})).isError,true);
+});
+test('issue summaries preserve validated scope identities for the picker',()=>{
+  const workspaceId=randomUUID(), id=randomUUID(), creator=randomUUID();
+  const row={id,workspace_id:workspaceId,identifier:'EX-22',title:'Scoped task',status:'todo',
+    assignee_id:id,assignee_type:'member',creator_id:creator,creator_type:'agent'};
+  const summary=summarize(row,workspaceId);
+  assert.equal(summary.assignee_id,id.toLowerCase());
+  assert.equal(summary.assignee_type,'member');
+  assert.equal(summary.creator_id,creator.toLowerCase());
+  assert.equal(summary.creator_type,'agent');
+  const absent=summarize({...row,assignee_id:'bad',creator_id:randomUUID(),creator_type:'unknown'},workspaceId);
+  assert.equal(absent.assignee_id,null);
+  assert.equal(absent.assignee_type,null);
+  assert.equal(absent.creator_type,null);
+});
+test('picker scopes accept member identity fields and reject other identity types',async()=>{
+  const f=await create();
+  f.allowed=f.spaces.slice(0,1);
+  const issue=f.issues[0];
+  delete issue.assignee; delete issue.creator;
+  issue.assignee_id=f.user; issue.assignee_type='member';
+  issue.creator_id=randomUUID(); issue.creator_type='member';
+  const first=(await f.pick({})).structuredContent;
+  const args={instance:first.instance,space:first.spaces[0].id,query:issue.identifier};
+  assert.equal((await f.pick(args)).structuredContent.items.length,1);
+  assert.equal((await f.pick({...args,scope:'created'})).structuredContent.items.length,0);
+  issue.assignee_type='agent';
+  assert.equal((await f.pick(args)).structuredContent.items.length,0);
+  issue.assignee_type='member'; issue.assignee_id=randomUUID();
+  assert.equal((await f.pick(args)).structuredContent.items.length,0);
+});
+test('picker reports stale instance or workspace without discarding unrelated selection state',async()=>{
+  const f=await create();
+  f.allowed=f.spaces.slice(0,1);
+  const first=(await f.pick({})).structuredContent;
+  const staleInstance=await f.pick({instance:'a'.repeat(64)});
+  assert.equal(staleInstance.structuredContent.stale,'instance');
+  const staleSpace=await f.pick({instance:first.instance,space:'b'.repeat(64)});
+  assert.equal(staleSpace.structuredContent.stale,'space');
+  assert.equal(staleSpace.structuredContent.instance,first.instance);
 });
