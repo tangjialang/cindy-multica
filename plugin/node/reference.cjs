@@ -11,8 +11,9 @@ const validIssue = value => typeof value==='string' && /^[a-z][a-z0-9]{0,31}-[0-
 function check(condition) { if (!condition) throw Error('Invalid or stale reference'); }
 
 module.exports = async function referencePicker(input) {
-  const { instance, space, query='', selected } = input;
-  check(Object.keys(input).every(k=>['instance','space','query','selected'].includes(k)));
+  const { instance, space, query='', selected, scope='assigned' } = input;
+  check(Object.keys(input).every(k=>['instance','space','query','selected','scope'].includes(k)));
+  check(['assigned','created','team','all'].includes(scope));
   for (const k of [instance,space,selected]) check(k===undefined || (typeof k==='string' && /^[a-f0-9]{64}$/.test(k)));
   check(typeof query==='string' && query.length<=100 && !/[\p{Cc}\p{Cf}]/u.test(query));
   check(!space || instance);
@@ -48,7 +49,14 @@ module.exports = async function referencePicker(input) {
       const issues = validIssue(term) ? [await readIssue(term,workspaceId)] : term
         ? (await operations.search_issues({workspaceId,query:term,includeClosed:true,limit:20})).issues
         : (await operations.list_issues({workspaceId,limit:20})).issues;
-      result.items = issues.filter(row=>validIssue(row.identifier)).map(row=>({
+      const identity = value => value === owner || value === 'member/'+owner;
+      const inScope = row => {
+        if (!row || scope === 'team' || scope === 'all') return Boolean(row);
+        if (scope === 'assigned') return identity(row.assignee_id) || identity(row.assignee);
+        return identity(row.creator_id) || identity(row.creator);
+      };
+      result.scope = scope;
+      result.items = issues.filter(row=>validIssue(row?.identifier) && inScope(row)).map(row=>({
         id:key(result.space,row.id,row.identifier),identifier:row.identifier,title:label(row.title),
         text:'[Multica · '+rows[pos].slug+' · '+row.identifier+']'
       }));

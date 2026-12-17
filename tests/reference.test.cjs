@@ -56,3 +56,15 @@ test('ambiguous workspace or unsafe IDs never become text or commands',async()=>
     assert.equal((await f.pick({})).structuredContent.items.length,0);
   }
 });
+test('reference scopes use explicit CLI assignee and creator fields',async()=>{
+  const f=await create();
+  f.allowed=f.spaces.slice(0,1);
+  f.issues[0].creator='member/'+f.user;
+  const initial=(await f.pick({})).structuredContent;
+  const args={instance:initial.instance,space:initial.spaces[0].id,query:'EX-12'};
+  assert.equal((await f.pick(args)).structuredContent.items.length,1);
+  assert.equal((await f.pick({...args,scope:'created'})).structuredContent.items.length,1);
+  assert.equal((await f.pick({...args,scope:'team'})).structuredContent.items.length,1);
+  assert.equal((await f.pick({...args,scope:'all'})).structuredContent.items.length,1);
+  assert.equal((await f.pick({...args,scope:'invalid'})).isError,true);
+});

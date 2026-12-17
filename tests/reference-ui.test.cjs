@@ -1,0 +1,19 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const source=fs.readFileSync('plugin/ui/reference.html','utf8');
+const boardReference=fs.readFileSync('plugin/board/reference.js','utf8');
+test('reference picker persists session-bound instance and workspace selections',()=>{
+  assert.match(source,/sessionStorage/);
+  assert.match(source,/selectionKey\(value=instance.value\)/);
+  assert.match(source,/clearSelection()/);
+  assert.match(source,/loadSelection()/);
+});
+test('reference picker exposes safe scope tabs and keeps draft append host-bound',()=>{
+  assert.match(source,/data-scope="assigned"/);
+  assert.match(source,/data-scope="created"/);
+  assert.match(source,/data-scope="team"/);
+  assert.match(source,/name:'cindy.ui.draft'/);
+  assert.match(boardReference,/text\/plain/);
+  assert.doesNotMatch(source,/navigator.clipboard.readText/);
+});

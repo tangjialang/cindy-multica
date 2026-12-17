@@ -43,12 +43,22 @@ function issueReference(ws, spaces, identifier) {
     box.scrollIntoView({block:'nearest'});
     field.focus({preventScroll:true});
     field.select();
+    const manual=document.createElement('button');
+    manual.type='button';
+    manual.textContent='Press Ctrl+C to copy';
+    manual.onclick=()=>{field.focus({preventScroll:true});field.select();note.textContent='Reference selected. Press Ctrl+C to copy.';};
     try {
-      if (!navigator.clipboard?.writeText)throw Error();
-      await navigator.clipboard.writeText(text);
-      note.textContent='已复制。请粘贴到聊天框，或直接拖动「复制引用」。';
+      let copied=false;
+      try { copied=document.execCommand?.('copy')===true; } catch {}
+      if (!copied) {
+        if (!navigator.clipboard?.writeText) throw Error();
+        await navigator.clipboard.writeText(text);
+        copied=true;
+      }
+      if(copied) note.textContent='Copied. Paste into the Cindy chat box, or drag the reference.';
     } catch {
-      note.textContent='自动复制不可用，请选中引用按 Ctrl+C。';
+      note.textContent='Automatic copy unavailable. Select the reference and press Ctrl+C.';
+      box.append(manual);
     }
   };
   return button;

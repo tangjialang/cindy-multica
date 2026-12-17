@@ -19,6 +19,8 @@ form:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px
 #items{max-height:220px;overflow:auto}
 #items button{width:100%;text-align:left;display:grid;grid-template-columns:auto 1fr;gap:9px;align-items:baseline;margin-bottom:4px;border-color:transparent}
 #items button[aria-pressed=true]{border-color:var(--accent)}
+#scopes{display:flex;gap:5px;margin:2px 0 8px;flex-wrap:wrap}
+#scopes button{padding:5px 8px}
 span{font-weight:400;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 footer{border-top:1px solid var(--line);padding-top:9px;margin-top:8px}
 output{display:block;font-family:monospace;user-select:all;margin:5px 0 9px}
@@ -31,14 +33,22 @@ output{display:block;font-family:monospace;user-select:all;margin:5px 0 9px}
 <form id="find" hidden><input type="search" aria-label="工单编号或关键词" placeholder="工单编号或关键词" maxlength="100"><button>查找</button></form>
 <p role="status" id="note">正在连接 Cindy…</p>
 <button id="retry" hidden>重试</button>
+<div id="scopes" role="tablist" aria-label="Scope" hidden><button type="button" data-scope="assigned" aria-selected="true">&#25105;&#36127;&#36131;</button><button type="button" data-scope="created" aria-selected="false">&#25105;&#21019;&#24314;</button><button type="button" data-scope="team" aria-selected="false">&#22242;&#38431;&#20840;&#37096;</button></div>
 <div id="items"></div>
 <footer hidden><small>将追加以下内容</small><output></output><button id="append">追加到草稿</button></footer>
 <script type="module">
 const $=s=>document.querySelector(s);
 const note=$('#note'),retry=$('#retry'),instance=$('#instance'),space=$('#space'),find=$('form'),query=$('input');
-const items=$('#items'),footer=$('footer'),preview=$('output'),append=$('#append');
+const items=$('#items'),footer=$('footer'),preview=$('output'),append=$('#append'),scopes=$('#scopes');
 const short={timeout:10000,maxTotalTimeout:10000};
-let app,session,controller,selected,busy=false,closed=false,writing=false;
+let app,session,controller,selected,busy=false,closed=false,writing=false,scopeMode='assigned';
+const storagePrefix='multica-reference:';
+function storage(){try{return window.sessionStorage;}catch{return null;}}
+function sessionKey(){return session?storagePrefix+session:null;}
+function selectionKey(value=instance.value){const key=sessionKey();return key&&value?key+':'+value:null;}
+function loadSelection(){const store=storage(),key=sessionKey();if(!store||!key)return;try{const last=JSON.parse(store.getItem(key)||'null');const value=last?.instance?JSON.parse(store.getItem(selectionKey(last.instance))||'null'):last;if(value?.instance)instance.value=value.instance;if(value?.space)space.value=value.space;}catch{try{store.removeItem(key);}catch{}}}
+function saveSelection(){const store=storage(),key=sessionKey(),itemKey=selectionKey();if(!store||!key||!itemKey||!instance.value||!space.value)return;try{const value=JSON.stringify({instance:instance.value,space:space.value});store.setItem(itemKey,value);store.setItem(key,value);}catch{}}
+function clearSelection(){const store=storage(),key=sessionKey(),itemKey=selectionKey();try{if(store&&key)store.removeItem(key);if(store&&itemKey)store.removeItem(itemKey);}catch{}instance.value='';space.value='';}
 function busyState(value) {
   busy=value;
   for(const el of document.querySelectorAll('input,select,button')) el.disabled=value;
@@ -70,7 +80,7 @@ function theme() {
   if(!closed && session && (!context() || (selected && ctx.cindy.window.focused===false)))stop();
 }
 function scope() {
-  return {...(instance.value && {instance:instance.value}),...(space.value && {space:space.value})};
+  return {...(instance.value && {instance:instance.value}),...(space.value && {space:space.value}),scope:scopeMode};
 }
 function choices(el,list,value,hint) {
   el.replaceChildren(new Option(hint,''),...list.map(row=>{
@@ -97,9 +107,12 @@ async function refresh() {
     const data=await lookup({...scope(),query:query.value.trim()});
     choices(instance,data.instances,data.instance,'按看板顺序选择实例');
     choices(space,data.spaces,data.space,'选择工作区');
+    if(data.instance && data.space) { saveSelection(); scopes.hidden=false; }
+    else scopes.hidden=true;
     find.hidden=!data.space;
     note.textContent=!data.instance?'请按看板中的顺序选择实例。':!data.space?
       '请选择工作区。没有可用短名时请核对看板。':data.items.length?'选择工单预览引用，最多显示 20 条。':'未找到工单，请换个关键词。';
+    if(data.space){const range={assigned:'\u6211\u8d1f\u8d23',created:'\u6211\u521b\u5efa',team:'\u56e2\u961f\u5168\u90e8'}[scopeMode]||scopeMode;note.textContent=data.items.length?range+'：请选择工单引用。':range+'：未找到工单，可搜索或切换范围。';}
     for(const item of data.items){
       const row=document.createElement('button'), title=document.createElement('span');
       row.textContent=item.identifier;
@@ -118,11 +131,14 @@ async function refresh() {
     }
   } catch {
     if(closed)return;
+    if(instance.value || space.value){ clearSelection(); reset(); }
     note.textContent='未能读取，请检查实例、工单编号和授权。';
     retry.hidden=false;
     retry.onclick=refresh;
   } finally {if(!closed)busyState(false);}
 }
+function updateScopes(){for(const button of scopes.querySelectorAll('button'))button.setAttribute('aria-selected',String(button.dataset.scope===scopeMode));}
+for(const button of scopes.querySelectorAll('button'))button.onclick=()=>{if(busy||closed)return;scopeMode=button.dataset.scope;updateScopes();reset();refresh();};
 instance.onchange=()=>{space.value='';query.value='';refresh();};
 space.onchange=()=>{query.value='';refresh();};
 find.onsubmit=e=>{e.preventDefault();refresh();};
@@ -176,6 +192,7 @@ async function connect(){
     if(closed)return;
     theme();
     session=app.getHostContext()?.cindy?.source?.sessionId;
+    loadSelection();
     if(!app.getHostCapabilities()?.serverTools || !context())return stop();
     await refresh();
   } catch {
