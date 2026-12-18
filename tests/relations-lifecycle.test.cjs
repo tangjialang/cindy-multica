@@ -27,6 +27,7 @@ test('performance verifier reports synthetic counters instead of screenshots',()
   assert.match(source,/referenceBaseline/);
   assert.match(source,/reopen-list/);
   assert.match(source,/scope-switch/);
+  assert.match(source,/category-filter/);
   assert.match(source,/search/);
   assert.doesNotMatch(source,/screenshot|playwright/i);
 });

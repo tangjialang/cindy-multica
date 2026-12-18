@@ -251,6 +251,14 @@ function validateStatus(status) {
   return status;
 }
 
+function validateCategory(category) {
+  if (category === undefined) return undefined;
+  if (typeof category !== 'string' || !STATUS_KEY.test(category)) {
+    invalid('category 必须是 Multica 状态目录中的分类键。');
+  }
+  return category;
+}
+
 function statusFields(row) {
   const nested = row?.status && typeof row.status === 'object' && !Array.isArray(row.status) ? row.status : null;
   const key = typeof row?.status === 'string' ? row.status :
@@ -273,8 +281,20 @@ function statusFields(row) {
 
 const statusCache = new Map();
 const statusFlights = new Map();
+const statusGenerations = new Map();
 const STATUS_TTL = 20000;
-function clearStatusCache() { statusCache.clear(); statusFlights.clear(); }
+function clearStatusCache(workspaceId) {
+  if (workspaceId === undefined || workspaceId === null) {
+    statusCache.clear();
+    statusFlights.clear();
+    for (const key of statusGenerations.keys()) statusGenerations.set(key, (statusGenerations.get(key) || 0) + 1);
+    return;
+  }
+  const suffix = ':' + String(workspaceId).toLowerCase();
+  for (const key of statusCache.keys()) if (key.toLowerCase().endsWith(suffix)) statusCache.delete(key);
+  for (const key of statusFlights.keys()) if (key.toLowerCase().endsWith(suffix)) statusFlights.delete(key);
+  for (const key of statusGenerations.keys()) if (key.toLowerCase().endsWith(suffix)) statusGenerations.set(key, (statusGenerations.get(key) || 0) + 1);
+}
 async function statusDirectory(workspaceId) {
   const profile = currentProfile() || '';
   const key = profile + ':' + workspaceId;
@@ -284,6 +304,7 @@ async function statusDirectory(workspaceId) {
     return hit.rows;
   }
   if (statusFlights.has(key)) return statusFlights.get(key);
+  const generation = statusGenerations.get(key) || 0;
   const flight = command(['issue-status', 'list'], workspaceId).then(result => {
     const rows = Array.isArray(result) ? result : result?.statuses || result?.issue_statuses || result?.items;
     if (!Array.isArray(rows)) throw unexpected();
@@ -293,9 +314,9 @@ async function statusDirectory(workspaceId) {
         key: value.key, name: value.name, category: value.category, color: value.color
       };
     }).filter(row => row.key);
-    statusCache.set(key, { rows: normalized, until: Date.now() + STATUS_TTL });
+    if ((statusGenerations.get(key) || 0) === generation) statusCache.set(key, { rows: normalized, until: Date.now() + STATUS_TTL });
     return normalized;
-  }).finally(() => statusFlights.delete(key));
+  }).finally(() => { if (statusFlights.get(key) === flight) statusFlights.delete(key); });
   statusFlights.set(key, flight);
   return flight;
 }
@@ -383,21 +404,30 @@ async function readIssue(issue, workspaceId, includeDescription = false) {
     : current;
 }
 
-async function listIssues({ workspaceId, status, limit = 20, offset = 0 }) {
+async function listIssues({ workspaceId, status, category, limit = 20, offset = 0 }) {
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) invalid('limit 必须是 1 至 100 的整数。');
   if (!Number.isInteger(offset) || offset < 0 || offset > 2147483647) invalid('offset 必须是 0 至 2147483647 的整数。');
-  const filter = status === undefined ? [] : ['--status', validateStatus(status)];
+  const requestedCategory = validateCategory(category);
   const workspace = await selectWorkspace(workspaceId);
   if (workspace.choices) return workspaceChoices(workspace.choices);
+  let categoryKeys;
+  if (requestedCategory !== undefined) {
+    const directory = await statusDirectory(workspace.id);
+    categoryKeys = directory.filter(row => row.category?.toLowerCase() === requestedCategory.toLowerCase()).map(row => row.key);
+  }
+  const filter = status === undefined && categoryKeys?.length ? ['--status', categoryKeys.join(',')] :
+    status === undefined ? [] : ['--status', validateStatus(status)];
   const page = await command(['issue', 'list', '--limit', String(limit), '--offset', String(offset),
-    '--fields', 'id,workspace_id,identifier,title,status,status_name,assignee_id,assignee_type,creator_id,creator_type', ...filter], workspace.id);
+    '--fields', 'id,workspace_id,identifier,title,status,status_name,status_category,status_color,assignee_id,assignee_type,creator_id,creator_type', ...filter], workspace.id);
   if (!page || typeof page.has_more !== 'boolean' || !Object.hasOwn(page, 'issues')) throw unexpected();
   const rows = page.issues ?? [];
   if (!Array.isArray(rows) || (page.has_more && rows.length === 0)) throw unexpected();
   const enriched = await enrichStatusRows(rows, workspace.id);
+  const filtered = requestedCategory === undefined ? enriched : enriched.filter(row =>
+    statusFields(row).category?.toLowerCase() === requestedCategory.toLowerCase());
   return {
     workspaceId: workspace.id,
-    issues: enriched.map((row) => summarize(row, workspace.id)),
+    issues: filtered.map((row) => summarize(row, workspace.id)),
     total: page.total,
     nextOffset: page.has_more ? offset + rows.length : null
   };
@@ -413,21 +443,24 @@ async function getIssue({ workspaceId, issue }) {
     assigneeId: row.assignee_id ?? null, assigneeType: row.assignee_type ?? null } };
 }
 
-async function searchIssues({ workspaceId, query, limit = 20, includeClosed = false }) {
+async function searchIssues({ workspaceId, query, category, limit = 20, includeClosed = false }) {
   if (typeof query !== 'string' || !query.trim() || query.length > 500 || query.includes('\0')) {
     invalid('query 必须是 1 至 500 字符的搜索内容。');
   }
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) invalid('limit 必须是 1 至 100 的整数。');
   if (typeof includeClosed !== 'boolean') invalid('includeClosed 必须为布尔值。');
+  const requestedCategory = validateCategory(category);
   const workspace = await selectWorkspace(workspaceId);
   if (workspace.choices) return workspaceChoices(workspace.choices);
   const flags = includeClosed ? ['--include-closed'] : [];
-  const response = await command(['issue', 'search', '--limit', String(limit), '--fields', 'id,workspace_id,identifier,title,status,status_name,assignee_id,assignee_type,creator_id,creator_type', ...flags, '--', query.trim()], workspace.id);
+  const response = await command(['issue', 'search', '--limit', String(limit), '--fields', 'id,workspace_id,identifier,title,status,status_name,status_category,status_color,assignee_id,assignee_type,creator_id,creator_type', ...flags, '--', query.trim()], workspace.id);
   if (!response || !Object.hasOwn(response, 'issues')) throw unexpected();
   const rows = response.issues ?? [];
   if (!Array.isArray(rows)) throw unexpected();
   const enriched = await enrichStatusRows(rows, workspace.id);
-  return { workspaceId: workspace.id, issues: enriched.map((row) => ({
+  const filtered = requestedCategory === undefined ? enriched : enriched.filter(row =>
+    statusFields(row).category?.toLowerCase() === requestedCategory.toLowerCase());
+  return { workspaceId: workspace.id, issues: filtered.map((row) => ({
     ...summarize(row, workspace.id), matchSource: row.match_source
   })) };
 }
@@ -467,7 +500,7 @@ async function setIssueStatus({ workspaceId, issue, status }) {
 }
 
 module.exports = { profileState, selection, managedFile, MulticaError, command, commandText, desktopDirectory, discoverProfile, resolveCliExecutable, cliExecutable, currentProfile, withCliContext, loginHelp, loginCommands, UUID, readIssue, readIssueRecord, summarize, statusFields, enrichStatusRows, statusDirectory,
-  validateIssue, validateStatus, selectWorkspace, workspaceChoices, clearWorkspaceCache, clearStatusCache, invalid, unexpected, operations: {
+  validateIssue, validateStatus, validateCategory, selectWorkspace, workspaceChoices, clearWorkspaceCache, clearStatusCache, invalid, unexpected, operations: {
   list_issues: listIssues,
   get_issue: getIssue,
   search_issues: searchIssues,

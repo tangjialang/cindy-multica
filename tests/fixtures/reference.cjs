@@ -6,7 +6,7 @@ module.exports=async function create(){
   const f=fixture();
   await f.start();
   f.revision='revision-'+randomUUID();
-  f.referenceCounters={workspace:0,issues:0,search:0};
+  f.referenceCounters={workspace:0,issues:0,search:0,status:0};
   f.profiles=['demo'];
   f.allowed=f.spaces.slice(0,1);
   const [space]=f.spaces;
@@ -19,6 +19,7 @@ module.exports=async function create(){
     'node:crypto':require('node:crypto'),
     './multica.cjs':{
       UUID:require('../../plugin/node/multica.cjs').UUID,
+      validateCategory:require('../../plugin/node/multica.cjs').validateCategory,
       selection:()=>({choices:f.profiles}),currentProfile:()=>profile,
       withCliContext:(fn,p)=>{profile=p;return fn();},
       command:async args=>{if(args.join(' ')!=='workspace list')throw Error();f.referenceCounters.workspace++;return f.allowed;},
@@ -26,7 +27,8 @@ module.exports=async function create(){
       operations:{
         list_issues:async({workspaceId})=>{f.referenceCounters.issues++;return {issues:rows(workspaceId)};},
         search_issues:async({workspaceId,query})=>{f.referenceCounters.search++;return {issues:rows(workspaceId).filter(i=>i.title.includes(query))};}
-      }
+      },
+      statusDirectory:async()=>{f.referenceCounters.status++;return [{key:'todo',name:'Todo',category:'unstarted',color:'#159578'}];}
     },
     './dispatch.cjs':{dispatchAccount:async()=>f.user},
     './board-cache.cjs':{profileRevision:async()=>f.revision}

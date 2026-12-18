@@ -24,7 +24,7 @@ function clearGroup() {
 const state = {
   role: 'personal', personal: 'assigned', personalChosen: false, workspaces: [], workspace: null,
   loaded: false, issues: [], context: null, generation: 0, detail: 0,
-  filter: 'open', owner: undefined, query: '', visible: batch, updated: null
+  filter: 'open', categories: [], owner: undefined, query: '', visible: batch, updated: null
 };
 try { if (localStorage.getItem('board-view') === 'team') state.role = 'team'; } catch { /* Session only. */ }
 
@@ -51,6 +51,7 @@ function resetFilters() {
   state.filter = 'open';
   state.owner = undefined;
   state.query = '';
+  state.categories = [];
   state.visible = batch;
   $('search').value = '';
 }
@@ -61,13 +62,27 @@ function optionsForRole() {
     : ['open', 'working', 'today', 'overdue', 'blocked', 'review', 'finished', 'all'];
 }
 
+function categoryOptions(rows) {
+  const categories = new Map();
+  for (const row of rows) {
+    const value = model.categoryOf(row);
+    if (value) categories.set(value, value);
+  }
+  return [...categories.values()].sort((a, b) => a.localeCompare(b));
+}
+
 function setFilter(key) {
+  const changed = state.filter !== key;
   state.filter = key;
   state.visible = batch;
   $('filter').value = key;
   pressed('#metrics [data-filter]', 'filter', key);
   for (const row of $('bars').children) {
     row.setAttribute('aria-pressed', String(state.owner !== undefined && row.dataset.owner === (state.owner || '')));
+  }
+  if (changed && key.startsWith('category:') && state.workspace) {
+    refresh(state.workspace.id, true);
+    return;
   }
   renderList();
 }
@@ -180,7 +195,7 @@ function issueRow(issue, today) {
 function drawList(rows, today) {
   const filtered = rows.filter((row) => model.matches(row, state.filter, today) &&
     (state.owner === undefined || row.assignee === state.owner) &&
-    (!state.query || (row.identifier + ' ' + row.title).toLocaleLowerCase().includes(state.query)));
+    (!state.query || (row.identifier + ' ' + row.title + ' ' + (row.status || '') + ' ' + (row.statusName || '') + ' ' + (row.statusCategory || '')).toLocaleLowerCase().includes(state.query)));
   $('list-count').textContent = filtered.length + ' 项';
   $('issues').replaceChildren(...filtered.slice(0, state.visible).map((issue) => issueRow(issue, today)));
   $('empty').hidden = filtered.length > 0;
@@ -225,7 +240,10 @@ function render() {
     const own = model.scoped(state.issues, 'personal', node.dataset.scope, state.context.self);
     node.textContent = (node.dataset.scope === 'assigned' ? '我负责' : '我创建') + ' · ' + own.filter(model.isOpen).length;
   }
-  $('filter').replaceChildren(...optionsForRole().map((key) => new Option(model.filters[key], key)));
+  const options = optionsForRole().map((key) => new Option(model.filters[key], key));
+  state.categories = categoryOptions(rows);
+  for (const value of state.categories) options.push(new Option('状态分类 · ' + value, 'category:' + value));
+  $('filter').replaceChildren(...options);
   $('filter').value = state.filter;
   drawMetrics(rows, today);
   drawLoads(rows);
@@ -449,7 +467,7 @@ document.querySelectorAll('[data-scope]').forEach((node) => node.onclick = () =>
 });
 $('refresh').onclick = () => CliSetup.detect();
 $('empty-action').onclick = () => { resetFilters(); refresh(state.workspace?.id, true); };
-$('workspace').onchange = () => { state.personalChosen = false; resetFilters(); refresh($('workspace').value); };
+$('workspace').onchange = () => { state.personalChosen = false; resetFilters(); refresh($('workspace').value, true); };
 $('filter').onchange = () => setFilter($('filter').value);
 $('search').oninput = () => { state.query = $('search').value.trim().toLocaleLowerCase(); state.visible = batch; renderList(); };
 $('clear-owner').onclick = () => { state.owner = undefined; setFilter('open'); };

@@ -5,7 +5,7 @@ const cache = createBoardCache();
 
 const pageSize = 100;
 const issueFields = [
-  'id', 'workspace_id', 'identifier', 'title', 'status', 'status_name', 'status_category', 'priority',
+  'id', 'workspace_id', 'identifier', 'title', 'status', 'status_name', 'status_category', 'status_color', 'priority',
   'assignee_id', 'assignee_type', 'creator_id', 'creator_type', 'due_date', 'blocked_count', 'project_id'
 ].join(',');
 
@@ -127,8 +127,8 @@ function boardDetail({workspaceId, issueId, fresh = false}) {
 }
 
 async function boardOverview({selectedId, fresh = false} = {}) {
-  if (fresh) clearStatusCache();
   const selected = selectedId ? checkedId(selectedId) : null;
+  if (fresh && selected) clearStatusCache(selected);
   const owner = await profileRevision();
   const list = boardWorkspaces({fresh});
   const load = workspaceId => Promise.all([boardContext({workspaceId,fresh}),boardPage({workspaceId,fresh})]);
@@ -137,6 +137,7 @@ async function boardOverview({selectedId, fresh = false} = {}) {
   const pending = selected && owner ? load(selected).then(rows=>({rows}),error=>({error})) : null;
   const spaces = await list;
   const workspace = spaces.find(w=>w.id===selected) || (spaces.length===1 ? spaces[0] : null);
+  if (fresh && workspace && workspace.id !== selected) clearStatusCache(workspace.id);
   let rows;
   if (workspace && workspace.id===selected && pending) {
     const result = await pending;

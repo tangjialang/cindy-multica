@@ -1,7 +1,7 @@
 // Stateless, read-only picker. Re-derive scope on every request, including
 // immediately before insertion. Never pass profile names or account IDs to UI.
 const { createHash } = require('node:crypto');
-const { selection, currentProfile, withCliContext, command, operations, readIssue, UUID } = require('./multica.cjs');
+const { selection, currentProfile, withCliContext, command, operations, readIssue, statusDirectory, validateCategory, UUID } = require('./multica.cjs');
 const { dispatchAccount } = require('./dispatch.cjs');
 const { profileRevision } = require('./board-cache.cjs');
 
@@ -51,11 +51,12 @@ function cachedResult(cacheKey, ttl, read) {
 }
 
 module.exports = async function referencePicker(input) {
-  const { instance, space, query='', selected, scope='assigned' } = input;
-  check(Object.keys(input).every(k=>['instance','space','query','selected','scope'].includes(k)));
+  const { instance, space, query='', selected, scope='assigned', category } = input;
+  check(Object.keys(input).every(k=>['instance','space','query','selected','scope','category'].includes(k)));
   check(['assigned','created','team','all'].includes(scope));
   for (const k of [instance,space,selected]) check(k===undefined || (typeof k==='string' && /^[a-f0-9]{64}$/.test(k)));
   check(typeof query==='string' && query.length<=100 && !/[\p{Cc}\p{Cf}]/u.test(query));
+  const requestedCategory=category===undefined?undefined:validateCategory(category);
   check(!space || instance);
   check(!selected || (space && validIssue(query)));
 
@@ -87,17 +88,26 @@ module.exports = async function referencePicker(input) {
       result.space = spaces[pos].id;
       const term = query.trim();
       const normalizedTerm = term.toLocaleLowerCase();
-      const resultKey = JSON.stringify([stamp, instances[index].id, result.space, scope, normalizedTerm]);
+      const resultKey = JSON.stringify([stamp, instances[index].id, result.space, scope, requestedCategory || '', normalizedTerm]);
       const ttl = term ? searchTtlMs : listTtlMs;
       const fetched = await cachedResult(resultKey, ttl, async () => {
         let more=false;
         let issues;
         if(validIssue(term)) issues=[await readIssue(term,workspaceId)];
-        else if(term) issues=(await operations.search_issues({workspaceId,query:term,includeClosed:true,limit:20})).issues;
-        else { const page=await operations.list_issues({workspaceId,limit:20}); issues=page.issues; more=page.nextOffset!==null; }
-        return {more,issues};
+        else if(term) issues=(await operations.search_issues({workspaceId,query:term,category:requestedCategory,includeClosed:true,limit:20})).issues;
+        else { const page=await operations.list_issues({workspaceId,category:requestedCategory,limit:20}); issues=page.issues; more=page.nextOffset!==null; }
+        let directory=[];
+        let directoryAvailable=true;
+        try { directory=await statusDirectory(workspaceId); } catch { directoryAvailable=false; }
+        const categories=new Map();
+        for (const row of directory) if (row.category) categories.set(row.category.toLowerCase(),{id:row.category,label:row.category});
+        for (const row of issues || []) {
+          const value=row?.statusCategory || row?.status_category || row?.category || row?.status?.category;
+          if (typeof value==='string' && value) categories.set(value.toLowerCase(),{id:value,label:value});
+        }
+        return {more,issues,categories:[...categories.values()],directoryAvailable};
       });
-      const {more,issues}=fetched;
+      const {more,issues,categories,directoryAvailable}=fetched;
       const identity = (id,type,legacy) => (id === owner && (!type || type === 'member')) || legacy === 'member/'+owner;
       const inScope = row => {
         if (!row || scope === 'team' || scope === 'all') return Boolean(row);
@@ -105,8 +115,15 @@ module.exports = async function referencePicker(input) {
         return identity(row.creator_id,row.creator_type,row.creator);
       };
       result.scope = scope;
+      result.category = requestedCategory || '';
+      result.categories = categories;
+      result.statusDirectoryAvailable = directoryAvailable;
       result.more = more;
-      result.items = issues.filter(row=>validIssue(row?.identifier) && inScope(row)).map(row=>{
+      result.items = issues.filter(row=>{
+        const value=row?.statusCategory || row?.status_category || row?.category || row?.status?.category;
+        return validIssue(row?.identifier) && inScope(row) &&
+          (requestedCategory===undefined || String(value||'').toLowerCase()===requestedCategory.toLowerCase());
+      }).map(row=>{
         const rawStatus = row?.status && typeof row.status === 'object' ? row.status : null;
         const status = typeof row?.status === 'string' ? row.status : rawStatus?.key;
         const statusName = row?.statusName || row?.status_name || rawStatus?.name || status;

@@ -3,6 +3,8 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const source=fs.readFileSync('plugin/ui/reference.html','utf8');
 const boardReference=fs.readFileSync('plugin/board/reference.js','utf8');
+const mainSource=fs.readFileSync('plugin/main.js','utf8');
+const manifest=require('../plugin/ghost.json');
 test('reference picker persists session-bound instance and workspace selections',()=>{
   assert.match(source,/sessionStorage/);
   assert.match(source,/selectionKey\(value=instance.value\)/);
@@ -19,6 +21,9 @@ test('reference picker persists session-bound instance and workspace selections'
   assert.match(source,/requestGeneration/);
   assert.match(source,/AbortController/);
   assert.match(source,/generation!==requestGeneration/);
+  assert.match(source,/status-category/);
+  assert.match(source,/localResult/);
+  assert.match(source,/已使用最近结果/);
 });
 test('reference picker exposes safe scope tabs and keeps draft append host-bound',()=>{
   assert.match(source,/data-scope="assigned"/);
@@ -40,4 +45,12 @@ test('reader delays unresolved attachment aliases until discussion metadata arri
   assert.match(verifier,/reader-attachment-pending/);
   assert.match(verifier,/PRD_comment_attachment\.md/);
   assert.match(verifier,/locator\('\.reader-file'\)/);
+});
+
+test('routine event declaration stays host-bound and selected-agent submission remains read-only',()=>{
+  assert.ok(Array.isArray(manifest.routineEvents?.events));
+  assert.ok(manifest.routineEvents.events.some(event=>event.type==='multica.status.changed'));
+  assert.match(mainSource,/routine-request/);
+  assert.match(mainSource,/routine-subscriptions/);
+  assert.doesNotMatch(mainSource,/selected-agent-submit|submit_agent/);
 });

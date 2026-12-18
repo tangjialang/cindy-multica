@@ -239,7 +239,7 @@ function loadClaims() {
 loadClaims().catch(() => {});
 
 const releases = 'https://github.com/multica-ai/multica/releases';
-const bridgeAgent='Cindy-Multica-Bridge/0.16.13';
+const bridgeAgent='Cindy-Multica-Bridge/0.16.14';
 function compareRelease(local, tag) {
   const version = /^v?(\d+)\.(\d+)\.(\d+)(-[\w.-]+)?(?:\+[\w.-]+)?$/;
   const a = version.exec(local), b = version.exec(tag);
@@ -338,7 +338,16 @@ async function installFromRelease({version}) {
 }
 
 let agentDispatch;
+let routineSubscriptions=[];
+async function announceRoutineSource() {
+  try {
+    const result=await cindy.send({type:'routine-request',action:'subscriptions'});
+    routineSubscriptions=Array.isArray(result?.subscriptions)?result.subscriptions:[];
+    await cindy.send({type:'routine-request',action:'status',status:'listening'});
+  } catch { routineSubscriptions=[]; }
+}
 cindy.onHostMessage(async (msg) => {
+  if(msg.type==='routine-subscriptions') { routineSubscriptions=Array.isArray(msg.subscriptions)?msg.subscriptions:[]; return; }
   if(msg.name==='download-progress' && progress && msg.data?.id===progress.id && ['queued','downloading','verifying','retrying'].includes(msg.data.phase)) progress.last=msg.data.phase;
   if (msg.type !== 'tool-call') return;
   const {session_context:context,...args}=msg.args || {};
@@ -443,3 +452,4 @@ cindy.onHostMessage(async (msg) => {
   }
   await cindy.send({ type: 'tool-result', callId: msg.callId, ...reply });
 });
+announceRoutineSource();

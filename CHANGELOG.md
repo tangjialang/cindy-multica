@@ -1,3 +1,10 @@
+## 0.16.14 candidate
+
+- Added status-category filtering to the board and reference picker using the workspace issue-status directory, with unknown categories preserved and short-TTL request de-duplication.
+- Kept reference picker selections and result lists stable on no-op reopen, with scoped cache invalidation and stale-response cancellation.
+- Declared the Cindy routine event source for low-frequency user automations. Selected-agent submission remains read-only because the verified CLI has no stable submit/final-output contract.
+- This candidate has not been submitted to the market or released on GitHub.
+
 ## 0.16.13 candidate
 
 - Added profile-scoped short-TTL and in-flight de-duplication for the reference picker while keeping existing selections visible during refresh.

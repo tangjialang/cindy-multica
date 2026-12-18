@@ -33,6 +33,8 @@ const BoardModel = (() => {
 
   function matches(issue, filter, today) {
     if (filter === 'all') return true;
+    if (typeof filter === 'string' && filter.startsWith('category:'))
+      return categoryOf(issue) === filter.slice('category:'.length).toLowerCase();
     if (filter === 'finished') return isTerminal(issue);
     if (!isOpen(issue)) return false;
     switch (filter) {
@@ -92,5 +94,5 @@ const BoardModel = (() => {
       .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh-CN'));
   }
 
-  return { dateKey, statusLabel, isOpen, isTerminal, priorities, filters, matches, sortIssues, scoped, initialScope, actorName, workload };
+  return { dateKey, statusLabel, categoryOf, isOpen, isTerminal, priorities, filters, matches, sortIssues, scoped, initialScope, actorName, workload };
 })();

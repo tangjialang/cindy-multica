@@ -30,6 +30,7 @@ output{display:block;font-family:monospace;user-select:all;margin:5px 0 9px}
 <p>只向本对话草稿追加工作区短名和编号，不发送、不派单。</p>
 <select id="instance" aria-label="选择团队实例" hidden></select>
 <select id="space" aria-label="选择工作区" hidden></select>
+<select id="status-category" aria-label="状态分类" hidden></select>
 <form id="find" hidden><input type="search" aria-label="工单编号或关键词" placeholder="工单编号或关键词" maxlength="100"><button>查找</button></form>
 <p role="status" id="note">正在连接 Cindy…</p>
 <button id="retry" hidden>重试</button>
@@ -39,10 +40,10 @@ output{display:block;font-family:monospace;user-select:all;margin:5px 0 9px}
 <footer hidden><small>将追加以下内容</small><output></output><button id="append">追加到草稿</button></footer>
 <script type="module">
 const $=s=>document.querySelector(s);
-const note=$('#note'),agentHint=$('#agent-hint'),retry=$('#retry'),instance=$('#instance'),space=$('#space'),find=$('form'),query=$('input');
+const note=$('#note'),agentHint=$('#agent-hint'),retry=$('#retry'),instance=$('#instance'),space=$('#space'),category=$('#status-category'),find=$('form'),query=$('input');
 const items=$('#items'),footer=$('footer'),preview=$('output'),append=$('#append'),scopes=$('#scopes');
 const short={timeout:10000,maxTotalTimeout:10000};
-let app,session,controller,requestController,requestGeneration=0,selected,busy=false,closed=false,writing=false,scopeMode='assigned';
+let app,session,controller,requestController,requestGeneration=0,localResult,selected,busy=false,closed=false,writing=false,scopeMode='assigned';
 const storagePrefix='multica-reference:v2:';
 function persistentStorage(){try{return window.localStorage;}catch{return null;}}
 function sessionStorageFallback(){try{return window.sessionStorage;}catch{return null;}}
@@ -91,7 +92,7 @@ function theme() {
   if(!closed && session && (!context() || (selected && ctx.cindy.window.focused===false)))stop();
 }
 function scope() {
-  return {...(instance.value && {instance:instance.value}),...(space.value && {space:space.value}),scope:scopeMode};
+  return {...(instance.value && {instance:instance.value}),...(space.value && {space:space.value}),...(category.value && {category:category.value}),scope:scopeMode};
 }
 function choices(el,list,value,hint) {
   el.replaceChildren(new Option(hint,''),...list.map(row=>{
@@ -117,17 +118,24 @@ async function refresh() {
   busyState(true);
   note.textContent='正在读取工单…';
   try {
-    const data=await lookup({...scope(),query:query.value.trim()},requestController.signal);
+    const requestArgs={...scope(),query:query.value.trim()};
+    const cacheKey=JSON.stringify(requestArgs);
+    const cached=localResult && localResult.key===cacheKey && localResult.until>Date.now();
+    const data=cached?localResult.data:await lookup(requestArgs,requestController.signal);
     if(generation!==requestGeneration || closed)return;
+    if(cached){note.textContent='已使用最近结果。';return;}
+    localResult={key:cacheKey,data,until:Date.now()+12000};
     reset();
-    if(data.stale==='instance') { clearInstanceSelection(); reset(); choices(instance,data.instances,'','按看板顺序选择实例'); note.textContent='实例已变化，请重新选择。'; return; }
-    if(data.stale==='space') { clearSpaceSelection(); reset(); choices(instance,data.instances,data.instance,'按看板顺序选择实例'); choices(space,data.spaces,'','选择工作区'); note.textContent='工作区已变化，请重新选择。'; find.hidden=true; scopes.hidden=true; return; }
+    if(data.stale==='instance') { clearInstanceSelection(); category.value=''; category.hidden=true; reset(); choices(instance,data.instances,'','按看板顺序选择实例'); note.textContent='实例已变化，请重新选择。'; return; }
+    if(data.stale==='space') { clearSpaceSelection(); category.value=''; category.hidden=true; reset(); choices(instance,data.instances,data.instance,'按看板顺序选择实例'); choices(space,data.spaces,'','选择工作区'); note.textContent='工作区已变化，请重新选择。'; find.hidden=true; scopes.hidden=true; return; }
     choices(instance,data.instances,data.instance,'按看板顺序选择实例');
     choices(space,data.spaces,data.space,'选择工作区');
+    choices(category,data.categories||[],category.value,'全部状态分类');
     agentHint.hidden=!data.space;
     if(data.instance && data.space) { saveSelection(); scopes.hidden=false; }
     else scopes.hidden=true;
     find.hidden=!data.space;
+    category.hidden=!data.space || !(data.categories||[]).length;
     note.textContent=!data.instance?'请按看板中的顺序选择实例。':!data.space?
       '请选择工作区。没有可用短名时请核对看板。':data.items.length?'选择工单预览引用，最多显示 20 条。':'未找到工单，请换个关键词。';
     if(data.space){const range={assigned:'\u6211\u8d1f\u8d23',created:'\u6211\u521b\u5efa',team:'\u56e2\u961f\u5168\u90e8'}[scopeMode]||scopeMode;note.textContent=data.items.length?range+'：请选择工单引用。'+(data.more?'前 20 条，更多请搜索。':''):range+'：未找到工单，可搜索或切换范围。';}
@@ -159,8 +167,9 @@ async function refresh() {
 }
 function updateScopes(){for(const button of scopes.querySelectorAll('button'))button.setAttribute('aria-selected',String(button.dataset.scope===scopeMode));}
 for(const button of scopes.querySelectorAll('button'))button.onclick=()=>{if(busy||closed)return;scopeMode=button.dataset.scope;updateScopes();refresh();};
-instance.onchange=()=>{space.value='';query.value='';refresh();};
-space.onchange=()=>{query.value='';refresh();};
+instance.onchange=()=>{localResult=null;space.value='';category.value='';query.value='';refresh();};
+space.onchange=()=>{localResult=null;category.value='';query.value='';refresh();};
+category.onchange=()=>{localResult=null;refresh();};
 find.onsubmit=e=>{e.preventDefault();refresh();};
 query.oninput=()=>{
   if(busy || closed)return;
@@ -205,7 +214,7 @@ async function connect(){
     if(closed)return;
     app=new App({name:'Multica 工单引用',version:'1.0.0'},{},{autoResize:true});
     controller=new AbortController();
-    app.onhostcontextchanged=theme;
+    app.onhostcontextchanged=ctx=>{localResult=null;theme(ctx);};
     app.onteardown=async()=>{stop();return {};};
     await app.connect(undefined,short);
     if(closed)return;

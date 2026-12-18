@@ -160,3 +160,15 @@ test('picker result cache coalesces reopen and scope reads without repeating wor
   assert.equal(f.referenceCounters.workspace,2);
   assert.equal(f.referenceCounters.issues,3);
 });
+test('picker exposes directory categories and filters unknown-safe status categories',async()=>{
+  const f=await create();
+  f.allowed=f.spaces.slice(0,1);
+  const initial=(await f.pick({})).structuredContent;
+  assert.ok(initial.categories.some(row=>row.id==='unstarted'));
+  const filtered=(await f.pick({instance:initial.instance,space:initial.spaces[0].id,category:'unstarted'})).structuredContent;
+  assert.equal(filtered.items.length,1);
+  assert.equal(filtered.category,'unstarted');
+  const unknown=(await f.pick({instance:initial.instance,space:initial.spaces[0].id,category:'not_a_real_category'})).structuredContent;
+  assert.equal(unknown.items.length,0);
+  assert.equal(unknown.category,'not_a_real_category');
+});

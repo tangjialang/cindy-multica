@@ -10,9 +10,10 @@
   "whenToUse": "Multica 工单查询、看板、负责人、Cindy 派单与回写状态、按名称预览并确认派到项目新任务、已有对话或伙伴、群聊与原话题回写、CLI 登录和更新。",
   "manual":{"items":[{"dir":"manual/dispatch","name":"dispatch","description":"从普通对话按工单编号和目标名称查询、预览、确认派单及核对结果。"}]},
   "sessionContext": true,
+  "routineEvents": {"events":[{"type":"multica.status.changed","name":"Multica 状态变化","fields":["workspaceId","issueId","status","statusCategory","executionId","requestKey"]}]},
   "command": "multica-bridge",
-  "version": "0.16.13",
-  "releaseNotes": "优化引用选择器的短期缓存与请求去重，延迟绑定评论附件并增加原生 Multica 智能体只读提示。0.16.13 仍为候选版本，未提交市场或发布 GitHub。",
+  "version": "0.16.14",
+  "releaseNotes": "优化引用选择器的短期缓存与请求去重，延迟绑定评论附件并增加原生 Multica 智能体只读提示。0.16.14 仍为候选版本，未提交市场或发布 GitHub。",
   "whenToUse": "Multica 工单查询、看板、负责人、Cindy 派单与回写状态、按名称预览并确认派到项目新任务、已有对话或伙伴、CLI 登录和更新。群聊由 Cindy 原生对话管理。",
   "launch": "resident",
   "fs": true,
@@ -42,7 +43,7 @@
       "description":"仅供工单选择器按需读取可引用的工单。不会发送、派单或写回。",
       "parameters":{"type":"object","additionalProperties":false,"properties":{
         "instance":{"type":"string","maxLength":64},"space":{"type":"string","maxLength":64},
-        "query":{"type":"string","maxLength":100},"selected":{"type":"string","maxLength":64}
+        "query":{"type":"string","maxLength":100},"category":{"type":"string","maxLength":64},"selected":{"type":"string","maxLength":64}
       }}
     },
     {
@@ -86,6 +87,11 @@
           "status": {
             "type": "string",
             "description": "状态键，如 backlog、todo、in_progress、in_review、done、blocked、cancelled。自定义状态传工作区中的状态键。"
+          },
+          "category": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "Status category from the workspace issue-status directory; unknown categories remain searchable."
           },
           "limit": {
             "type": "integer",
@@ -140,6 +146,11 @@
             "minLength": 1,
             "maxLength": 500,
             "description": "标题、描述或评论中要查找的文字。"
+          },
+          "category": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "Status category from the workspace issue-status directory; unknown categories remain searchable."
           },
           "limit": {
             "type": "integer",
