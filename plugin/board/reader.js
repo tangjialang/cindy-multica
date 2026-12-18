@@ -149,6 +149,14 @@ const IssueReader = (() => {
       if (prior && prior.file.id!==file.id) { aliasesByName.delete(name); ambiguousAliases.add(name); return; }
       aliasesByName.set(name,{file,commentId});
     }
+    function canonicalNames(file) {
+      return [...new Set([
+        attachmentName(file?.name),
+        attachmentName(file?.name?.split('/').pop()),
+        attachmentName(file?.markdownUrl),
+        attachmentPath(file?.markdownUrl)
+      ].filter(Boolean))];
+    }
     function pendingAttachment(name,label) {
       const box=node('span','reader-attachment-pending',label+'（正在关联附件…）');
       box.dataset.alias=name;
@@ -351,9 +359,7 @@ const IssueReader = (() => {
       const remaining=new Map(attachments.map(f=>[f.id,f]));
       for (const file of attachments) {
         files.set(file.id,{file,commentId});
-        rememberAlias(attachmentName(file.markdownUrl),file,commentId);
-        rememberAlias(attachmentName(file.name),file,commentId);
-        rememberAlias(attachmentName(file.name.split('/').pop()),file,commentId);
+        for (const name of canonicalNames(file)) rememberAlias(name,file,commentId);
       }
       function reference(id,label) {
         const file=remaining.get(id);
@@ -371,11 +377,13 @@ const IssueReader = (() => {
         aliases.set(name,id);
       };
       for(const file of attachments){
-        alias(file.markdownUrl,file.id);
-        alias(attachmentName(file.name),file.id);
-        alias(attachmentName(file.name.split('/').pop()),file.id);
+        for (const name of canonicalNames(file)) alias(name,file.id);
       }
       container.append(formatted(text,'markdown',reference,aliases,mentionNames,pendingAttachment));
+      // A comment may be the owner of a filename referenced by the issue body.
+      // Resolve the already-rendered placeholder immediately after indexing its
+      // attachments, without issuing another discussion or download request.
+      resolvePending(false);
       if (remaining.size) {
         container.append(node('h4','reader-label','附件 · '+remaining.size));
         for (const file of remaining.values()) container.append(reference(file.id,file.name));

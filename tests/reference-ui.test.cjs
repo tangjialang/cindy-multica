@@ -14,6 +14,11 @@ test('reference picker persists session-bound instance and workspace selections'
   assert.match(source,/localStorage/);
   assert.match(source,/multica-reference:v2:/);
   assert.match(source,/function stores()/);
+  assert.match(source,/agent-hint/);
+  assert.match(source,/requestController/);
+  assert.match(source,/requestGeneration/);
+  assert.match(source,/AbortController/);
+  assert.match(source,/generation!==requestGeneration/);
 });
 test('reference picker exposes safe scope tabs and keeps draft append host-bound',()=>{
   assert.match(source,/data-scope="assigned"/);
@@ -31,4 +36,8 @@ test('reader delays unresolved attachment aliases until discussion metadata arri
   assert.match(reader,/onUpdate\(settled\)\{resolvePending\(settled===true\)/);
   assert.match(discussion,/onUpdate\?\.\(mode!==['"]poll['"]\)/);
   assert.match(discussion,/onFailure\?\.\(\)/);
+  const verifier=fs.readFileSync('scripts/verify-reader.cjs','utf8');
+  assert.match(verifier,/reader-attachment-pending/);
+  assert.match(verifier,/PRD_comment_attachment\.md/);
+  assert.match(verifier,/locator\('\.reader-file'\)/);
 });

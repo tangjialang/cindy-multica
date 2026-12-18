@@ -45,13 +45,16 @@ test('ambiguous workspace or unsafe IDs never become text or commands',async()=>
   const f=await create();
   for(const slug of ['bad name','x\n@all','https://example.invalid','abc\u202e','中文']){
     f.spaces[0].slug=slug;
+    f.revision='slug-'+slug;
     assert.equal((await f.pick({})).structuredContent.items.length,0);
   }
   f.spaces[0].slug='demo';
+  f.revision='duplicate-slug';
   f.allowed=f.spaces;
   f.spaces[1].name='DEMO';
   assert.equal((await f.pick({})).structuredContent.spaces[0].disabled,true);
   f.allowed=f.spaces.slice(0,1);
+  f.revision='single-space';
   for(const identifier of ['@all','EX-1\nrun','EX-2]','/clear']){
     f.issues[0].identifier=identifier;
     assert.equal((await f.pick({})).structuredContent.items.length,0);
@@ -134,4 +137,26 @@ test('picker reports stale instance or workspace without discarding unrelated se
   const staleSpace=await f.pick({instance:first.instance,space:'b'.repeat(64)});
   assert.equal(staleSpace.structuredContent.stale,'space');
   assert.equal(staleSpace.structuredContent.instance,first.instance);
+});
+test('picker result cache coalesces reopen and scope reads without repeating workspace or issue CLI',async()=>{
+  const f=await create();
+  f.allowed=f.spaces.slice(0,1);
+  const first=(await f.pick({})).structuredContent;
+  const args={instance:first.instance,space:first.spaces[0].id};
+  const one=(await f.pick(args)).structuredContent;
+  const two=(await f.pick(args)).structuredContent;
+  assert.deepEqual(two.items,one.items);
+  assert.equal(f.referenceCounters.workspace,1);
+  assert.equal(f.referenceCounters.issues,1);
+  await f.pick({...args,scope:'created'});
+  assert.equal(f.referenceCounters.workspace,1);
+  assert.equal(f.referenceCounters.issues,2);
+  await f.pick({...args,query:'导航'});
+  assert.equal(f.referenceCounters.search,1);
+  f.revision='changed';
+  const refreshed=(await f.pick({instance:args.instance})).structuredContent;
+  assert.equal(refreshed.stale,'space');
+  await f.pick({instance:args.instance,space:refreshed.spaces[0].id});
+  assert.equal(f.referenceCounters.workspace,2);
+  assert.equal(f.referenceCounters.issues,3);
 });

@@ -33,15 +33,16 @@ output{display:block;font-family:monospace;user-select:all;margin:5px 0 9px}
 <form id="find" hidden><input type="search" aria-label="工单编号或关键词" placeholder="工单编号或关键词" maxlength="100"><button>查找</button></form>
 <p role="status" id="note">正在连接 Cindy…</p>
 <button id="retry" hidden>重试</button>
+<p id="agent-hint" hidden>View Agent directory and runs in Multica's native UI. Submit and final return stay there, then verify from the board.</p>
 <div id="scopes" role="tablist" aria-label="Scope" hidden><button type="button" data-scope="assigned" aria-selected="true">&#25105;&#36127;&#36131;</button><button type="button" data-scope="created" aria-selected="false">&#25105;&#21019;&#24314;</button><button type="button" data-scope="team" aria-selected="false">&#22242;&#38431;&#20840;&#37096;</button></div>
 <div id="items"></div>
 <footer hidden><small>将追加以下内容</small><output></output><button id="append">追加到草稿</button></footer>
 <script type="module">
 const $=s=>document.querySelector(s);
-const note=$('#note'),retry=$('#retry'),instance=$('#instance'),space=$('#space'),find=$('form'),query=$('input');
+const note=$('#note'),agentHint=$('#agent-hint'),retry=$('#retry'),instance=$('#instance'),space=$('#space'),find=$('form'),query=$('input');
 const items=$('#items'),footer=$('footer'),preview=$('output'),append=$('#append'),scopes=$('#scopes');
 const short={timeout:10000,maxTotalTimeout:10000};
-let app,session,controller,selected,busy=false,closed=false,writing=false,scopeMode='assigned';
+let app,session,controller,requestController,requestGeneration=0,selected,busy=false,closed=false,writing=false,scopeMode='assigned';
 const storagePrefix='multica-reference:v2:';
 function persistentStorage(){try{return window.localStorage;}catch{return null;}}
 function sessionStorageFallback(){try{return window.sessionStorage;}catch{return null;}}
@@ -62,6 +63,7 @@ function busyState(value) {
 }
 function reset() {
   selected=null;
+  agentHint.hidden=true;
   footer.hidden=true;
   preview.textContent='';
   items.replaceChildren();
@@ -69,6 +71,8 @@ function reset() {
 }
 function stop() {
   closed=true;
+  requestGeneration++;
+  requestController?.abort();
   controller?.abort();
   reset();
   busyState(true);
@@ -98,24 +102,29 @@ function choices(el,list,value,hint) {
   el.value=value||'';
   el.hidden=!list.length || (el===instance && list.length===1);
 }
-async function lookup(args) {
+async function lookup(args,signal=controller?.signal) {
   if(!context())throw Error();
   const result=await app.callServerTool({name:'reference_picker',arguments:args},
-    {timeout:1800000,maxTotalTimeout:1800000,signal:controller.signal});
+    {timeout:1800000,maxTotalTimeout:1800000,signal});
   if(result?.isError || !context() || !Array.isArray(result?.structuredContent?.items))throw Error();
   return result.structuredContent;
 }
 async function refresh() {
   if(busy || closed)return;
-  reset();
+  requestController?.abort();
+  requestController=new AbortController();
+  const generation=++requestGeneration;
   busyState(true);
   note.textContent='正在读取工单…';
   try {
-    const data=await lookup({...scope(),query:query.value.trim()});
+    const data=await lookup({...scope(),query:query.value.trim()},requestController.signal);
+    if(generation!==requestGeneration || closed)return;
+    reset();
     if(data.stale==='instance') { clearInstanceSelection(); reset(); choices(instance,data.instances,'','按看板顺序选择实例'); note.textContent='实例已变化，请重新选择。'; return; }
     if(data.stale==='space') { clearSpaceSelection(); reset(); choices(instance,data.instances,data.instance,'按看板顺序选择实例'); choices(space,data.spaces,'','选择工作区'); note.textContent='工作区已变化，请重新选择。'; find.hidden=true; scopes.hidden=true; return; }
     choices(instance,data.instances,data.instance,'按看板顺序选择实例');
     choices(space,data.spaces,data.space,'选择工作区');
+    agentHint.hidden=!data.space;
     if(data.instance && data.space) { saveSelection(); scopes.hidden=false; }
     else scopes.hidden=true;
     find.hidden=!data.space;
@@ -140,22 +149,21 @@ async function refresh() {
       };
       items.append(row);
     }
-  } catch {
-    if(closed)return;
+  } catch(error) {
+    if(closed || generation!==requestGeneration || error?.name==='AbortError')return;
     if(space.value) clearSpaceSelection(); else if(instance.value) clearInstanceSelection();
     note.textContent='未能读取，请检查实例、工单编号和授权。';
     retry.hidden=false;
     retry.onclick=refresh;
-  } finally {if(!closed)busyState(false);}
+  } finally {if(!closed && generation===requestGeneration)busyState(false);}
 }
 function updateScopes(){for(const button of scopes.querySelectorAll('button'))button.setAttribute('aria-selected',String(button.dataset.scope===scopeMode));}
-for(const button of scopes.querySelectorAll('button'))button.onclick=()=>{if(busy||closed)return;scopeMode=button.dataset.scope;updateScopes();reset();refresh();};
+for(const button of scopes.querySelectorAll('button'))button.onclick=()=>{if(busy||closed)return;scopeMode=button.dataset.scope;updateScopes();refresh();};
 instance.onchange=()=>{space.value='';query.value='';refresh();};
 space.onchange=()=>{query.value='';refresh();};
 find.onsubmit=e=>{e.preventDefault();refresh();};
 query.oninput=()=>{
   if(busy || closed)return;
-  reset();
   note.textContent='按回车或点「查找」更新结果。';
 };
 append.onclick=async()=>{

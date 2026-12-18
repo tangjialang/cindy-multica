@@ -19,6 +19,7 @@ async function run(browser,width,colorScheme) {
     const row={id:'demo',title:'优化新用户的首次使用体验 · 模拟示例',identifier:'DEMO-42',status:'in_progress',category:'started',assignee:'member/me',priority:'high',project:'app',due:'2026-12-22',updated:'2026-12-14T08:40:00Z'};
     const second={...row,id:'second',identifier:'DEMO-43',title:'整理体验反馈'};
     const files=['引导流程.png','PRD_我的护照.md','体验报告.html','统计.csv','加载失败.png','归档.md'].map((name,i)=>({name,id:'11111111-1111-4444-8888-00000000000'+i,type:name.endsWith('png')?'image/png':'text/plain',bytes:i===5?240000:0}));
+    const commentFile={name:'PRD_comment_attachment.md',id:'22222222-2222-4444-8888-000000000001',type:'text/plain',bytes:64};
     const url=i=>'https://example.org/api/attachments/'+files[i].id+'/download';
     files.push({...files[0],name:'演示图'.repeat(32)+'.png',id:files[0].id.slice(0,-1)+'6'});
     const attack='<img src="https://tracker.invalid/pixel" onerror="window.pwned=1"><iframe src="https://tracker.invalid/"></iframe><style>body{display:none}</style><a href="javascript:alert(1)">无效链接</a><script>window.pwned=1</script>';
@@ -37,19 +38,20 @@ async function run(browser,width,colorScheme) {
       if(method==='boardLoginStatus')return {available:true,existing:true,signedIn:true,version:'0.16.1',webUrl:'https://example.org'};
       if(method==='boardRelease')return {latestVersion:'0.16.1'};
       if(method==='boardOverview')return {spaces:[ws],workspace:ws,viewId:'v',context:{names:{'agent/demo':'示例助手','member/me':'林晓'},self:'member/me',projects:{app:'新用户体验'},unavailable:[]},first:{issues:[row,second],nextOffset:null}};
-      if(method==='boardDetail')return args.issueId==='demo'?{...row,desktopAvailable:true,description:desc,attachments:files}:{...second,description:'第二张工单的正文'};
+      if(method==='boardDetail')return args.issueId==='demo'?{...row,desktopAvailable:true,description:desc+'\n\n!file[PRD_comment_attachment.md](./PRD_comment_attachment.md)',attachments:files}:{...second,description:'第二张工单的正文'};
       if(method==='boardDiscussion')return {comments:args.issueId==='demo'?[
-        {id:'comment',author:'agent/demo',authorType:'agent',created:'2026-02-11T10:20:00Z',content:'[@林晓](mention://member/demo)请核对 <em>窄屏布局</em>。**流程已确认**，本轮只检查阅读体验。\n\n### 验收要点\n\n1. **列表层级**\n   - 窄屏保留完整标题\n   - 桌面端检查左右分栏\n2. 使用 **键盘** 返回，检查 '+String.fromCharCode(96)+'Escape'+String.fromCharCode(96)+' 是否保留位置。',replies:2},
+        {id:'comment',author:'agent/demo',authorType:'agent',created:'2026-02-11T10:20:00Z',attachments:[commentFile],content:'[@林晓](mention://member/demo)请核对 <em>窄屏布局</em>。**流程已确认**，本轮只检查阅读体验。\n\n### 验收要点\n\n1. **列表层级**\n   - 窄屏保留完整标题\n   - 桌面端检查左右分栏\n2. 使用 **键盘** 返回，检查 '+String.fromCharCode(96)+'Escape'+String.fromCharCode(96)+' 是否保留位置。',replies:2},
         {id:'next',author:'member/me',authorType:'member',created:'2026-02-11T10:35:00Z',content:'@林晓请复核这段演示文字，@Demo已完成首轮检查。\n\n[@ id="demo" label="示例助手"]收到。'},
         {id:'missing',authorType:'agent',content:'qa@example.invalid https://example.org/@user [@客服](https://example.org/) <code>@林晓</code> @这是一整段不应强调的普通文字。'},
         {id:'sys',authorType:'system',content:'仅供演示。'},
         {id:'unknown',content:'长评论'.repeat(300)}]:[]};
       if(method==='boardDocument'){
-        const i=files.findIndex(f=>f.id===args.attachmentId);window.calls.push(i);
+        const allFiles=[...files,commentFile];
+        const i=allFiles.findIndex(f=>f.id===args.attachmentId);window.calls.push(i);
         if(i===4)throw Error('denied');
         if(i===0||i===6)return {kind:'image/png',content:image()};
         if(window.hold) await new Promise(r=>window.finish=r);
-        return {kind:i===1?'markdown':'html',content:btoa(unescape(encodeURIComponent(docs[i]+(window.attack?attack:''))))};
+        return {kind:i===files.length?'markdown':(i===1?'markdown':'html'),content:btoa(unescape(encodeURIComponent(i===files.length?'# Comment attachment\n\nComment-owned document':docs[i]+(window.attack?attack:''))))};
       }
       if(method==='boardClaimState')return {outcome:'available'};
       if(method==='boardDestinations')return {options:[{kind:'isolated',name:'新建独立对话'}]};
@@ -85,6 +87,9 @@ async function run(browser,width,colorScheme) {
   const savedTop=await listTop();
   await source.click();
   await p.waitForSelector('.zoom-photo img');await p.waitForSelector('.reader-comment strong');
+  await p.waitForSelector('.reader-file');
+  assert.equal(await p.locator('.reader-attachment-pending').count(),0);
+  assert.equal(await p.locator('.reader-file').filter({hasText:'PRD_comment_attachment.md'}).count(),1);
   await check();await shot('dispatch');
   assert.equal(await p.isVisible('#board-pane'),width>=900);
   if(width>=900){

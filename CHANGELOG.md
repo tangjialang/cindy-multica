@@ -1,3 +1,10 @@
+## 0.16.13 candidate
+
+- Added profile-scoped short-TTL and in-flight de-duplication for the reference picker while keeping existing selections visible during refresh.
+- Delayed unresolved attachment links until discussion metadata arrives, with canonical aliases and a DOM regression fixture.
+- Added a native Multica Agent directory/runs guidance hint without claiming selected-agent submission or automatic writeback.
+- This candidate has not been submitted to the market or released on GitHub.
+
 ## 0.16.12 candidate
 
 - Persist reference picker workspace selection through the host Library slot using opaque hashes, with account and workspace revalidation.

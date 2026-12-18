@@ -5,6 +5,8 @@ const fixture=require('./dispatch-host.cjs');
 module.exports=async function create(){
   const f=fixture();
   await f.start();
+  f.revision='revision-'+randomUUID();
+  f.referenceCounters={workspace:0,issues:0,search:0};
   f.profiles=['demo'];
   f.allowed=f.spaces.slice(0,1);
   const [space]=f.spaces;
@@ -19,11 +21,11 @@ module.exports=async function create(){
       UUID:require('../../plugin/node/multica.cjs').UUID,
       selection:()=>({choices:f.profiles}),currentProfile:()=>profile,
       withCliContext:(fn,p)=>{profile=p;return fn();},
-      command:async args=>{if(args.join(' ')!=='workspace list')throw Error();return f.allowed;},
+      command:async args=>{if(args.join(' ')!=='workspace list')throw Error();f.referenceCounters.workspace++;return f.allowed;},
       readIssue:async(key,w)=>rows(w).find(i=>i.identifier===key),
       operations:{
-        list_issues:async({workspaceId})=>({issues:rows(workspaceId)}),
-        search_issues:async({workspaceId,query})=>({issues:rows(workspaceId).filter(i=>i.title.includes(query))})
+        list_issues:async({workspaceId})=>{f.referenceCounters.issues++;return {issues:rows(workspaceId)};},
+        search_issues:async({workspaceId,query})=>{f.referenceCounters.search++;return {issues:rows(workspaceId).filter(i=>i.title.includes(query))};}
       }
     },
     './dispatch.cjs':{dispatchAccount:async()=>f.user},

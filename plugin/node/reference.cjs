@@ -10,6 +10,10 @@ const label = value => String(value || '').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/g
 const validIssue = value => typeof value==='string' && /^[a-z][a-z0-9]{0,31}-[0-9]{1,12}$/i.test(value);
 const workspaceCache = new Map();
 const workspaceTtlMs = 15000;
+const resultCache = new Map();
+const resultFlights = new Map();
+const listTtlMs = 12000;
+const searchTtlMs = 1500;
 async function cachedWorkspaces(profile, owner, stamp) {
   if (!stamp) return command(['workspace','list']);
   const key = JSON.stringify([profile,owner,stamp]);
@@ -28,6 +32,23 @@ async function cachedWorkspaces(profile, owner, stamp) {
   return next.value;
 }
 function check(condition) { if (!condition) throw Error('Invalid or stale reference'); }
+function cachedResult(cacheKey, ttl, read) {
+  const now = Date.now();
+  const hit = resultCache.get(cacheKey);
+  if (hit && hit.until > now) return Promise.resolve(hit.value);
+  const flight = resultFlights.get(cacheKey);
+  if (flight) return flight;
+  const next = Promise.resolve().then(read).then(value => {
+    resultCache.set(cacheKey, {value, until: Date.now() + ttl});
+    while (resultCache.size > 64) resultCache.delete(resultCache.keys().next().value);
+    return value;
+  }).catch(error => {
+    resultCache.delete(cacheKey);
+    throw error;
+  }).finally(() => resultFlights.delete(cacheKey));
+  resultFlights.set(cacheKey, next);
+  return next;
+}
 
 module.exports = async function referencePicker(input) {
   const { instance, space, query='', selected, scope='assigned' } = input;
@@ -65,11 +86,18 @@ module.exports = async function referencePicker(input) {
       const workspaceId = rows[pos].id.toLowerCase();
       result.space = spaces[pos].id;
       const term = query.trim();
-      let more=false;
-      let issues;
-      if(validIssue(term)) issues=[await readIssue(term,workspaceId)];
-      else if(term) issues=(await operations.search_issues({workspaceId,query:term,includeClosed:true,limit:20})).issues;
-      else { const page=await operations.list_issues({workspaceId,limit:20}); issues=page.issues; more=page.nextOffset!==null; }
+      const normalizedTerm = term.toLocaleLowerCase();
+      const resultKey = JSON.stringify([stamp, instances[index].id, result.space, scope, normalizedTerm]);
+      const ttl = term ? searchTtlMs : listTtlMs;
+      const fetched = await cachedResult(resultKey, ttl, async () => {
+        let more=false;
+        let issues;
+        if(validIssue(term)) issues=[await readIssue(term,workspaceId)];
+        else if(term) issues=(await operations.search_issues({workspaceId,query:term,includeClosed:true,limit:20})).issues;
+        else { const page=await operations.list_issues({workspaceId,limit:20}); issues=page.issues; more=page.nextOffset!==null; }
+        return {more,issues};
+      });
+      const {more,issues}=fetched;
       const identity = (id,type,legacy) => (id === owner && (!type || type === 'member')) || legacy === 'member/'+owner;
       const inScope = row => {
         if (!row || scope === 'team' || scope === 'all') return Boolean(row);
