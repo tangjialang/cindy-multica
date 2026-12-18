@@ -5,7 +5,7 @@ const cache = createBoardCache();
 
 const pageSize = 100;
 const issueFields = [
-  'id', 'workspace_id', 'identifier', 'title', 'status', 'status_name', 'status_category', 'status_color', 'priority',
+  'id', 'workspace_id', 'identifier', 'title', 'status', 'status_name', 'status_category', 'priority',
   'assignee_id', 'assignee_type', 'creator_id', 'creator_type', 'due_date', 'blocked_count', 'project_id'
 ].join(',');
 

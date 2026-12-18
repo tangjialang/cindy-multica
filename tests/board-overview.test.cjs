@@ -6,6 +6,7 @@ const vm = require('node:vm');
 const path = require('node:path');
 const multica = require('../plugin/node/multica.cjs');
 const boardSource = fs.readFileSync(path.join(__dirname,'../plugin/board/board.js'),'utf8');
+const dashboardSource = fs.readFileSync(path.join(__dirname,'../plugin/node/dashboard.cjs'),'utf8');
 
 function fixture(onCommand, options = {}) {
   const mod = {exports:{}};
@@ -86,4 +87,10 @@ test('fresh workspace refresh invalidates one status directory and exposes a new
 test('category and workspace changes force a scoped fresh board read',()=>{
   assert.match(boardSource,/key\.startsWith\('category:'\).*refresh\(state\.workspace\.id, true\)/s);
   assert.match(boardSource,/refresh\(\$\('workspace'\)\.value, true\)/);
+});
+
+
+test('dashboard requests only fields supported by the current CLI',()=>{
+  assert.match(dashboardSource,/status_category/);
+  assert.doesNotMatch(dashboardSource,/status_category[^\n]*status_color/);
 });

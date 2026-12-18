@@ -13,7 +13,7 @@ class ReleaseMetadata(unittest.TestCase):
             record=Path(tmp)/'metadata.json'
             package=Path(tmp)/'candidate.cindy'
             package.write_bytes(b'isolated-package')
-            args=[sys.executable,'scripts/verify_release_metadata.py','--tag','v0.16.14-rc.1',
+            args=[sys.executable,'scripts/verify_release_metadata.py','--tag','v0.16.15-rc.1',
                   '--commit','a'*40,'--package',str(package),'--ci-url','https://github.com/tangjialang/cindy-multica/actions/runs/1',
                   '--record',str(record)]
             subprocess.run(args,cwd=ROOT,check=True,capture_output=True,text=True)

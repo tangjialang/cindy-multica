@@ -1,6 +1,6 @@
 # Cindy 与 Multica 桌面端协作路线图
 
-本文只描述后续计划。以下能力在对应阶段完成审查、测试和宿主验收前，均不属于 0.16.14 的已实现功能。
+本文只描述后续计划。以下能力在对应阶段完成审查、测试和宿主验收前，均不属于 0.16.15 的已实现功能。
 
 ## 四种后续阶段
 
@@ -41,9 +41,9 @@
 
 ## 版本状态
 
-0.16.14 当前是候选源码和可复现提交记录，不代表已安装验收、GitHub 稳定 tag、市场提审或市场上架。ROADMAP 中的阶段也不改变用户现有账号、配置、workspace、草稿或业务记录。
+0.16.15 当前是候选源码和可复现提交记录，不代表已安装验收、GitHub 稳定 tag、市场提审或市场上架。ROADMAP 中的阶段也不改变用户现有账号、配置、workspace、草稿或业务记录。
 
-## Candidate 0.16.14: status categories and Cindy automation boundary
+## Candidate 0.16.15: status categories and Cindy automation boundary
 
 The next candidate adds read-only status-category filters to the board and reference picker. Category keys come from the Multica issue-status directory or inline CLI metadata, are cached for 20 seconds per profile and workspace, and are de-duplicated in flight. Unknown keys remain visible and searchable. The board and picker never invent a lifecycle meaning for a category without an explicit directory category.
 
@@ -53,7 +53,7 @@ The verified Multica CLI still has no stable selected-agent submit plus final-ou
 
 ## Design: user-selected Multica agent
 
-This is a future design and capability audit. It is not implemented in candidate 0.16.14. The verified CLI contract currently exposes only read-only catalog and historical run records. list_multica_catalog can read the current account and verified workspace agent fields id, name, status, model, runtime_id, runtime_mode, visibility, and archived_at, plus workflow records. list_issue_runs only reads existing issue run id, status, kind, agent_id, runtime_id, timestamps, and attempt. assign_issue changes the Multica assignee. Existing dispatch targets create Cindy project, conversation, or partner tasks. No verified CLI or host operation submits a run to a selected agent or reads that agent final output, so this candidate does not present a submit-agent control and does not claim automatic agent writeback.
+This is a future design and capability audit. It is not implemented in candidate 0.16.15. The verified CLI contract currently exposes only read-only catalog and historical run records. list_multica_catalog can read the current account and verified workspace agent fields id, name, status, model, runtime_id, runtime_mode, visibility, and archived_at, plus workflow records. list_issue_runs only reads existing issue run id, status, kind, agent_id, runtime_id, timestamps, and attempt. assign_issue changes the Multica assignee. Existing dispatch targets create Cindy project, conversation, or partner tasks. No verified CLI or host operation submits a run to a selected agent or reads that agent final output, so this candidate does not present a submit-agent control and does not claim automatic agent writeback.
 
 Before implementation, a panel or Cindy conversation preview must verify the current account, workspace, issue, permission, and agent directory. It must hide archived or unavailable entries, show full name, status, model or runtime mode, and require an explicit choice for duplicate names, hidden entries, or directory changes. Confirmation must show the issue, bounded input summary, selected agent, and expected return action. A confirmed request must bind workspaceId, issueId, agentId, requestKey, and executionId. Its state must be queued, running, completed, failed, cancelled, or unknown. Account, workspace, issue, agent-directory, or permission changes immediately expire confirmation.
 
@@ -71,4 +71,4 @@ The host may grant the plugin read-only CLI/catalog access, current session cont
 
 The proposed entry is a board issue detail action or a Cindy conversation preview. It first displays the issue identifier and bounded input summary, then the full agent name, availability, status, model/runtime mode, and an explicit warning for duplicate or unavailable names. The confirmation is bound to account/profile revision, workspace, issue, agent ID, request key, and execution ID. A directory change, account/workspace/issue switch, permission change, or stale preview expires it.
 
-Until Multica documents a selected-agent submit and final-output contract, candidate 0.16.14 remains read-only. The fallback is an agent-directory candidate plus existing `list_issue_runs` status and `issue run-messages` history. The user performs the submit in Multica's native UI and then manually starts the existing status and writeback verification. Only a terminal result whose agent, issue, workspace, request key, and execution ID all revalidate may pass the current idempotent writeback gate. Unknown, partial, late, duplicate, or permission-denied results remain manual-review states.
+Until Multica documents a selected-agent submit and final-output contract, candidate 0.16.15 remains read-only. The fallback is an agent-directory candidate plus existing `list_issue_runs` status and `issue run-messages` history. The user performs the submit in Multica's native UI and then manually starts the existing status and writeback verification. Only a terminal result whose agent, issue, workspace, request key, and execution ID all revalidate may pass the current idempotent writeback gate. Unknown, partial, late, duplicate, or permission-denied results remain manual-review states.

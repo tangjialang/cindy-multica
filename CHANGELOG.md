@@ -1,3 +1,9 @@
+## 0.16.15 candidate
+
+- Fixed board and issue-list reads against current Multica CLI versions by removing the unsupported status_color list field. Status colors continue to come from inline metadata or the issue-status directory.
+- Added a read-only regression for the current CLI field contract and preserved workspace selection/error recovery behavior.
+- This candidate has not been submitted to the market or released on GitHub.
+
 ## 0.16.14 candidate
 
 - Added status-category filtering to the board and reference picker using the workspace issue-status directory, with unknown categories preserved and short-TTL request de-duplication.
