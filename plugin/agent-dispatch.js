@@ -2,6 +2,7 @@
 // Agent-provided authorization flag or saved CLI credential crosses this boundary.
 function createAgentDispatch({host,worker,loadClaims}) {
   const drafts=new Map();
+  const relayPreviews=new Map();
   const kinds={project:'项目新任务',task:'已有对话',partner:'伙伴',agent:'Multica 智能体'};
   const invalid=(code,message)=>{throw Object.assign(Error(message),{safeCode:code});};
   const stale=()=>invalid('DISPATCH_STALE','预览已失效或账号、工单、目标有变化，请重新预览。');
@@ -141,6 +142,29 @@ function createAgentDispatch({host,worker,loadClaims}) {
     let record;try{record=await service.requireCurrentBinding(scope.route,{sessionId:session,accountId:scope.accountId});}catch(error){console.log('binding error',error.code,error.message);return {outcome:'session_not_bound',issue:scope.issue,identity:scope.identity,next:'当前对话不是该工单的承接对话，不能冒用原承接。'};}
     return {outcome:'bound_session',issue:scope.issue,identity:scope.identity,cindy:record};
   }
+  async function previewBoundAgentRelay(args,context,callId,service){
+    const session=context?.session_id;
+    if(typeof session!=='string'||!session)invalid('SESSION_REQUIRED','请在当前 Cindy 对话中操作。');
+    if(typeof args.prompt!=='string'||!args.prompt.trim()||args.prompt.length>4000||/@|mention\s*[:：]|mention:\/\//i.test(args.prompt))invalid('INVALID_PARAMS','复核指令不能为空且不能包含额外提及。');
+    const scope=await locate({issue:args.issue,workspace:args.workspace,instance:args.instance,referenceHash:args.referenceHash},callId);
+    if(scope.choice)return scope.choice;
+    const bound=await service.requireCurrentBinding(scope.route,{sessionId:session,accountId:scope.accountId});
+    const agentId=String(args.agentId||'').toLowerCase();
+    if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(agentId))invalid('INVALID_PARAMS','请提供有效的 Multica 智能体 ID。');
+    const prepared=await worker('boardAgentPreview',{workspaceId:scope.route.workspaceId,issueId:scope.route.issueId,expectedAccount:scope.accountId,_boardProfile:scope.route._boardProfile,agentId,prompt:args.prompt});
+    const previewId=crypto.randomUUID();relayPreviews.set(previewId,{session,scope,prepared,until:Date.now()+180000,binding:bound});
+    return {outcome:'preview',previewId,issue:scope.issue,identity:scope.identity,target:prepared.target,effect:'等待当前承接对话的原生确认。确认后仅发布一次受控 @智能体评论，不修改父项状态。'};
+  }
+  async function confirmBoundAgentRelay(args,context,callId){
+    const session=context?.session_id; const preview=relayPreviews.get(args.previewId);
+    if(typeof session!=='string'||!session||!preview||preview.session!==session||preview.until<=Date.now())invalid('DISPATCH_STALE','复核预览已过期或当前会话已变化。');
+    if(!host.confirm)invalid('CONFIRM_UNAVAILABLE','当前宿主不提供原生确认。');
+    const target=preview.prepared.target||{};
+    const answer=await host.confirm({body:('向工单 '+String(target.issue||preview.scope.issue.identifier||'')+' 的智能体 '+String(target.agent?.name||'')+' 发布一次受控复核评论。\n'+String(target.comment||'')).slice(0,290),confirmText:'确认发送复核',cancelText:'取消'});
+    if(answer?.ok!==true||answer.confirmed!==true){relayPreviews.delete(args.previewId);return {outcome:'cancelled'};}
+    const result=await worker('boardAgentCommit',{...preview.prepared,_boardProfile:preview.scope.route._boardProfile});
+    relayPreviews.delete(args.previewId); return result;
+  }
   return async function handle(tool,args,context,callId) {
     if(tool==='consume_conversation_transfer'){
       const service=await loadClaims();return consumeTransfer(args,context,callId,service);
@@ -151,6 +175,8 @@ function createAgentDispatch({host,worker,loadClaims}) {
       if(bound.outcome!=='bound_session')return bound;
       return {outcome:'bound_session',issue:bound.issue,identity:bound.identity,cindy:bound.cindy,scope:'当前承接对话',effect:'当前承接对话已核验，不发送评论、不创建任务、不修改工单状态。'};
     }
+    if(tool==='preview_bound_agent_relay') return previewBoundAgentRelay(args,context,callId,await loadClaims());
+    if(tool==='confirm_bound_agent_relay') return confirmBoundAgentRelay(args,context,callId);
     const preview=tool==='preview_cindy_dispatch', confirm=tool==='confirm_cindy_dispatch';
     const allowed=confirm?['previewId']:['issue','workspace','instance','referenceHash','handoffTemplate','teamVisible',...(preview?['targetKind','targetName','targetRef']:[])];
     const includeResult=args.includeResult;

@@ -40,6 +40,8 @@ async function setup(){
       if (!issue) throw Error('sensitive_cli_diagnostic');
       return reply({workspaceId:p.workspaceId,issue:{...multica.summarize(issue,p.workspaceId),...issue}});
     }
+    if (method==='boardAgentPreview') return reply({target:{issue:'A-1',agent:{id:p.agentId,name:'Fixture agent'},comment:'[Fixture agent](mention://agent/'+p.agentId+')\\n\\n'+p.prompt,requestKey:'cindy-agent-'+('1'.repeat(64))},input:{workspaceId:p.workspaceId,issueId:p.issueId,expectedAccount:p.expectedAccount,agentId:p.agentId,prompt:p.prompt},fingerprint:'fixture'});
+    if (method==='boardAgentCommit') return reply({outcome:'verified',commentId:randomUUID(),executionId:randomUUID(),requestKey:'cindy-agent-'+('1'.repeat(64)),status:'queued'});
     return f.defaultRequest(req);
   };
   await f.start();
@@ -189,6 +191,20 @@ test('generated references reject tampering and cross-workspace replay before bi
   assert.equal(bad.ok,false); assert.equal(bad.errorCode,'TRANSFER_INVALID');
   const other=await f.invoke('consume_conversation_transfer',{issue:'A-1',workspace:'B',text:'[Multica / B / A-1] ref:'+ref,explicit:true},'new-session');
   assert.equal(other.ok,false); assert.equal(f.journal.size,0); assert.equal(f.sends.length,0);
+});
+
+test('bound conversation can preview and confirm one controlled agent relay',async()=>{
+  const f=await setup(); const ref=f.referenceHash(0); f.issues[0].referenceHash=ref;
+  const handoff='[Multica / demo / A-1] ref:'+ref;
+  const take=await f.invoke('consume_conversation_transfer',{issue:'A-1',workspace:'A',text:handoff,explicit:true},'bound-session');
+  assert.equal(take.result.outcome,'bound_session');
+  const agentId=randomUUID();
+  const preview=await f.invoke('preview_bound_agent_relay',{issue:'A-1',workspace:'A',referenceHash:ref,agentId,prompt:'请复核合成工单结果'},'bound-session');
+  assert.equal(preview.result.outcome,'preview'); assert.ok(preview.result.previewId);
+  const confirmed=await f.invoke('confirm_bound_agent_relay',{previewId:preview.result.previewId},'bound-session');
+  assert.equal(confirmed.result.outcome,'verified'); assert.equal(f.sends.length,0); assert.equal(f.comments.length,0);
+  const other=await f.invoke('confirm_bound_agent_relay',{previewId:preview.result.previewId},'other-session');
+  assert.equal(other.ok,false);
 });
 
 test('existing conversation and host-listed imported partner dispatch require confirmed matching target',async()=>{

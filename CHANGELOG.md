@@ -1,3 +1,7 @@
+## 0.16.34 candidate
+
+- Added current-conversation preview and native confirmation for one idempotent Multica agent relay.
+
 ## 0.16.33 candidate
 
 - Completed isolated browser verification for reference browse, paging, reader attachments and task tree behavior.

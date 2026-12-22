@@ -12,7 +12,7 @@
   "sessionContext": true,
   "routineEvents": {"events":[{"type":"multica.status.changed","name":"Multica 状态变化","fields":["workspaceId","issueId","status","statusCategory","executionId","requestKey"]}]},
   "command": "multica-bridge",
-  "version": "0.16.33",
+  "version": "0.16.34",
   "releaseNotes": "对照 Magpie 弹窗资源补齐 initialHeight/prefersBorder，并增加静态首屏加载与失败诊断，保持 global 和 sessionContext。",
   "whenToUse": "Multica 工单查询、看板、负责人、Cindy 派单与回写状态、按名称预览并确认派到项目新任务、已有对话或伙伴、CLI 登录和更新。群聊由 Cindy 原生对话管理。",
   "launch": "resident",
@@ -83,6 +83,16 @@
       "name":"preview_bound_agent_review",
       "description":"只读核对当前可信承接对话是否绑定指定工单。普通对话和开启协同的同一对话均按宿主 sessionId 与现行承接记录验证，不创建任务、不派单、不改工单状态。",
       "parameters":{"type":"object","additionalProperties":false,"required":["issue","workspace"],"properties":{"issue":{"type":"string"},"workspace":{"type":"string"},"instance":{"type":"string"},"referenceHash":{"type":"string","maxLength":64}}}
+    },
+    {
+      "name":"preview_bound_agent_relay",
+      "description":"仅在当前可信承接对话中预览一次指定 Multica 智能体复核。写入前重新核验账号、工作区、工单、智能体目录、当前绑定和指令，不创建新任务。确认后通过现有幂等 relay 发布一次正式 mention 评论，并读取运行归因。",
+      "parameters":{"type":"object","additionalProperties":false,"required":["issue","workspace","referenceHash","agentId","prompt"],"properties":{"issue":{"type":"string"},"workspace":{"type":"string"},"referenceHash":{"type":"string","maxLength":64},"instance":{"type":"string"},"agentId":{"type":"string"},"prompt":{"type":"string","maxLength":4000}}}
+    },
+    {
+      "name":"confirm_bound_agent_relay",
+      "description":"在当前承接对话展示原生确认后提交 preview_bound_agent_relay。只发送一次受控 @智能体评论，失败或未知结果停止人工核对。",
+      "parameters":{"type":"object","additionalProperties":false,"required":["previewId"],"properties":{"previewId":{"type":"string"}}}
     },
     {
       "name":"preview_multica_relation",
