@@ -1,6 +1,6 @@
 # Cindy 与 Multica 桌面端协作路线图
 
-本文记录 0.16.31 候选的智能体中转、回写边界及后续计划。各阶段以实际代码和宿主验收为准。
+本文记录 0.16.32 候选的智能体中转、回写边界及后续计划。各阶段以实际代码和宿主验收为准。
 
 ## 四种后续阶段
 
@@ -41,7 +41,7 @@
 
 ## 版本状态
 
-0.16.31 是开发候选。安装验收、GitHub 稳定标签、市场提审和上架各自需要核对。ROADMAP 中的阶段也不改变用户现有账号、配置、workspace、草稿或业务记录。
+0.16.32 是开发候选。安装验收、GitHub 稳定标签、市场提审和上架各自需要核对。ROADMAP 中的阶段也不改变用户现有账号、配置、workspace、草稿或业务记录。
 
 ## 0.16.29 官方 @智能体中转
 
@@ -103,3 +103,7 @@ The current handoff path has two explicit entries. A plain reference plus explic
 ## 0.16.31 reference integrity
 
 Issue references are derived from the verified workspace ID, issue ID and identifier in the shared multica reference hash helper. get_issue, dashboard and picker use the same value. Explicit takeover rejects mismatched references and cross-workspace replay before writing a conversation binding.
+
+## 0.16.32 reference E2E
+
+The isolated regression now passes one synthetic issue through dashboard, detail, picker and get_issue, then copies the board/reference text. Explicit takeover and cross-workspace rejection remain covered by the dispatch fixture using generated refs.

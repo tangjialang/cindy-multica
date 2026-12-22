@@ -12,7 +12,7 @@
   "sessionContext": true,
   "routineEvents": {"events":[{"type":"multica.status.changed","name":"Multica 状态变化","fields":["workspaceId","issueId","status","statusCategory","executionId","requestKey"]}]},
   "command": "multica-bridge",
-  "version": "0.16.31",
+  "version": "0.16.32",
   "releaseNotes": "对照 Magpie 弹窗资源补齐 initialHeight/prefersBorder，并增加静态首屏加载与失败诊断，保持 global 和 sessionContext。",
   "whenToUse": "Multica 工单查询、看板、负责人、Cindy 派单与回写状态、按名称预览并确认派到项目新任务、已有对话或伙伴、CLI 登录和更新。群聊由 Cindy 原生对话管理。",
   "launch": "resident",

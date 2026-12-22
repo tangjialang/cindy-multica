@@ -1,3 +1,7 @@
+## 0.16.32 candidate
+
+- Corrected the dashboard reference helper call and added cross-layer generated-reference regression coverage.
+
 ## 0.16.31 candidate
 
 - Shared the verified reference hash across get_issue, dashboard and picker, and added cross-workspace and tampered-reference takeover regressions.

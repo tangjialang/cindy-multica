@@ -37,6 +37,10 @@ module.exports=async function create(){
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../../plugin/node/reference.cjs'),'utf8'),
     {module:mod,require:key=>deps[key]});
   f.request=async spec=>{
+    if(spec.method==='get_issue'){
+      const row=f.issues.find(item=>item.workspace_id===spec.params.workspaceId && item.identifier===spec.params.issue);
+      return {ok:true,result:{ok:true,result:{workspaceId:spec.params.workspaceId,issue:require('../../plugin/node/multica.cjs').summarize(row,spec.params.workspaceId)}}};
+    }
     if(spec.method!=='referencePicker')return f.defaultRequest(spec);
     return {ok:true,result:{ok:true,result:await mod.exports(spec.params)}};
   };

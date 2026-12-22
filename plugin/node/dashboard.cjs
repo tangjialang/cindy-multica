@@ -20,7 +20,7 @@ function boardIssue(row, workspaceId) {
     assignee: row.assignee_id ? (row.assignee_type || 'member') + '/' + row.assignee_id : null,
     creator: row.creator_id ? (row.creator_type || 'member') + '/' + row.creator_id : null,
     project: row.project_id || null, blockers: row.blocked_count || 0,
-    referenceHash: referenceHash('reference',workspaceId,row.id,row.identifier) };
+    referenceHash: referenceHash(workspaceId,row.id,row.identifier) };
 }
 
 async function readWorkspaces() {
@@ -150,5 +150,5 @@ async function boardOverview({selectedId, fresh = false} = {}) {
 }
 
 module.exports = { reads:{ boardOverview, boardWorkspaces, boardAccount, boardPage, boardContext,
-    boardDetail: params=>require('./reader.cjs').verified(params,()=>boardDetail(params)), boardGroupIssue, boardGroupTitles, openBoardIssue },
+    boardDetail: params=>require('./reader.cjs').verified(params,()=>boardDetail(params)), boardGroupIssue, boardGroupTitles, openBoardIssue }, boardIssue,
   invalidate:()=>{ cache.clear(); clearStatusCache(); } };
