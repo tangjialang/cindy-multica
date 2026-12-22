@@ -4,19 +4,19 @@ const fs=require('node:fs');
 
 test('relation refresh keeps expanded state and coalesces scoped child reads',()=>{
   const source=fs.readFileSync('plugin/board/relations.js','utf8');
-  assert.match(source,/const flights=new Map()/);
+  assert.match(source,/flights=new Map/);
   assert.ok(source.includes('const expandedBefore=[...shown]'));
-  assert.ok(source.includes('path-only links are rebuilt'));
-  assert.ok(source.includes('root.open) await children(row)'));
+  assert.match(source,/pathOnly/);
+  assert.match(source,/root\.open\)await children\(row\)/);
   assert.ok(source.includes('const expandedBefore=[...shown]'));
-  assert.ok(source.includes('const branchesBefore=new Set'));
+  assert.match(source,/branchesBefore=new Set/);
   assert.match(source,/function request\(issueId,extra=\{\},force=false\)/);
   assert.match(source,/if\(activeFlight&&!force\)return activeFlight/);
   assert.match(source,/if\(flights\.get\(key\)===flight\)flights\.delete\(key\)/);
   assert.match(source,/request\(row.id,\{\},true\)/);
   assert.match(source,/await children\(item,0,true\)/);
   assert.match(source,/await parents\(5,refresh\)/);
-  assert.ok(source.includes('path-only links are rebuilt'));
+  assert.match(source,/无子任务/);
 });
 
 test('performance verifier reports synthetic counters instead of screenshots',()=>{

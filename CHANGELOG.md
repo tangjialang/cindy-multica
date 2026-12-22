@@ -1,3 +1,7 @@
+## 0.16.19 candidate
+
+- Reworked the task tree UI to separate parent path navigation, the current issue, loaded children and explicit empty/unavailable states. Expanded branches are reloaded after refresh, with generation guards for late responses and scoped request de-duplication.
+
 ## 0.16.18 candidate
 
 - Added opaque reference hashes, host-persisted association metadata, and request/task/execution binding for draft references.

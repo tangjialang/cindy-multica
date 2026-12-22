@@ -56,3 +56,7 @@ Ask “Check EX-12 in Design, including the verified result” with get_dispatch
 
 ## Reference association
 References carry a stable opaque hash. Host draft metadata is used when supported, and the host library stores only hashed instance, workspace, issue, profile revision and session bindings for plain-text fallback. Current-board confirmation is required before creating a handoff. The hash is bound to requestKey, taskId and executionId.
+
+## 0.16.19 task tree
+
+The tree labels parent, current and child nodes separately. Collapsed nodes have no child status. Expanded branches show one loading, empty or unavailable state, and refresh keeps the saved expanded branches while discarding late responses.
