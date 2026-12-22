@@ -14,7 +14,7 @@
 
 看板和引用选择器可按 Multica 工作区状态分类筛选。分类来自 CLI 的 issue-status 目录或工单原始字段，未知分类仍可搜索，不会被插件猜成“进行中”或“已完成”。目录按账号 profile 与 workspace 短期缓存并合并同一请求。
 
-插件声明 routine event source 供 Cindy 自动化选择。自动化应由用户在 Cindy 设置中创建低频 schedule，读取 get_dispatch_status 和 list_issue_runs 的只读结果，再按原有 executionId、requestKey、账号、workspace、工单和来源评论校验回写。完成、失败、取消和未知状态分开处理，部分或无法核对的结果只提示人工检查。当前 Multica CLI 没有稳定的指定 Agent 提交及最终输出契约，因此 Agent 仍需在 Multica 原生界面提交，Cindy 只读核对并遵守安全回写门槛。插件不创建高频后台守护，不替用户发评论、改负责人或暴露凭据。
+在 Cindy 设置中手动创建低频定时任务，用 `get_dispatch_status` 查询原承接状态，必要时用 `list_issue_runs` 核对已有运行历史。已确认的 Cindy 承接沿用插件现有的回执校验和幂等回写。指定 Multica Agent 的提交由原生界面完成，插件可读取 Agent 目录和运行历史。可直接复制的中文提示词、回写门槛和停止条件见[派单手册](plugin/manual/dispatch/MANUAL.md#cindy-定时核对)。
 
 自有代码和文档采用 [Apache-2.0](LICENSE)。外部贡献请按 [DCO 1.1](https://developercertificate.org/) 自行签署提交，无需另签 CLA。第三方组件适用各自的[许可与署名](THIRD_PARTY_NOTICES.md)。另见[历史验收记录](CLI-COVERAGE.md)。
 

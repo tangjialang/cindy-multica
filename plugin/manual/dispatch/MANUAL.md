@@ -18,6 +18,22 @@
 
 assign_issue 只变更 Multica 负责人。sync_dispatch 保留标签与指定伙伴的兼容流程。群聊由 Cindy 原生群聊管理消息、话题和 @伙伴，插件不自建群服务、不主动发送或写回。旧群批次只读识别并提示人工核对。
 
+## Cindy 定时核对
+
+在 Cindy 设置的「自动化」中手动创建定时任务，粘贴提示词并替换方括号内的占位内容。每条计划只跟进一条已经确认承接的工单。可从每 30 分钟一次开始，并设置结束时间。调度由 Cindy 执行，插件既不创建调度，也不运行高频守护进程。
+
+```text
+只跟进这一条已确认承接的工单。实例=[原实例的核对标识]，账号=[原账号的核对标识]，工作区=[原 workspace UUID]，工单=[原 issue UUID 或完整编号]。沿用插件保存的原 executionId、requestKey 和来源评论归属。缺少定位信息或遇到歧义时，停止并提示我核对。
+
+每次触发先用 get_dispatch_status 查询原实例、工作区和工单。需要核对 Multica 原生运行历史时，先确认当前 CLI 实例、账号和工作区一致，再用 list_issue_runs 读取同一工单的已有运行。每项查询本轮最多一次，失败时不立即重试。单凭 Multica 运行历史或工单状态无法确认 Cindy 承接完成。
+
+排队或执行中且身份一致时，结束本轮，等待下一次触发。已核实回写成功时，报告完成并停止。只有明确成功终态和可核验的最终输出，且原账号、workspace、issue、executionId、requestKey、来源评论归属和评论权限都重新核对通过时，才允许沿用插件现有的幂等流程回写原工单一次。查询工具不会提供全部回写凭证。计划只能查询或证据不足时，停止并提示我在原工单使用「核对并回写」。不要用通用评论工具代替回写，也不要调用 sync_dispatch、确认派单或改派工具。
+
+发现执行失败、取消、状态未知、仅有部分结果、回执迟到或重复、回写未确认、身份不符、权限变化或读取失败时，停止跟进并提示我人工核对。此时不要尝试发评论或重复派发。符合停止条件时，只有能确认是本条计划且有权限才暂停它，否则请我在 Cindy 自动化设置中暂停。只报告状态和待核对项，避免复制凭据、工单或评论正文。
+```
+
+Multica Agent 能力限于读取目录和已有运行历史。指定 Agent 的提交仍在 Multica 原生界面完成。当前可核对运行状态，Agent 自动回写需要上游提供可核验的最终输出契约。
+
 ## English
 
 Ask “Check EX-12 in Design, including the verified result” with get_dispatch_status and includeResult=true. To request a new task in a project, use preview_cindy_dispatch with the workspace, issue, targetKind=project and the exact targetName. Use task for an existing conversation or partner for a teammate. Resolve ambiguity with the user. Present the scope and automatic comment writeback. After an explicit send request, pass only the single-use previewId to confirm_cindy_dispatch in the same conversation within three minutes. Cindy requires a native confirmation. On cancellation stop. On an uncertain reply, read the status before taking any further action.
