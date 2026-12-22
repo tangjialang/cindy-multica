@@ -33,7 +33,7 @@ const backend=async()=>{
   };
   const deps={
     'node:crypto':require('node:crypto'),
-    './multica.cjs':{UUID:multica.UUID,validateCategory:multica.validateCategory,selection:()=>({choices:[profile]}),currentProfile:()=>profile,withCliContext:(fn)=>fn(),command,readIssue:async(key,scope)=>rows.find(row=>row.workspace_id===scope&&(row.identifier.toLowerCase()===String(key).toLowerCase()||row.id.toLowerCase()===String(key).toLowerCase())),operations,statusDirectory:async()=>{counters.status++;return [{key:'todo',name:'Todo',category:'unstarted'}];}},
+    './multica.cjs':{UUID:multica.UUID,referenceHash:multica.referenceHash,validateCategory:multica.validateCategory,selection:()=>({choices:[profile]}),currentProfile:()=>profile,withCliContext:(fn)=>fn(),command,readIssue:async(key,scope)=>rows.find(row=>row.workspace_id===scope&&(row.identifier.toLowerCase()===String(key).toLowerCase()||row.id.toLowerCase()===String(key).toLowerCase())),operations,statusDirectory:async()=>{counters.status++;return [{key:'todo',name:'Todo',category:'unstarted'}];}},
     './dispatch.cjs':{dispatchAccount:async()=>accountId},
     './board-cache.cjs':{profileRevision:async()=>stamp}
   };

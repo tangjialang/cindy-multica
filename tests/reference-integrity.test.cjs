@@ -28,5 +28,13 @@ test('dashboard, detail, picker and get_issue share one generated ref and explic
   copied.button.onclick();
   await new Promise(resolve=>setImmediate(resolve));
   assert.match(copied.writes[0],new RegExp(board.referenceHash));
+  await f.tool({type:'tool-call',tool:'consume_conversation_transfer',callId:'takeover-a',args:{issue:row.identifier,workspace:workspace.name,text:copied.writes[0],explicit:true,session_context:{session_id:'session-A',workdir:'fixture',workdir_is_read_only:false}}});
+  const takeover=f.reply;
+  const takeoverResult=takeover.result?.result||takeover.result;
+  assert.equal(takeoverResult.outcome,'bound_session',JSON.stringify(takeover));
+  assert.equal(takeoverResult.cindy.mode,'conversation');
+  await f.tool({type:'tool-call',tool:'preview_bound_agent_review',callId:'review-a',args:{issue:row.identifier,workspace:workspace.name,referenceHash:board.referenceHash,session_context:{session_id:'session-A',workdir:'fixture',workdir_is_read_only:false}}});
+  const review=f.reply; const reviewResult=review.result?.result||review.result;
+  assert.equal(reviewResult.outcome,'bound_session',JSON.stringify(review));
   assert.equal(f.sends.length,0); assert.equal(f.comments.length,0);
 });

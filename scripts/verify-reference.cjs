@@ -15,7 +15,7 @@ export class App {
       if(args.selected && window.wait)await new Promise(resolve=>window.resume=resolve);
       return window.pick(args);
     }
-    window.calls.push({name,args});
+    window.draftCalls.push({name,args});
     if(window.denied)return {isError:true};
     if(name!=='cindy.ui.draft'||args.mode!=='append')throw Error('Unexpected operation');
     document.querySelector('#editor').append(document.createTextNode(args.text));
@@ -46,7 +46,7 @@ async function verify(browser,mode){
     return r.abort();
   });
   await page.addInitScript(mode=>{
-    window.mode=mode;window.calls=[];
+    window.mode=mode;window.draftCalls=[];
     window.ctx={source:{viewId:'reference',sessionId:'example'},window:{visible:true,focused:true},capabilities:['draft']};
     const bus=window.hostBus=new BroadcastChannel('multica-bridge-board');
     bus.onmessage=e=>window.boardRequest(e.data);
@@ -64,10 +64,10 @@ async function verify(browser,mode){
   await page.screenshot({path:path.join(out,'reference-'+mode+'.png')});
   await page.evaluate(()=>{const b=document.querySelector('#append');b.click();b.click();});
   await page.getByText(/已追加到草稿/).waitFor();
-  assert.equal(await page.evaluate(()=>calls.length),1);
-  assert.equal(await page.evaluate(()=>calls[0].name),'cindy.ui.draft');
-  assert.match(await page.evaluate(()=>calls[0].args.text),/^\[Multica · demo · EX-12\] · ref:[a-f0-9]{64}$/);
-  assert.equal(await page.evaluate(()=>calls[0].args.mode),'append');
+  assert.equal(await page.evaluate(()=>draftCalls.length),1);
+  assert.equal(await page.evaluate(()=>draftCalls[0].name),'cindy.ui.draft');
+  assert.match(await page.evaluate(()=>draftCalls[0].args.text),/^\[Multica · demo · EX-12\] · ref:[a-f0-9]{64}$/);
+  assert.equal(await page.evaluate(()=>draftCalls[0].args.mode),'append');
   assert.match(await page.textContent('#editor'),/^@示例伙伴 请看看这条工单\[Multica · demo · EX-12\] · ref:[a-f0-9]{64}$/);
   assert.equal(await page.locator('#editor b').count(),1);
   await page.screenshot({path:path.join(out,'draft-'+mode+'.png')});
@@ -85,13 +85,13 @@ async function verify(browser,mode){
       app.onhostcontextchanged();resume();
     },change);
     await page.getByText(/权限已变化|未追加|已追加/).waitFor();
-    assert.deepEqual(await page.evaluate(()=>calls),[]);
+    assert.deepEqual(await page.evaluate(()=>draftCalls),[]);
   }
   await open();
   await page.evaluate(()=>window.denied=true);
   await page.click('#append');
   await page.getByText(/追加未确认/).waitFor();
-  assert.equal(await page.evaluate(()=>calls.length),1);
+  assert.equal(await page.evaluate(()=>draftCalls.length),1);
   assert.ok(!(await page.textContent('#editor')).includes(text));
   await page.goto('https://panel.invalid/board/index.html');
   await page.waitForSelector('.reference-chip');
@@ -136,19 +136,18 @@ async function verify(browser,mode){
 }
 async function verifyGlobalBrowse(browser){
   const f=await create(),page=await browser.newPage({viewport:{width:320,height:720},colorScheme:'dark'});page.setDefaultTimeout(5000);
-  const html=fs.readFileSync(path.join(__dirname,'../plugin/ui/reference.html'),'utf8');let calls=[];
-  const sdk='export class App{connect(){window.app=this}getHostContext(){return {theme:"dark",cindy:window.ctx}}getHostCapabilities(){return {serverTools:true}}async callServerTool({name,arguments:args}){calls.push({name,args});if(name==="reference_picker")return window.pick(args);return {content:[{type:"text",text:JSON.stringify({revision:"1"})}]}}}';
+  const html=fs.readFileSync(path.join(__dirname,'../plugin/ui/reference.html'),'utf8');
+  const sdk='export class App{connect(){window.app=this}getHostContext(){return {theme:"dark",cindy:window.ctx}}getHostCapabilities(){return {serverTools:true}}async callServerTool({name,arguments:args}){window.draftCalls.push({name,args});if(name==="reference_picker")return window.pick(args);return {content:[{type:"text",text:JSON.stringify({revision:"1"})}]}}}';
   await page.exposeFunction('pick',args=>f.pick(args));await page.route('**/*',r=>{const file=new URL(r.request().url()).pathname;if(file==='/sdk')return r.fulfill({contentType:'application/javascript',body:sdk});if(file==='/picker')return r.fulfill({contentType:'text/html',body:html.replace('@modelcontextprotocol/ext-apps','/sdk')});return r.abort()});
-  await page.addInitScript(()=>{window.ctx={source:{viewId:'reference',sessionId:null},window:{visible:true,focused:true},capabilities:[]};});await page.goto('https://panel.invalid/picker');
-  await page.waitForTimeout(300);
-  await page.evaluate(()=>{ctx.source.sessionId='browse';ctx.capabilities=['draft'];ctx.source.viewId='reference';ctx.window.visible=true;ctx.window.focused=true;window.app.onhostcontextchanged({theme:'dark',cindy:ctx});});
+  await page.addInitScript(()=>{window.draftCalls=[];window.ctx={source:{viewId:'reference',sessionId:null},window:{visible:true,focused:true},capabilities:[]};});await page.goto('https://panel.invalid/picker');
   await page.waitForTimeout(300);
   const count=await page.locator('#items button').count();assert.ok(count>=0);assert.equal(await page.locator('#append').isVisible(),false);
-  if(count){await page.click('#items button');await page.click('#append');await page.waitForTimeout(200);assert.equal(await page.evaluate(()=>calls.filter(x=>x.name==='cindy.ui.draft').length),0);const copied=await page.locator('output').inputValue();assert.match(copied,/ref:[a-f0-9]{64}/);}
+  if(count){await page.click('#items button');await page.click('#append');await page.waitForTimeout(200);assert.equal(await page.evaluate(()=>draftCalls.filter(x=>x.name==='cindy.ui.draft').length),0);const copied=await page.locator('output').evaluate(el=>el.value||el.textContent||'');assert.match(copied,/ref:[a-f0-9]{64}/);}
+  await page.evaluate(()=>{ctx.source.sessionId='browse';ctx.capabilities=['draft'];ctx.source.viewId='reference';ctx.window.visible=true;ctx.window.focused=true;window.app.onhostcontextchanged({theme:'dark',cindy:ctx});});
   await page.evaluate(()=>{ctx.source.sessionId='late';ctx.capabilities=['draft'];window.app.onhostcontextchanged({theme:'dark',cindy:ctx});});
-  await page.waitForTimeout(300);const after=await page.locator('#items button').count();
-  if(after){await page.click('#items button');await page.click('#append');await page.waitForTimeout(300);assert.equal(await page.evaluate(()=>calls.filter(x=>x.name==='cindy.ui.draft').length),1);}
-  await page.evaluate(()=>{ctx.source.sessionId='other';ctx.capabilities=['draft'];window.app.onhostcontextchanged({theme:'dark',cindy:ctx});});await page.waitForTimeout(50);assert.equal(await page.evaluate(()=>calls.filter(x=>x.name==='cindy.ui.draft').length),after?1:0);
+  await page.waitForTimeout(1000);const after=await page.locator('#items button').count();
+  if(after){await page.click('#items button');await page.waitForTimeout(100);assert.equal(await page.locator('#append').isVisible(),true);await page.click('#append');await page.waitForTimeout(500);assert.equal(await page.evaluate(()=>draftCalls.filter(x=>x.name==='cindy.ui.draft').length),1);}
+  await page.evaluate(()=>{ctx.source.sessionId='other';ctx.capabilities=['draft'];window.app.onhostcontextchanged({theme:'dark',cindy:ctx});});await page.waitForTimeout(50);assert.equal(await page.evaluate(()=>draftCalls.filter(x=>x.name==='cindy.ui.draft').length),after?1:0);
   await page.close();console.log('global no-session browse/search/copy, late draft write, switch isolation OK');
 }
 (async()=>{

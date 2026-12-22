@@ -273,7 +273,14 @@ async function connect(){
     if(closed)return;
     app=new App({name:'Multica 工单引用',version:'1.0.0'},{},{autoResize:true});
     controller=new AbortController();
-    app.onhostcontextchanged=ctx=>{localResult=null;theme(ctx);};
+    app.onhostcontextchanged=ctx=>{
+      localResult=null;
+      const c=ctx?.cindy||ctx, nextSession=typeof c?.source?.sessionId==='string'?c.source.sessionId:null;
+      theme(ctx);
+      if(ready && nextSession && nextSession!==session && browseContext()){
+        session=nextSession; retry.hidden=true; busyState(false); loadSelection(); refresh();
+      }
+    };
     app.onteardown=async()=>{unmounted=true;stop();return {};};
     bootStage('正在加载引用组件…');
     await app.connect(undefined,short);

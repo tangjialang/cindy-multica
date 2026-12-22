@@ -1,3 +1,7 @@
+## 0.16.33 candidate
+
+- Completed isolated browser verification for reference browse, paging, reader attachments and task tree behavior.
+
 ## 0.16.32 candidate
 
 - Corrected the dashboard reference helper call and added cross-layer generated-reference regression coverage.
