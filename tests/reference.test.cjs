@@ -26,7 +26,10 @@ test('references bind instance, workspace, account, issue and profile revision',
   const space=choices.spaces[0].id;
   const data=(await f.pick({instance,space,query:'导航'})).structuredContent;
   const item=data.items[0];
-  assert.equal(item.text,'[Multica · demo · EX-12]');
+  assert.match(item.text,/^\[Multica · demo · EX-12\] · ref:[a-f0-9]{64}$/);
+  assert.match(item.referenceHash,/^[a-f0-9]{64}$/);
+  assert.match(item.workspaceHash,/^[a-f0-9]{64}$/);
+  assert.match(item.issueHash,/^[a-f0-9]{64}$/);
   for(const value of [f.user,...f.profiles,f.spaces[0].id,f.issues[0].description]) assert.ok(!JSON.stringify(data).includes(value));
   const args={instance,space,query:item.identifier,selected:item.id};
   assert.deepEqual((await f.pick(args)).structuredContent.items,[item]);

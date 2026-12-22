@@ -37,3 +37,16 @@ test('stale space removes only the matching pair and unavailable storage falls b
   const unavailable=make(null,false);
   assert.deepEqual(JSON.parse(JSON.stringify(await unavailable.context.api.prepareReferencePickerArgs({query:'x'}))),{query:'x'});
 });
+
+test('reference association persists only opaque bindings and replaces duplicate hashes',async()=>{
+  let raw; const source=fs.readFileSync('plugin/main.js','utf8');
+  const start=source.indexOf('const referenceSelectionPath'); const end=source.indexOf('function dispatchError',start); const calls=[];
+  const context=vm.createContext({cindy:{send:async req=>{calls.push(req);if(req.op==='open')return {ok:true};if(req.op==='read')return raw?{ok:true,content:JSON.stringify(raw)}:{ok:false};if(req.op==='write'){raw=JSON.parse(req.content);return {ok:true};}return {ok:false};}},console});
+  vm.runInNewContext(source.slice(start,end)+'\nglobalThis.api={saveReferenceAssociation,readReferenceAssociations};',context);
+  const opaque=v=>'a'.repeat(64);
+  const row={hash:opaque(),instance:opaque(),space:opaque(),revision:opaque(),session:opaque(),issue:opaque(),workspace:opaque(),requestKey:'request-key-fixture'};
+  await context.api.saveReferenceAssociation(row);
+  await context.api.saveReferenceAssociation({...row,taskId:'task-1',executionId:'exec-1'});
+  assert.equal(raw.associations.length,1); assert.equal(raw.associations[0].taskId,'task-1');
+  assert.equal(JSON.stringify(raw).includes('account'),false); assert.ok(calls.some(call=>call.path==='multica-bridge/reference-associations-v1.json'));
+});

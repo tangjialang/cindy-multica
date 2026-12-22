@@ -12,6 +12,14 @@
 
 插件会探测官方工作区 MCP 并复用本地登录。端点缺失时使用带幂等键的兼容 CLI 评论命令。MCP 写入可在 Multica 的 MCP 调用日志中核对。Cindy 的定时计划可以检查状态，关联 Multica 原生运行的评论仍由用户预览并确认。
 
+## 选择智能体并触发评论
+
+在工单详情展开「选择智能体并触发评论」，读取当前 workspace 中你有权查看的智能体。确认完整名称、状态、运行方式和重复名称提示。插件生成 [名称](mention://agent/<agent-id>) 评论。这个格式来自 Multica 官方 @智能体文档，发布后会触发该智能体处理评论，负责人和状态保持不变。
+
+先核对工单、智能体、评论正文和 requestKey，再点「确认发布并触发」。插件优先调用官方 MCP add_comment，MCP 端点明确不存在时使用同一 requestKey 的 CLI 评论命令。它随后读取原评论和 issue runs，只展示可核对的运行 ID、状态和最终消息。重复点击沿用同一个幂等键，不重复发评论。
+
+只有明确成功终态和非空最终消息才显示状态更新入口。状态更新必须再次预览和确认，写前重新核对账号、workspace、工单、智能体、运行、评论和状态目录，写后读回工单。失败、取消、未知、部分、迟到、重复或权限变化停止并提示人工核对。插件不会借 @提及修改负责人，也不会把运行状态猜成完成。
+
 ## 查工单和结果
 
 “查设计组 EX-12 的进度，Cindy 做完了吗？” 对应 get_dispatch_status，传入 workspace 为设计组、issue 为 EX-12。issue.status 是 Multica 状态，cindy.delivery、execution、writeback 分别表示投递、执行和结果评论的核实情况。accepted 只确认已受理，unknown 表示没有足够证据。用户要看结果时加 includeResult=true，仅读取已核实的原评论。truncated 表示内容有截断。需要全文或讨论时沿用 get_issue 和 list_issue_comments。
@@ -45,3 +53,6 @@ Multica Agent 能力限于读取目录和已有运行历史。指定 Agent 的�
 ## English
 
 Ask “Check EX-12 in Design, including the verified result” with get_dispatch_status and includeResult=true. To request a new task in a project, use preview_cindy_dispatch with the workspace, issue, targetKind=project and the exact targetName. Use task for an existing conversation or partner for a teammate. Resolve ambiguity with the user. Present the scope and automatic comment writeback. After an explicit send request, pass only the single-use previewId to confirm_cindy_dispatch in the same conversation within three minutes. Cindy requires a native confirmation. On cancellation stop. On an uncertain reply, read the status before taking any further action.
+
+## Reference association
+References carry a stable opaque hash. Host draft metadata is used when supported, and the host library stores only hashed instance, workspace, issue, profile revision and session bindings for plain-text fallback. Current-board confirmation is required before creating a handoff. The hash is bound to requestKey, taskId and executionId.

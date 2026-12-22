@@ -1,9 +1,11 @@
+const { createHash } = require('node:crypto');
 const { command, invalid, readIssueRecord, summarize, enrichStatusRows, clearStatusCache, unexpected, UUID, MulticaError } = require('./multica.cjs');
 const { findDesktop, openBoardIssue, configuredBase, issuePrefix, appBase } = require('./issue-links.cjs');
 const { createBoardCache, profileRevision } = require('./board-cache.cjs');
 const cache = createBoardCache();
 
 const pageSize = 100;
+const referenceHash = (...values) => createHash('sha256').update(JSON.stringify(values)).digest('hex');
 const issueFields = [
   'id', 'workspace_id', 'identifier', 'title', 'status', 'status_name', 'status_category', 'priority',
   'assignee_id', 'assignee_type', 'creator_id', 'creator_type', 'due_date', 'blocked_count', 'project_id'
@@ -19,7 +21,8 @@ function boardIssue(row, workspaceId) {
     priority: row.priority || 'none', due: row.due_date?.slice(0, 10) || null,
     assignee: row.assignee_id ? (row.assignee_type || 'member') + '/' + row.assignee_id : null,
     creator: row.creator_id ? (row.creator_type || 'member') + '/' + row.creator_id : null,
-    project: row.project_id || null, blockers: row.blocked_count || 0 };
+    project: row.project_id || null, blockers: row.blocked_count || 0,
+    referenceHash: referenceHash('reference',workspaceId,row.id,row.identifier) };
 }
 
 async function readWorkspaces() {

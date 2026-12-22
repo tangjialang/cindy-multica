@@ -33,9 +33,9 @@ function createAgentDispatch({host,worker,loadClaims}) {
     const space=matches[0];
     const {issue,workspaceId}=await worker('get_issue',{...scoped(profile),workspaceId:space.id,issue:query.issue},callId);
     if (workspaceId!==space.id || !issue?.id || !accountId || await account()!==accountId) stale();
-    const route={...scoped(profile),workspaceId:space.id,issueId:issue.id};
-    const identity={instance:selected.instance,workspace:label(space.name),slug:label(space.slug),account:await ref(accountId)};
-    const snapshot=await digest([profile,accountId,space.id,space.name,space.slug,issue]);
+    const route={...scoped(profile),workspaceId:space.id,issueId:issue.id,...(query.referenceHash?{referenceHash:query.referenceHash}: {})};
+    const identity={instance:selected.instance,workspace:label(space.name),slug:label(space.slug),account:await ref(accountId),referenceHash:query.referenceHash};
+    const snapshot=await digest([profile,accountId,space.id,space.name,space.slug,issue,query.referenceHash||'']);
     const signal={identifier:issue.identifier,title:issue.title,description:(issue.description||'').slice(0,6000)};
     return {route,accountId,identity,snapshot,signal,issue:{identifier:issue.identifier,title:issue.title,status:issue.status,statusName:issue.statusName}};
   }
@@ -102,14 +102,14 @@ function createAgentDispatch({host,worker,loadClaims}) {
   }
   return async function handle(tool,args,context,callId) {
     const preview=tool==='preview_cindy_dispatch', confirm=tool==='confirm_cindy_dispatch';
-    const allowed=confirm?['previewId']:['issue','workspace','instance',...(preview?['targetKind','targetName','targetRef']:[])];
+    const allowed=confirm?['previewId']:['issue','workspace','instance','referenceHash',...(preview?['targetKind','targetName','targetRef']:[])];
     const includeResult=args.includeResult;
     if (includeResult!==undefined) {
       if (preview || confirm || typeof includeResult!=='boolean') invalid('INVALID_PARAMS','只有查询可读取结果。');
       delete args.includeResult;
     }
     if (!callId || Object.keys(args).some(k=>!allowed.includes(k) || typeof args[k]!=='string' || !args[k].trim() || args[k].length>256 || clean(args[k])!==args[k]) ||
-        (confirm?!args.previewId:!args.issue) || (preview && (!Object.hasOwn(kinds,args.targetKind)||!args.targetName)))
+        (confirm?!args.previewId:!args.issue) || (args.referenceHash!==undefined && !/^[a-f0-9]{64}$/i.test(args.referenceHash)) || (preview && (!Object.hasOwn(kinds,args.targetKind)||!args.targetName)))
       invalid('INVALID_PARAMS','请只提供工具声明中的工单和目标参数。');
     const session=context?.session_id;
     if ((preview||confirm) && (typeof session!=='string' || !session || context.workdir_is_read_only!==false))

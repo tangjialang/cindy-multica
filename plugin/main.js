@@ -5,9 +5,11 @@ const tools = new Set(['list_issues', 'get_issue', 'search_issues', 'set_issue_s
   'get_multica_chat_history', 'list_multica_environments']);
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 const referenceSelectionPath = 'multica-bridge/reference-selection-v3.json';
+const referenceAssociationPath = 'multica-bridge/reference-associations-v1.json';
 let referenceSelectionFlight;
 let referenceSelectionCache;
 let referenceSelectionWrite = Promise.resolve();
+let referenceAssociationCache;
 const opaqueHash = value => typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value) ? value.toLowerCase() : null;
 function validReferenceSelections(value) {
   const rows = Array.isArray(value?.selections) ? value.selections : [];
@@ -46,6 +48,33 @@ function writeReferenceSelections(next) {
   }).catch(()=>{});
   return referenceSelectionWrite;
 }
+function validReferenceAssociations(value) {
+  const rows=Array.isArray(value?.associations)?value.associations:[];
+  const associations=rows.map(row=>({hash:opaqueHash(row?.hash),instance:opaqueHash(row?.instance),space:opaqueHash(row?.space),
+    revision:opaqueHash(row?.revision),session:opaqueHash(row?.session),issue:opaqueHash(row?.issue),workspace:opaqueHash(row?.workspace),
+    requestKey:typeof row?.requestKey==='string'&&/^[A-Za-z0-9_-]{1,160}$/.test(row.requestKey)?row.requestKey:null,
+    taskId:typeof row?.taskId==='string'&&row.taskId.length<=160?row.taskId:null,executionId:typeof row?.executionId==='string'&&row.executionId.length<=160?row.executionId:null,
+    createdAt:Number.isSafeInteger(row?.createdAt)?row.createdAt:Date.now()})).filter(row=>row.hash&&row.instance&&row.space&&row.revision&&row.session&&row.issue&&row.workspace).slice(-100);
+  return {version:1,associations};
+}
+async function readReferenceAssociations() {
+  if(referenceAssociationCache)return referenceAssociationCache;
+  const opened=await libraryRequest({op:'open'});
+  if(!opened?.ok)return validReferenceAssociations(null);
+  const result=await libraryRequest({op:'read',path:referenceAssociationPath});
+  if(!result?.ok||typeof result.content!=='string')return validReferenceAssociations(null);
+  try{return validReferenceAssociations(JSON.parse(result.content));}catch{return validReferenceAssociations(null);}
+}
+async function saveReferenceAssociation(association) {
+  const current=await readReferenceAssociations();
+  const next=current.associations.filter(row=>row.hash!==association.hash);
+  next.push(association);
+  const value=validReferenceAssociations({associations:next});
+  referenceAssociationCache=value;
+  const opened=await libraryRequest({op:'open'});
+  if(!opened?.ok)return;
+  await libraryRequest({op:'write',path:referenceAssociationPath,content:JSON.stringify(value)});
+}
 async function prepareReferencePickerArgs(args) {
   const next={...(args||{})};
   if (!next.instance || !next.space) {
@@ -79,7 +108,8 @@ function dispatchError(code, message) {
 }
 
 async function worker(method, params, callId) {
-  const response = await cindy.node.request({ method, params, callId, timeoutMs: method === 'boardWritebackCommit' ? 60000 : 45000 });
+  const response = await cindy.node.request({ method, params, callId,
+    timeoutMs: ['boardWritebackCommit','boardAgentCommit','boardAgentFinalizeCommit'].includes(method) ? 60000 : 45000 });
   if (!response.ok) throw dispatchError('MULTICA_WORKER_FAILED', '无法调用 Multica 插件进程。');
   if (!response.result.ok) throw dispatchError(response.result.errorCode, response.result.message);
   return response.result.result;
@@ -96,6 +126,12 @@ const writebackActions = new Set(['boardWritebackPreview','boardWritebackConfirm
 const writebackKey = ({viewId,detailId}) => viewId + ':' + detailId;
 const writebackTTL = 180000;
 const writebackJournal = 'multica-bridge.mcp-writeback.v1.';
+const agentRelayPreviews = new Map();
+const agentRelayReads = new Set(['boardAgentOptions','boardAgentStatus']);
+const agentRelayActions = new Set(['boardAgentPreview','boardAgentConfirm','boardAgentFinalizePreview','boardAgentFinalizeConfirm']);
+const agentRelayKey = ({viewId,detailId}, phase='relay') => viewId + ':' + detailId + ':' + phase;
+const agentRelayTTL = 180000;
+const agentRelayJournal = 'multica-bridge.agent-relay.v1.';
 
 async function handleWriteback(method, params, guard) {
   if (typeof params.detailId !== 'string' || !/^\d{1,10}(?:-\d{1,10}){3}$/.test(params.detailId)) {
@@ -158,6 +194,65 @@ async function handleWriteback(method, params, guard) {
     if (writebackPreviews.get(key) === preview) writebackPreviews.delete(key);
   }
 }
+
+async function handleAgentRelay(method, params, guard) {
+  if (typeof params.detailId !== 'string' || !/^\d{1,10}(?:-\d{1,10}){3}$/.test(params.detailId))
+    throw dispatchError('MULTICA_VIEW_CHANGED', '请重新打开当前工单。');
+  const phase = method.startsWith('boardAgentFinalize') ? 'final' : 'relay';
+  const key = agentRelayKey(params, phase);
+  const binding = { workspaceId:params.workspaceId, issueId:params.issueId, expectedAccount:guard.accountId,
+    _boardProfile:params._boardProfile };
+  if (method === 'boardAgentOptions') return worker(method,binding);
+  if (method === 'boardAgentStatus') return worker(method,{...binding, agentId:params.agentId,
+    commentId:params.commentId, comment:params.comment, requestKey:params.requestKey});
+  if (method === 'boardAgentPreview' || method === 'boardAgentFinalizePreview') {
+    for (const [id,row] of agentRelayPreviews) if (row.until <= Date.now()) agentRelayPreviews.delete(id);
+    if (agentRelayPreviews.size >= 24) throw dispatchError('MULTICA_AGENT_BUSY', '智能体中转预览暂不可用，请稍后再试。');
+    const preview={until:Date.now()+agentRelayTTL};
+    agentRelayPreviews.set(key,preview);
+    try {
+      const prepared = method === 'boardAgentPreview'
+        ? await worker(method,{...binding,agentId:params.agentId,prompt:params.prompt})
+        : await worker(method,{...binding,agentId:params.agentId,commentId:params.commentId,comment:params.comment,
+            requestKey:params.requestKey,status:params.status});
+      guard.current();
+      if (agentRelayPreviews.get(key)!==preview) throw dispatchError('MULTICA_VIEW_CHANGED','请重新预览本次操作。');
+      preview.prepared=prepared;
+      preview.token=[...crypto.getRandomValues(new Uint32Array(4))].join('-');
+      return {token:preview.token,target:prepared.target,requestKey:prepared.target?.requestKey||prepared.key};
+    } catch (error) {
+      if (agentRelayPreviews.get(key)===preview) agentRelayPreviews.delete(key);
+      throw error;
+    }
+  }
+  const preview=agentRelayPreviews.get(key);
+  if (!preview?.prepared || preview.confirming || preview.token!==params.token || preview.until<=Date.now())
+    throw dispatchError('MULTICA_AGENT_EXPIRED','请重新预览并确认本次智能体操作。');
+  const prepared=preview.prepared;
+  const journalKey=(phase==='final'? 'multica-bridge.agent-final.v1.':'multica-bridge.agent-relay.v1.') + (prepared.key||prepared.target?.requestKey);
+  preview.confirming=true;
+  try {
+    const target=prepared.target||{};
+    const body=(phase==='final'
+      ? '将工单 '+String(target.issue||'').slice(0,60)+' 更新为状态 '+String(target.status||'').slice(0,40)+'？\n'
+      : '向工单 '+String(target.issue||'').slice(0,60)+' 的智能体 '+String(target.agent?.name||'').slice(0,80)+' 发布评论并触发运行？\n') +
+      (String(target.comment||target.output||'').replace(/\s+/g,' ').slice(0,150));
+    const answer=await cindy.confirm({body:body.slice(0,290),confirmText:phase==='final'?'更新状态':'发布并触发',cancelText:'取消'});
+    if (answer?.ok!==true || answer.confirmed!==true) return {outcome:'cancelled',message:'本次操作未获确认。'};
+    guard.current();
+    if (agentRelayPreviews.get(key)!==preview || preview.until<=Date.now()) throw dispatchError('MULTICA_AGENT_EXPIRED','预览已过期，请重新核对。');
+    if (localStorage.getItem(journalKey)!==null) return {outcome:'unknown',message:'已有该操作记录，请到原工单核对。'};
+    localStorage.setItem(journalKey,'pending');
+    if (localStorage.getItem(journalKey)!=='pending') throw dispatchError('MULTICA_AGENT_STORAGE','无法保存防重记录。');
+    const result=await worker(phase==='final'?'boardAgentFinalizeCommit':'boardAgentCommit',
+      {...prepared,_boardProfile:binding._boardProfile});
+    if (result.outcome==='verified') localStorage.setItem(journalKey,'verified');
+    if (result.outcome==='blocked') localStorage.removeItem(journalKey);
+    return result;
+  } finally {
+    if (agentRelayPreviews.get(key)===preview) agentRelayPreviews.delete(key);
+  }
+}
 // One handle per successful overview, never a process-wide active workspace.
 const views = new Map();
 function dispatchGuard(params, method) {
@@ -183,11 +278,13 @@ boardChannel.onmessage = async ({ data }) => {
   if (data?.type === 'releaseView') {
     views.delete(data.viewId);
     for (const key of writebackPreviews.keys()) if (key.startsWith(data.viewId + ':')) writebackPreviews.delete(key);
+    for (const key of agentRelayPreviews.keys()) if (key.startsWith(data.viewId + ':')) agentRelayPreviews.delete(key);
     return;
   }
   if (data?.type === 'cancelWriteback') { writebackPreviews.delete(writebackKey(data)); return; }
-  const read = data?.type === 'read' && (boardReads.has(data.method) || readerMethods.has(data.method) || writebackReads.has(data.method) || ['boardClaimState','boardDestinations','boardReady','boardBatchProgress'].includes(data.method));
-  if ((!read && !(data?.type === 'action' && (boardActions.has(data.method) || writebackActions.has(data.method)))) || typeof data.id !== 'string' || data.id.length > 80) return;
+  if (data?.type === 'cancelAgentRelay') { agentRelayPreviews.delete(agentRelayKey(data,data.phase==='final'?'final':'relay')); return; }
+  const read = data?.type === 'read' && (boardReads.has(data.method) || readerMethods.has(data.method) || writebackReads.has(data.method) || agentRelayReads.has(data.method) || ['boardClaimState','boardDestinations','boardReady','boardBatchProgress'].includes(data.method));
+  if ((!read && !(data?.type === 'action' && (boardActions.has(data.method) || writebackActions.has(data.method) || agentRelayActions.has(data.method)))) || typeof data.id !== 'string' || data.id.length > 80) return;
   const { id, method, params } = data;
   boardChannel.postMessage({ type: 'accepted', id });
   if (pendingBoardReads.has(id)) return;
@@ -198,13 +295,14 @@ boardChannel.onmessage = async ({ data }) => {
     if (!boardReads.has(method) && !['boardBeginLogin','boardReady','openBoardIssue','boardInstall'].includes(method)) {
       guard = dispatchGuard(params,method);
       // The document worker independently verifies account and ownership on both sides of the read.
-      if (!(writebackReads.has(method) || writebackActions.has(method)) && (!readerMethods.has(method) || method==='boardDetail')) {
+      if (!(writebackReads.has(method) || writebackActions.has(method) || agentRelayReads.has(method) || agentRelayActions.has(method)) && (!readerMethods.has(method) || method==='boardDetail')) {
         if (params._boardProfile) await worker('verifyDispatchProfile',{expected:params._boardProfile,_boardProfile:params._boardProfile});
         if (!read || params._boardProfile) await guard.verify();
       }
       guard.current();
     }
     if (writebackReads.has(method) || writebackActions.has(method)) result = await handleWriteback(method,params,guard);
+    else if (agentRelayReads.has(method) || agentRelayActions.has(method)) result = await handleAgentRelay(method,params,guard);
     else if (method === 'boardRelease') result=await checkCliUpdate();
     else if(method==='boardInstall') result=await installFromRelease(params);
     else if (method === 'boardReady') result = true;
@@ -313,7 +411,7 @@ function loadClaims() {
 loadClaims().catch(() => {});
 
 const releases = 'https://github.com/multica-ai/multica/releases';
-const bridgeAgent='Cindy-Multica-Bridge/0.16.16';
+const bridgeAgent='Cindy-Multica-Bridge/0.16.18';
 function compareRelease(local, tag) {
   const version = /^v?(\d+)\.(\d+)\.(\d+)(-[\w.-]+)?(?:\+[\w.-]+)?$/;
   const a = version.exec(local), b = version.exec(tag);
@@ -431,9 +529,21 @@ cindy.onHostMessage(async (msg) => {
     let result;
     try {
       if (!msg.callId || context?.archived || context?.hidden) throw Error();
-      const prepared=await prepareReferencePickerArgs(args);
+      const association=args?.association;
+      const pickerArgs={...(args||{})};
+      delete pickerArgs.association;
+      const prepared=await prepareReferencePickerArgs(pickerArgs);
       const data=await worker('referencePicker',prepared,msg.callId);
       await reconcileReferenceSelection(prepared,data);
+      if(association){
+        const item=data.items?.find(row=>row.id===association.selected);
+        const valid=association.hash===item?.referenceHash && association.revision===item?.revisionHash &&
+          association.instance===data.instance && association.space===data.space && opaqueHash(association.session) && opaqueHash(association.issue) && opaqueHash(association.workspace);
+        if(!valid) throw Error();
+        await saveReferenceAssociation({hash:association.hash,instance:data.instance,space:data.space,revision:association.revision,
+          session:opaqueHash(association.session),issue:opaqueHash(association.issue),workspace:opaqueHash(association.workspace),
+          requestKey:association.requestKey,taskId:association.taskId,executionId:association.executionId,createdAt:Date.now()});
+      }
       result={content:[],structuredContent:data};
     } catch {
       result={isError:true,content:[{type:'text',text:'请检查授权、实例和工作区后重新打开工单选择器。'}]};

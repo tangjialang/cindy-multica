@@ -12,8 +12,8 @@
   "sessionContext": true,
   "routineEvents": {"events":[{"type":"multica.status.changed","name":"Multica 状态变化","fields":["workspaceId","issueId","status","statusCategory","executionId","requestKey"]}]},
   "command": "multica-bridge",
-  "version": "0.16.16",
-  "releaseNotes": "工单详情新增回写 Multica。可核对已有运行和来源评论，预览正文，经 Cindy 确认后写入并读回。支持官方 Multica MCP 和已登录的兼容 CLI 通道。",
+  "version": "0.16.18",
+  "releaseNotes": "为工单引用增加 opaque 关联标记和宿主持久元数据，并把来源绑定到 Cindy 承接 requestKey、taskId 和 executionId。保留智能体 @提及、MCP/CLI 回写和任务树安全刷新。",
   "whenToUse": "Multica 工单查询、看板、负责人、Cindy 派单与回写状态、按名称预览并确认派到项目新任务、已有对话或伙伴、CLI 登录和更新。群聊由 Cindy 原生对话管理。",
   "launch": "resident",
   "fs": true,
@@ -43,7 +43,8 @@
       "description":"仅供工单选择器按需读取可引用的工单。不会发送、派单或写回。",
       "parameters":{"type":"object","additionalProperties":false,"properties":{
         "instance":{"type":"string","maxLength":64},"space":{"type":"string","maxLength":64},
-        "query":{"type":"string","maxLength":100},"category":{"type":"string","maxLength":64},"selected":{"type":"string","maxLength":64}
+        "query":{"type":"string","maxLength":100},"category":{"type":"string","maxLength":64},"selected":{"type":"string","maxLength":64},
+        "association":{"type":"object","additionalProperties":false,"properties":{"hash":{"type":"string","maxLength":64},"instance":{"type":"string","maxLength":64},"space":{"type":"string","maxLength":64},"revision":{"type":"string","maxLength":64},"session":{"type":"string","maxLength":64},"issue":{"type":"string","maxLength":64},"workspace":{"type":"string","maxLength":64},"requestKey":{"type":"string","maxLength":160},"taskId":{"type":"string","maxLength":160},"executionId":{"type":"string","maxLength":160},"selected":{"type":"string","maxLength":64}}}
       }}
     },
     {
@@ -53,7 +54,7 @@
         "includeResult":{"type":"boolean","description":"用户要求查看结果正文时传 true，仅取本单已验证的结果评论，最多 4000 字。"},
         "issue":{"type":"string","description":"工单编号，如 EX-12，或工单 UUID。"},
         "workspace":{"type":"string","description":"工作区完整名称、短名或 UUID。"},
-        "instance":{"type":"string","description":"多实例时用户核对过的候选 instance。"}
+        "instance":{"type":"string","description":"多实例时用户核对过的候选 instance。"},"referenceHash":{"type":"string","maxLength":64,"description":"看板或引用选择器生成的 opaque ref 标记。"}
       }}
     },
     {
@@ -62,7 +63,7 @@
       "parameters":{"type":"object","additionalProperties":false,"required":["issue","targetKind","targetName"],"properties":{
         "issue":{"type":"string","description":"工单编号或 UUID。"},
         "workspace":{"type":"string","description":"工作区完整名称、短名或 UUID。"},
-        "instance":{"type":"string","description":"多实例时用户核对过的候选 instance。"},
+        "instance":{"type":"string","description":"多实例时用户核对过的候选 instance。"},"referenceHash":{"type":"string","maxLength":64,"description":"看板或引用选择器生成的 opaque ref 标记。"},
         "targetKind":{"type":"string","enum":["project","task","partner"],"description":"项目新任务、已有对话或伙伴。"},
         "targetName":{"type":"string","description":"Cindy 本机目标的完整名称。"},
         "targetRef":{"type":"string","description":"重名时用户明确核对的候选引用。不确定请使用看板。"}

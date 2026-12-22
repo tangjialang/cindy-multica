@@ -44,6 +44,7 @@ const note=$('#note'),agentHint=$('#agent-hint'),retry=$('#retry'),instance=$('#
 const items=$('#items'),footer=$('footer'),preview=$('output'),append=$('#append'),scopes=$('#scopes');
 const short={timeout:10000,maxTotalTimeout:10000};
 let app,session,controller,requestController,requestGeneration=0,localResult,selected,busy=false,closed=false,writing=false,scopeMode='assigned';
+async function digest(value){const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value));return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');}
 const storagePrefix='multica-reference:v2:';
 function persistentStorage(){try{return window.localStorage;}catch{return null;}}
 function sessionStorageFallback(){try{return window.sessionStorage;}catch{return null;}}
@@ -185,13 +186,22 @@ append.onclick=async()=>{
     if(!context() || app.getHostContext().cindy.window.focused!==true ||
        data.space!==space.value || data.instance!==instance.value || data.items.length!==1 ||
        data.items[0].id!==item.id || data.items[0].text!==item.text ||
-       !/^\[Multica · [a-z0-9][a-z0-9_-]{0,62} · [a-z][a-z0-9]{0,31}-[0-9]{1,12}\]$/i.test(item.text))throw Error();
+       !/^\[Multica · [a-z0-9][a-z0-9_-]{0,62} · [a-z][a-z0-9]{0,31}-[0-9]{1,12}\] · ref:[a-f0-9]{64}$/i.test(item.text))throw Error();
     writing=true;
-    const result=await app.callServerTool({name:'cindy.ui.draft',arguments:{mode:'append',text:item.text}},
+    const sessionHash=await digest(String(session));
+    const metadata={kind:'multica-reference',referenceHash:item.referenceHash,instance:item.instance||instance.value,space:item.space||space.value,
+      revision:item.revisionHash,session:sessionHash,issue:item.issueHash,workspace:item.workspaceHash};
+    const result=await app.callServerTool({name:'cindy.ui.draft',arguments:{mode:'append',text:item.text,metadata}},
       {...short,signal:controller.signal});
     if(result?.isError || !result)throw Error();
     const receipt=result.structuredContent??JSON.parse(result.content?.find(x=>x.type==='text')?.text);
     if(!receipt?.revision)throw Error();
+    try {
+      await app.callServerTool({name:'reference_picker',arguments:{...scope(),query:item.identifier,selected:item.id,
+        association:{...metadata,selected:item.id,requestKey:typeof receipt.requestKey==='string'?receipt.requestKey:undefined,
+          taskId:typeof receipt.taskId==='string'?receipt.taskId:undefined,executionId:typeof receipt.executionId==='string'?receipt.executionId:undefined}}},
+        {...short,signal:controller.signal});
+    } catch {}
     if(!closed){
       note.textContent='已追加到草稿，尚未发送。请回到输入框核对。';
       footer.querySelector('small').textContent='本次追加的内容';

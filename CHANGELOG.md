@@ -1,3 +1,14 @@
+## 0.16.18 candidate
+
+- Added opaque reference hashes, host-persisted association metadata, and request/task/execution binding for draft references.
+- Preserved the official agent mention relay, MCP and CLI fallback, and safe task-tree refresh.
+
+## 0.16.17 candidate
+
+- Added a bounded agent relay in issue details. Users choose an available workspace agent, preview a comment using the official mention://agent/<id> format, and confirm before publishing with MCP add_comment.
+- Added idempotent request keys, account/workspace/agent rechecks, run and comment readback, and a second confirmation before MCP update_issue. Unknown, partial, late and permission-denied results remain manual-review states.
+- Documented the official @agent behavior and retained the existing CLI fallback, routine checks and performance limits.
+
 ## 0.16.16 candidate
 
 - Added a board action to preview and confirm a Multica result comment, optionally associating it with a successful run and replying to a verified source comment.

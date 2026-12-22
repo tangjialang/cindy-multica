@@ -16,7 +16,7 @@ const BoardBridge = (() => {
     if (params.viewId && view?.id !== params.viewId) throw Error('看板已切换，请重新选择。');
   }
   function scoped(method,params){
-    if (/^(boardClaim|boardRetryClaim|boardBatch|boardDestinations|boardDetail|boardDiscussion|boardDocument|boardRelations|boardWriteback)/.test(method)) {
+    if (/^(boardClaim|boardRetryClaim|boardBatch|boardDestinations|boardDetail|boardDiscussion|boardDocument|boardRelations|boardWriteback|boardAgent)/.test(method)) {
       if (!view?.id || params.workspaceId !== view.workspaceId) throw Error('看板已切换，请重新选择。');
       params = {...params, viewId:view.id};
     }
@@ -59,7 +59,7 @@ const BoardBridge = (() => {
         clearInterval(retry);
         pending.delete(id);
         reject(new Error(type === 'read' ? '看板读取超时，请刷新重试。' : '操作结果未确认，请先核对当前状态。'));
-      }, method==='boardInstall'?900000:method==='boardWritebackConfirm'?155000:50000);
+      }, method==='boardInstall'?900000:['boardWritebackConfirm','boardAgentConfirm','boardAgentFinalizeConfirm'].includes(method)?155000:50000);
       pending.set(id, { resolve, reject, retry, timeout });
       bus.postMessage(message);
     });
@@ -87,5 +87,8 @@ const BoardBridge = (() => {
   function cancelWriteback(detailId) {
     if (view?.id) bus.postMessage({type:'cancelWriteback',viewId:view.id,detailId});
   }
-  return { read, act, release, cancelWriteback, leaveWorkspace, enterWorkspace, selectProfile(value){leaveWorkspace(); profile=value;} };
+  function cancelAgentRelay(detailId,phase='relay') {
+    if (view?.id) bus.postMessage({type:'cancelAgentRelay',viewId:view.id,detailId,phase});
+  }
+  return { read, act, release, cancelWriteback, cancelAgentRelay, leaveWorkspace, enterWorkspace, selectProfile(value){leaveWorkspace(); profile=value;} };
 })();

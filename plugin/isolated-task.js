@@ -62,7 +62,7 @@ function createIsolatedTasks({ tasks, requireWorkspace, worker, fingerprint }) {
     if (!await available()) fail('CINDY_TASK_UNAVAILABLE', '当前宿主无法创建独立任务。');
     if (!job.taskId) {
       guard?.current();
-      const created = await tasks.create({ requestKey: requestKey + '-create', title: 'Multica · ' + job.identifier,
+      const created = await tasks.create({ requestKey: requestKey + '-create', title: 'Multica · ' + job.identifier + ' · 独立任务',
         isolatedWorkspace: true, permissionMode: 'ask', ...(job.modelRoute ? {route:job.modelRoute} : {}) });
       if (!created?.taskId || !Number.isSafeInteger(created.revision)) {
         fail('CINDY_TASK_RECEIPT_CONFLICT', '未取得可核对的独立任务回执。');

@@ -4,8 +4,10 @@ const { cliExecutable, currentProfile, MulticaError } = require('./multica.cjs')
 
 const unavailable = () => new MulticaError('MULTICA_MCP_UNAVAILABLE', '无法核对 Multica MCP 连接，请检查当前团队实例。');
 const supported = new Set(['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25']);
-const fields = { list_members: {}, get_issue: { issue: 'string', include_comments: 'boolean' },
-  add_comment: { issue: 'string', content: 'string', parent_comment_id: 'string', idempotency_key: 'string' } };
+const fields = { list_members: {}, list_agents_and_squads: {},
+  get_issue: { issue: 'string', include_comments: 'boolean' },
+  add_comment: { issue: 'string', content: 'string', parent_comment_id: 'string', idempotency_key: 'string' },
+  update_issue: { issue: 'string', status: 'string' } };
 
 async function withWorkspaceMcp(workspace, callback, {launch=spawn, readProfile=currentProfile,
     executable=()=>cliExecutable().path} = {}) {

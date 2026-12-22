@@ -73,7 +73,7 @@ const IssueActions = (() => {
   }
 
   function mount(container, workspace, issue, initialRead, fresh = false) {
-    const route = { workspaceId: workspace.id, issueId: issue.id };
+    const route = { workspaceId: workspace.id, issueId: issue.id, ...(typeof issue.referenceHash==='string'?{referenceHash:issue.referenceHash}: {}) };
     let active = true;
     let poll;
     let closeGroup;
@@ -232,7 +232,9 @@ const IssueActions = (() => {
       const who = result.mode === 'isolated' ? (result.taskId ? '独立任务「Multica · ' + issue.identifier + '」 · ' : '独立任务 · ')
         : result.targetName || result.teammateName ? (result.targetName || result.teammateName) + ' · ' : '';
       const queued = result.outcome === 'pending' && ['queued','pending'].includes(result.deliveryStatus);
-      status.textContent = who + (queued ? '已排队，等待执行。' : states[result.outcome] || '承接状态待核对。');
+      const binding=result.referenceHash?'来源工单已绑定 · ':'';
+      const receiptSummary=[result.taskId?'task '+String(result.taskId).slice(0,12):'',result.executionId?'execution '+String(result.executionId).slice(0,12):''].filter(Boolean).join(' · ');
+      status.textContent = binding + who + (receiptSummary ? receiptSummary+' · ' : '') + (queued ? '已排队，等待执行。' : states[result.outcome] || '承接状态待核对。');
       if (result.executionOutcome) {
         const ended = { failed: '失败', cancelled: '已取消', interrupted: '已中断' };
         status.textContent += '（' + (ended[result.executionOutcome] || result.executionOutcome) + '）';

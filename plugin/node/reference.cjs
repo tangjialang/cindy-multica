@@ -132,7 +132,11 @@ module.exports = async function referencePicker(input) {
         id:key(result.space,row.id,row.identifier),identifier:row.identifier,title:label(row.title),
         status, statusName:label(statusName), statusCategory, statusColor:row.statusColor || row.status_color || rawStatus?.color || null,
         statusDirectoryAvailable:row.statusDirectoryAvailable !== false,
-        text:'[Multica · '+rows[pos].slug+' · '+row.identifier+']'
+        referenceHash:key('reference',workspaceId,row.id,row.identifier),
+        workspaceHash:key('workspace',profile,owner,stamp,workspaceId),
+        issueHash:key('issue',workspaceId,row.id),
+        revisionHash:key('profile-revision',stamp),
+        text:'[Multica · '+rows[pos].slug+' · '+row.identifier+'] · ref:'+key('reference',workspaceId,row.id,row.identifier)
         };
       });
       if (selected) check(result.items.length===1 && result.items[0].id===selected);

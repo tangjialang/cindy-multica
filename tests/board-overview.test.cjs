@@ -12,6 +12,7 @@ function fixture(onCommand, options = {}) {
   const mod = {exports:{}};
   const owner = {revision:'original'};
   const load = name => {
+    if (name.startsWith('node:')) return require(name);
     if (name==='./issue-links.cjs') return {...require('../plugin/node/issue-links.cjs'),configuredBase:async()=> 'https://example.org'};
     if (name==='./multica.cjs') return {...multica, command:onCommand,
       clearStatusCache: options.clearStatusCache || multica.clearStatusCache,

@@ -1,5 +1,5 @@
 // The global board never guesses which conversation is active.
-function issueReference(ws, spaces, identifier) {
+function issueReference(ws, spaces, identifier, referenceHash) {
   const slug=ws?.slug;
   const button=document.createElement('button');
   button.type='button';
@@ -12,7 +12,8 @@ function issueReference(ws, spaces, identifier) {
     button.title='请核对工作区短名和工单编号。短名需唯一。';
     return button;
   }
-  const text='[Multica · '+slug+' · '+identifier+']';
+  const suffix=/^[a-f0-9]{64}$/i.test(referenceHash||'')?' · ref:'+referenceHash.toLowerCase():'';
+  const text='[Multica · '+slug+' · '+identifier+']'+suffix;
   button.draggable=true;
   button.title=text+'\n点击复制或拖到支持纯文本的聊天输入框。不会发送。';
   button.setAttribute('aria-label','复制引用 '+text);

@@ -18,6 +18,8 @@
 
 工单详情的「回写 Multica」可预览和确认结果评论，也可关联已有的成功运行。写完后会从原工单读回核对。
 
+「选择智能体并触发评论」会显示当前工作区可用智能体。插件生成带 mention://agent/<id> 的评论，显示目标和 requestKey，用户确认后才发布。评论会触发选定智能体运行，但不会改变负责人或状态。只有读到明确完成结果后，才出现状态更新的二次确认。
+
 ## 在对话里派单
 
 可以说“查设计组 EX-12 的派单状态”或“预览把 EX-12 派到 Cindy 的原型项目”。也可指定已有对话或伙伴。核对工单、目标和回写范围后，在 Cindy 弹窗确认。插件会发送标题和最多 6000 字描述，自动将完成结果写回原工单的团队评论，保留 Multica 负责人。要查看结果时可以直接提问。目标难以区分或需要改派时，请在看板核对。
@@ -29,3 +31,5 @@
 [GitHub 源码](https://github.com/tangjialang/cindy-multica) · [Issues](https://github.com/tangjialang/cindy-multica/issues) · [贡献指南](https://github.com/tangjialang/cindy-multica/blob/main/CONTRIBUTING.md)
 
 独立第三方插件，与 Cindy 和 Multica 官方无隶属关系。主分支含开发中功能，实际功能以所安装版本为准。
+
+?????? opaque ???????????????????????????ref ????? requestKey?taskId ? executionId?
