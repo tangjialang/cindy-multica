@@ -1,3 +1,7 @@
+## 0.16.20 candidate
+
+- Unified the task-tree DOM state model and added the collaboration delivery gate documentation.
+
 ## 0.16.19 candidate
 
 - Reworked the task tree UI to separate parent path navigation, the current issue, loaded children and explicit empty/unavailable states. Expanded branches are reloaded after refresh, with generation guards for late responses and scoped request de-duplication.

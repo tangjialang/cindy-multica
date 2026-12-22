@@ -8,7 +8,7 @@
 
 ## 参与开发
 
-当前开发版为 0.16.19。项目派单取消后仅有部分输出时，直接点「核对部分结果」。无需在原对话输入命令。核对通过后，确认没有待处理工作，再放弃未完成结果并重新选择。派单异常时可打开「诊断信息」核对状态并复制脱敏摘要。若最终回复标识迟到，可重新核对并手动回写。可在 Cindy 对话中查询派单、预览目标并通过宿主确认发送。详情见[任务树与评论](READER.md)和[重新选择承接目标](DISPATCH_RECOVERY.md)。工单详情可显示 Markdown 标题、加粗和列表，支持[文档阅读器](READER.md)。多实例派单和后续回写会核对原团队及账号。市场安装包的功能以实际发布说明为准。欢迎通过 Issues 提交脱敏复现，或发起 PR 改进兼容性、阅读体验和回归测试。
+当前开发版为 0.16.20。项目派单取消后仅有部分输出时，直接点「核对部分结果」。无需在原对话输入命令。核对通过后，确认没有待处理工作，再放弃未完成结果并重新选择。派单异常时可打开「诊断信息」核对状态并复制脱敏摘要。若最终回复标识迟到，可重新核对并手动回写。可在 Cindy 对话中查询派单、预览目标并通过宿主确认发送。详情见[任务树与评论](READER.md)和[重新选择承接目标](DISPATCH_RECOVERY.md)。工单详情可显示 Markdown 标题、加粗和列表，支持[文档阅读器](READER.md)。多实例派单和后续回写会核对原团队及账号。市场安装包的功能以实际发布说明为准。欢迎通过 Issues 提交脱敏复现，或发起 PR 改进兼容性、阅读体验和回归测试。
 
 后续 Cindy 与 Multica 桌面端协作计划见 [ROADMAP.md](ROADMAP.md)。路线图同时记录候选功能与后续计划。后续计划不代表当前版本已经实现这些能力。
 
@@ -132,3 +132,6 @@ Windows Cindy 0.1.166 的公开插件接口无法为每次派单创建独立伙�
 3. 伙伴完成后，用同一组配置再次检查，预期返回 `written_and_verified`。打开原 Multica 任务核对评论正文。重复检查应返回同一个 `executionId` 和 `commentId`，伙伴对话和任务评论各只有一条与该次派单对应的记录。
 
 试点复验使用同一伙伴的两条测试任务。分别检查时，两条任务各得到自己的结果评论，重复检查均返回原评论 ID。
+
+
+Delivery reports follow the collaboration gate in [CONTRIBUTING.md](CONTRIBUTING.md). A completed report includes the commit and remote SHA, successful CI URL, package SHA and release check, Forge installation receipt, read-only host acceptance scope, and remaining limits.

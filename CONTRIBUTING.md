@@ -40,3 +40,15 @@ main 是开发分支。准备发布时，在专门的 PR 中核对版本号、�
 验收通过并获得发布授权后，在该提交上创建带说明的 vX.Y.Z 标签，核对标签指向和产物哈希，再发布对应版本。安装、发布及市场提交需要单独确认。
 
 每个可对外引用的稳定版本只在代码审查、CI、干净包 SHA 和 Cindy 安装验收完成后创建并推送一次 vX.Y.Z 标签。开发提交、候选包和未安装版本使用 commit SHA 或 vX.Y.Z-rc.N 候选标识，不能把候选冒充稳定版本。verify_release_metadata.py 生成 release-metadata.json，记录标签、提交、包 SHA、CI run URL 和状态，并拒绝移动同名标签。Issue 复现应同时给出 tag 或 commit、Cindy 版本/操作系统和包 SHA。
+
+## Cindy collaboration delivery gate
+
+A feature is complete only after every gate is recorded in the task report.
+
+1. The intended source and tests are committed with a noreply author, and the final commit SHA is written down. Keep local working changes and `.claude/` outside the commit unless explicitly requested.
+2. GitHub main points to the reported commit and the matching CI run has completed successfully.
+3. A clean Forge package is built from that commit. Record the package path, SHA-256 and `check_release.py --package` result.
+4. The selected local Forge instance is updated once. Record the action, version, enabled state and configuration/data preservation from the installation receipt and `ghost_info`.
+5. Read-only panel acceptance covers the changed entry points. List real host checks and simulated fixture checks separately. Unverified cross-window, group-chat, OAuth or real-business behavior remains listed as a limitation.
+
+Do not report a feature as delivered from a source diff alone. Reports must state the source SHA, remote SHA, CI URL, package SHA, installation receipt, host acceptance scope and remaining limits.
