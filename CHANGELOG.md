@@ -1,3 +1,7 @@
+## 0.16.29 candidate
+
+- Matched the proven Magpie popup container hints with an explicit initial height, border preference and visible static load/error stage for the global picker.
+
 ## 0.16.28 candidate
 
 - Global reference browse now auto-loads bounded pages, preserves reopen cache, and exposes only copy-reference when no writable session context exists.

@@ -25,11 +25,13 @@ form:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px
 span{font-weight:400;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 footer{border-top:1px solid var(--line);padding-top:9px;margin-top:8px}
 output{display:block;font-family:monospace;user-select:all;margin:5px 0 9px}
+#boot-status{display:block;padding:6px 8px;border:1px solid var(--line);border-radius:6px;margin:4px 0 9px;color:var(--ink);background:var(--base)}
 #append{width:100%;margin-top:6px}
 #append{background:var(--accent);color:var(--base)}
 </style>
 <h1>引用 Multica 工单</h1>
 <p>只向本对话草稿追加工作区短名和编号，不发送、不派单。</p>
+<p id="boot-status" role="status">正在加载引用选择器…</p>
 <select id="instance" aria-label="选择团队实例" hidden></select>
 <select id="space" aria-label="选择工作区" hidden></select>
 <select id="status-category" aria-label="状态分类" hidden></select>
@@ -42,9 +44,10 @@ output{display:block;font-family:monospace;user-select:all;margin:5px 0 9px}
 <footer hidden><small>选择工单后核对引用</small><output></output><button id="append">引用到草稿</button></footer>
 <script type="module">
 const $=s=>document.querySelector(s);
-const note=$('#note'),agentHint=$('#agent-hint'),retry=$('#retry'),instance=$('#instance'),space=$('#space'),category=$('#status-category'),find=$('form'),query=$('input');
+const note=$('#note'),bootStatus=$('#boot-status'),agentHint=$('#agent-hint'),retry=$('#retry'),instance=$('#instance'),space=$('#space'),category=$('#status-category'),find=$('form'),query=$('input');
 const items=$('#items'),footer=$('footer'),preview=$('output'),append=$('#append'),scopes=$('#scopes');
 const short={timeout:10000,maxTotalTimeout:10000};
+function bootStage(text){if(bootStatus)bootStatus.textContent=text;}
 let app,session,controller,requestController,requestGeneration=0,localResult,selected,busy=false,closed=false,writing=false,scopeMode='assigned',nextOffset=null,ready=false,unmounted=false,waitTimer;
 async function digest(value){const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value));return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');}
 const storagePrefix='multica-reference:v2:';
@@ -262,6 +265,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden && !closed)
 window.addEventListener('pagehide',stop);
 async function connect(){
   retry.hidden=true;
+  bootStage('正在连接 Cindy 宿主…');
   note.textContent='正在连接 Cindy…';
   try {
     await app?.close();
@@ -271,14 +275,17 @@ async function connect(){
     controller=new AbortController();
     app.onhostcontextchanged=ctx=>{localResult=null;theme(ctx);};
     app.onteardown=async()=>{unmounted=true;stop();return {};};
+    bootStage('正在加载引用组件…');
     await app.connect(undefined,short);
     if(closed)return;
     const initial=app.getHostContext();
     theme(initial);
-    if(!app.getHostCapabilities()?.serverTools){showWaiting(initial,true);return;}
+    bootStage('正在读取当前上下文…');
+    if(!app.getHostCapabilities()?.serverTools){bootStage('宿主未提供浏览能力，可复制看板引用。');showWaiting(initial,true);return;}
     if(!ready){showWaiting(initial);clearTimeout(waitTimer);waitTimer=setTimeout(()=>{if(!ready&&!unmounted)showWaiting(initial,true);},8000);}
   } catch {
     if(closed)return;
+    bootStage('引用组件加载失败，可回到看板复制完整引用。');
     note.textContent='无法连接 Cindy。也可在看板复制引用。';
     retry.hidden=false;
     retry.onclick=connect;

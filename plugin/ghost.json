@@ -12,8 +12,8 @@
   "sessionContext": true,
   "routineEvents": {"events":[{"type":"multica.status.changed","name":"Multica 状态变化","fields":["workspaceId","issueId","status","statusCategory","executionId","requestKey"]}]},
   "command": "multica-bridge",
-  "version": "0.16.28",
-  "releaseNotes": "修复 global 引用选择器无会话时的唯一复制回退、自动跨页加载和重开缓存显示，避免误写旧对话。",
+  "version": "0.16.29",
+  "releaseNotes": "对照 Magpie 弹窗资源补齐 initialHeight/prefersBorder，并增加静态首屏加载与失败诊断，保持 global 和 sessionContext。",
   "whenToUse": "Multica 工单查询、看板、负责人、Cindy 派单与回写状态、按名称预览并确认派到项目新任务、已有对话或伙伴、CLI 登录和更新。群聊由 Cindy 原生对话管理。",
   "launch": "resident",
   "fs": true,
@@ -26,7 +26,7 @@
   },
   "mcpApps": {
     "ui": {
-      "resources": [{"uri":"ui://multica/reference","file":"ui/reference.html"}],
+      "resources": [{"uri":"ui://multica/reference","file":"ui/reference.html","initialHeight":300,"prefersBorder":true}],
       "tools": {"reference_picker":{"visibility":["app"]}}
     },
     "host": {
