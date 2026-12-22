@@ -1,7 +1,7 @@
 // Stateless, read-only picker. Re-derive scope on every request, including
 // immediately before insertion. Never pass profile names or account IDs to UI.
 const { createHash } = require('node:crypto');
-const { selection, currentProfile, withCliContext, command, operations, readIssue, statusDirectory, validateCategory, UUID } = require('./multica.cjs');
+const { selection, currentProfile, withCliContext, command, operations, readIssue, referenceHash, statusDirectory, validateCategory, UUID } = require('./multica.cjs');
 const { dispatchAccount } = require('./dispatch.cjs');
 const { profileRevision } = require('./board-cache.cjs');
 
@@ -141,12 +141,12 @@ module.exports = async function referencePicker(input) {
         id:key(result.space,row.id,row.identifier),identifier:row.identifier,title:label(row.title),
         status, statusName:label(statusName), statusCategory, statusColor:row.statusColor || row.status_color || rawStatus?.color || null,
         statusDirectoryAvailable:row.statusDirectoryAvailable !== false,
-        referenceHash:key('reference',workspaceId,row.id,row.identifier),
+        referenceHash:referenceHash(workspaceId,row.id,row.identifier),
         workspaceHash:key('workspace',profile,owner,stamp,workspaceId),
         issueHash:key('issue',workspaceId,row.id),
         revisionHash:key('profile-revision',stamp),
         pageOffset:offset,
-        text:'[Multica · '+rows[pos].slug+' · '+row.identifier+'] · ref:'+key('reference',workspaceId,row.id,row.identifier)
+        text:'[Multica · '+rows[pos].slug+' · '+row.identifier+'] · ref:'+referenceHash(workspaceId,row.id,row.identifier)
         };
       });
       if (selected) check(result.items.length===1 && result.items[0].id===selected);

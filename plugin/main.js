@@ -329,7 +329,7 @@ boardChannel.onmessage = async ({ data }) => {
         result={text:'[Multica / '+String(issue.workspaceSlug||issue.workspace||params.workspaceId)+' / '+String(issue.identifier)+'] ref:'+params.referenceHash,referenceHash:params.referenceHash,mode:'reference_only'};
       } else {
         const prepared=await claims.prepareConversationTransfer(params,{accountId:guard.accountId,referenceHash:params.referenceHash});
-        const parts=['Take over Multica issue '+issue.identifier+'.','One-time handoff credential: CINDY-MULTICA-'+'TRANSFER/v1/'+prepared.token+'.','Source binding revision: '+prepared.sourceVersion+'.','Reference [Multica / '+String(issue.identifier)+' / ref:'+params.referenceHash+'].','Paste and send this in the destination Cindy conversation. Recheck account, instance, workspace, issue and reference before switching. Do not create a second task.'];
+        const parts=['Take over Multica issue '+issue.identifier+'.','One-time handoff credential: CINDY-MULTICA-'+'TRANSFER/v1/'+prepared.token+'.','Source binding revision: '+prepared.sourceVersion+'.','Reference [Multica / workspace:'+params.workspaceId+' / '+String(issue.identifier)+' / ref:'+params.referenceHash+'].','Paste and send this in the destination Cindy conversation. Recheck account, instance, workspace, issue and reference before switching. Do not create a second task.'];
         result={text:parts.join('\n'),referenceHash:params.referenceHash,transferToken:prepared.token,expiresAt:prepared.expiresAt,sourceVersion:prepared.sourceVersion};
       }
     }
@@ -427,7 +427,7 @@ function loadClaims() {
 loadClaims().catch(() => {});
 
 const releases = 'https://github.com/multica-ai/multica/releases';
-const bridgeAgent='Cindy-Multica-Bridge/0.16.30';
+const bridgeAgent='Cindy-Multica-Bridge/0.16.31';
 function compareRelease(local, tag) {
   const version = /^v?(\d+)\.(\d+)\.(\d+)(-[\w.-]+)?(?:\+[\w.-]+)?$/;
   const a = version.exec(local), b = version.exec(tag);

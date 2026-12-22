@@ -9,6 +9,7 @@ module.exports = function fixture() {
   const issues = spaces.map(w=>({id:randomUUID(),workspace_id:w.id,title:w.name+' test',identifier:w.name+'-1',status:'todo',category:'unstarted',assignee:'member/'+account}));
   const journal = new Map(), timers=[], receipts=[], comments=[], sends=[], messages=[];
   const f = {account, spaces, issues, journal, timers, receipts, comments, sends, messages, allowed:spaces.slice(), user:account};
+  f.referenceHash = index => multica.referenceHash(spaces[index].id, issues[index].id, issues[index].identifier);
   function issue(id,ws) {
     const row = issues.find(i=>i.id===id);
     multica.summarize(row,ws);

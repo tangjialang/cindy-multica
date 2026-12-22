@@ -1,5 +1,5 @@
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const {randomUUID}=require('node:crypto');
+const {randomUUID,createHash}=require('node:crypto');
 const fixture=require('./dispatch-host.cjs');
 
 module.exports=async function create(){
@@ -19,6 +19,7 @@ module.exports=async function create(){
     'node:crypto':require('node:crypto'),
     './multica.cjs':{
       UUID:require('../../plugin/node/multica.cjs').UUID,
+      referenceHash:(workspaceId,issueId,identifier)=>createHash('sha256').update(JSON.stringify(['reference',workspaceId,issueId,identifier])).digest('hex'),
       validateCategory:require('../../plugin/node/multica.cjs').validateCategory,
       selection:()=>({choices:f.profiles}),currentProfile:()=>profile,
       withCliContext:(fn,p)=>{profile=p;return fn();},

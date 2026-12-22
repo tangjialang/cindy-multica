@@ -1,11 +1,9 @@
-const { createHash } = require('node:crypto');
-const { command, invalid, readIssueRecord, summarize, enrichStatusRows, clearStatusCache, unexpected, UUID, MulticaError } = require('./multica.cjs');
+const { command, invalid, readIssueRecord, summarize, referenceHash, enrichStatusRows, clearStatusCache, unexpected, UUID, MulticaError } = require('./multica.cjs');
 const { findDesktop, openBoardIssue, configuredBase, issuePrefix, appBase } = require('./issue-links.cjs');
 const { createBoardCache, profileRevision } = require('./board-cache.cjs');
 const cache = createBoardCache();
 
 const pageSize = 100;
-const referenceHash = (...values) => createHash('sha256').update(JSON.stringify(values)).digest('hex');
 const issueFields = [
   'id', 'workspace_id', 'identifier', 'title', 'status', 'status_name', 'status_category', 'priority',
   'assignee_id', 'assignee_type', 'creator_id', 'creator_type', 'due_date', 'blocked_count', 'project_id'

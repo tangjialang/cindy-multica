@@ -3,10 +3,13 @@ const { existsSync, readdirSync, statSync } = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { promisify } = require('node:util');
+const { createHash } = require('node:crypto');
 
 const run = promisify(execFile);
 const { AsyncLocalStorage } = require('node:async_hooks');
 const context = new AsyncLocalStorage();
+const referenceHash = (workspaceId, issueId, identifier) => createHash('sha256')
+  .update(JSON.stringify(['reference', workspaceId, issueId, identifier])).digest('hex');
 const profileName = /^[a-z0-9_][a-z0-9_.-]{0,119}$/i;
 function profileState(env=process.env,home=os.homedir(),choice='') {
   if (env.MULTICA_PROFILE) {
@@ -384,7 +387,8 @@ function summarize(row, workspaceId) {
     assignee_id: assigneeId,
     assignee_type: assigneeId ? assigneeType : null,
     creator_id: creatorId,
-    creator_type: creatorId ? creatorType : null
+    creator_type: creatorId ? creatorType : null,
+    referenceHash: referenceHash(workspaceId, row.id, row.identifier)
   };
 }
 
@@ -499,7 +503,7 @@ async function setIssueStatus({ workspaceId, issue, status }) {
   };
 }
 
-module.exports = { profileState, selection, managedFile, MulticaError, command, commandText, desktopDirectory, discoverProfile, resolveCliExecutable, cliExecutable, currentProfile, withCliContext, loginHelp, loginCommands, UUID, readIssue, readIssueRecord, summarize, statusFields, enrichStatusRows, statusDirectory,
+module.exports = { profileState, selection, managedFile, MulticaError, command, commandText, desktopDirectory, discoverProfile, resolveCliExecutable, cliExecutable, currentProfile, withCliContext, loginHelp, loginCommands, UUID, readIssue, readIssueRecord, summarize, referenceHash, statusFields, enrichStatusRows, statusDirectory,
   validateIssue, validateStatus, validateCategory, selectWorkspace, workspaceChoices, clearWorkspaceCache, clearStatusCache, invalid, unexpected, operations: {
   list_issues: listIssues,
   get_issue: getIssue,

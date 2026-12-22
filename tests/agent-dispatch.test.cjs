@@ -3,6 +3,7 @@ const assert=require('node:assert/strict');
 const {randomUUID}=require('node:crypto');
 const fixture=require('./fixtures/dispatch-host.cjs');
 const manifest=require('../plugin/ghost.json');
+const multica=require('../plugin/node/multica.cjs');
 const preview='preview_cindy_dispatch',confirm='confirm_cindy_dispatch',status='get_dispatch_status';
 const query={workspace:'A',issue:'A-1'},dispatch={...query,targetKind:'project',targetName:'Shared project'};
 test('the public contract exposes three scoped tools and keeps legacy operations',()=>{
@@ -37,7 +38,7 @@ async function setup(){
     if (method==='get_issue') {
       const issue=f.issues.find(row=>row.workspace_id===p.workspaceId && row.identifier===p.issue);
       if (!issue) throw Error('sensitive_cli_diagnostic');
-      return reply({workspaceId:p.workspaceId,issue:{...issue}});
+      return reply({workspaceId:p.workspaceId,issue:{...multica.summarize(issue,p.workspaceId),...issue}});
     }
     return f.defaultRequest(req);
   };
@@ -153,7 +154,7 @@ test('bound review accepts only the current host session and never submits a sec
 
 test('a first explicit transfer in a blank ordinary conversation binds without dispatching',async()=>{
   const f=await setup();
-  const ref='c'.repeat(64); f.issues[0].referenceHash=ref;
+  const ref=f.referenceHash(0);
   const text='????????[Multica ? demo ? A-1] ref:'+ref;
   const result=await f.invoke('consume_conversation_transfer',{issue:'A-1',workspace:'A',text,explicit:true},'new-session');
   assert.equal(result.ok,true,JSON.stringify(result));
@@ -173,12 +174,21 @@ test('a first explicit transfer in a blank ordinary conversation binds without d
 
 test('ordinary copied references remain read-only and cannot create a binding',async()=>{
   const f=await setup();
-  const ref='d'.repeat(64); f.issues[0].referenceHash=ref;
+  const ref=f.referenceHash(0);
   const result=await f.invoke('consume_conversation_transfer',{issue:'A-1',workspace:'A',text:'[Multica ? demo ? A-1] ref:'+ref},'new-session');
   assert.equal(result.ok,true);
   assert.equal(result.result.outcome,'reference_only');
   assert.equal(f.sends.length,0);
   assert.equal(f.journal.size,0);
+});
+
+test('generated references reject tampering and cross-workspace replay before binding',async()=>{
+  const f=await setup();
+  const ref=f.referenceHash(0);
+  const bad=await f.invoke('consume_conversation_transfer',{issue:'A-1',workspace:'A',text:'[Multica / A / A-1] ref:'+'a'.repeat(64),explicit:true},'new-session');
+  assert.equal(bad.ok,false); assert.equal(bad.errorCode,'TRANSFER_INVALID');
+  const other=await f.invoke('consume_conversation_transfer',{issue:'A-1',workspace:'B',text:'[Multica / B / A-1] ref:'+ref,explicit:true},'new-session');
+  assert.equal(other.ok,false); assert.equal(f.journal.size,0); assert.equal(f.sends.length,0);
 });
 
 test('existing conversation and host-listed imported partner dispatch require confirmed matching target',async()=>{
