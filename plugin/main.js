@@ -79,7 +79,7 @@ function dispatchError(code, message) {
 }
 
 async function worker(method, params, callId) {
-  const response = await cindy.node.request({ method, params, callId, timeoutMs: 45000 });
+  const response = await cindy.node.request({ method, params, callId, timeoutMs: method === 'boardWritebackCommit' ? 60000 : 45000 });
   if (!response.ok) throw dispatchError('MULTICA_WORKER_FAILED', '无法调用 Multica 插件进程。');
   if (!response.result.ok) throw dispatchError(response.result.errorCode, response.result.message);
   return response.result.result;
@@ -90,6 +90,74 @@ const boardReads = new Set(['boardRelease','boardOverview', 'boardWorkspaces', '
 const readerMethods = new Set(['boardDetail','boardDiscussion','boardDocument','boardRelations']);
 const boardActions = new Set(['boardInstall','boardBeginLogin','boardClaim', 'boardRetryClaim', 'boardBatchClaim', 'openBoardIssue']);
 const pendingBoardReads = new Set();
+const writebackPreviews = new Map();
+const writebackReads = new Set(['boardWritebackOptions']);
+const writebackActions = new Set(['boardWritebackPreview','boardWritebackConfirm']);
+const writebackKey = ({viewId,detailId}) => viewId + ':' + detailId;
+const writebackTTL = 180000;
+const writebackJournal = 'multica-bridge.mcp-writeback.v1.';
+
+async function handleWriteback(method, params, guard) {
+  if (typeof params.detailId !== 'string' || !/^\d{1,10}(?:-\d{1,10}){3}$/.test(params.detailId)) {
+    throw dispatchError('MULTICA_VIEW_CHANGED', '请重新打开当前工单。');
+  }
+  const key = writebackKey(params);
+  const binding = { workspaceId:params.workspaceId, issueId:params.issueId, expectedAccount:guard.accountId,
+    _boardProfile:params._boardProfile };
+  if (method === 'boardWritebackOptions') return worker(method,binding);
+  if (method === 'boardWritebackPreview') {
+    for (const [id,row] of writebackPreviews) if (row.until <= Date.now()) writebackPreviews.delete(id);
+    if (writebackPreviews.size >= 24) throw dispatchError('MULTICA_WRITEBACK_BUSY', '回写预览暂不可用，请稍后再试。');
+    const preview = {until:Date.now()+writebackTTL};
+    writebackPreviews.set(key,preview);
+    try {
+      const prepared = await worker(method,{...binding, text:params.text, runId:params.runId,
+        agentId:params.agentId, sourceCommentId:params.sourceCommentId});
+      guard.current();
+      if (writebackPreviews.get(key) !== preview) throw dispatchError('MULTICA_VIEW_CHANGED','请重新预览评论。');
+      const saved = localStorage.getItem(writebackJournal + prepared.key);
+      if (saved !== null) {
+        writebackPreviews.delete(key);
+        return {outcome:saved === 'verified' ? 'verified' : 'unknown', message:saved === 'verified'
+          ? '这条结果已写回。' : '此前写入尚未确认。请在原工单核对评论。'};
+      }
+      preview.prepared = prepared;
+      preview.token = [...crypto.getRandomValues(new Uint32Array(4))].join('-');
+      return {token:preview.token, target:prepared.target};
+    } catch (error) {
+      if (writebackPreviews.get(key) === preview) writebackPreviews.delete(key);
+      throw error;
+    }
+  }
+  const preview = writebackPreviews.get(key);
+  if (!preview?.prepared || preview.confirming || preview.token !== params.token || preview.until <= Date.now() ||
+      preview.prepared.input.issueId !== params.issueId) {
+    throw dispatchError('MULTICA_WRITEBACK_EXPIRED', '请重新预览并确认本次回写。');
+  }
+  const {prepared} = preview;
+  const journalKey = writebackJournal + prepared.key;
+  preview.confirming = true;
+  try {
+    const snippet = prepared.target.text.replace(/\s+/g,' ').slice(0,95);
+    const answer = await cindy.confirm({body:('将评论写回「'+prepared.target.workspace.slice(0,65)+'」的 '+
+      prepared.target.issue+'？\n'+snippet+(snippet.length < prepared.target.text.length ? '…' : '')).slice(0,290),
+      confirmText:'写回评论',cancelText:'取消'});
+    if (answer?.ok !== true || answer.confirmed !== true) return {outcome:'cancelled',message:'本次回写未获确认。'};
+    guard.current();
+    if (writebackPreviews.get(key) !== preview || preview.until <= Date.now()) {
+      throw dispatchError('MULTICA_WRITEBACK_EXPIRED','当前工单或评论已变化，请重新预览。');
+    }
+    if (localStorage.getItem(journalKey) !== null) return {outcome:'unknown',message:'已有该结果的回写记录，请到原工单核对。'};
+    localStorage.setItem(journalKey, 'pending');
+    if (localStorage.getItem(journalKey) !== 'pending') throw dispatchError('MULTICA_WRITEBACK_STORAGE','无法保存防重记录，请稍后重试。');
+    const result = await worker('boardWritebackCommit',{...prepared,_boardProfile:binding._boardProfile});
+    if (result.outcome === 'verified') localStorage.setItem(journalKey,'verified');
+    if (result.outcome === 'blocked') localStorage.removeItem(journalKey);
+    return result;
+  } finally {
+    if (writebackPreviews.get(key) === preview) writebackPreviews.delete(key);
+  }
+}
 // One handle per successful overview, never a process-wide active workspace.
 const views = new Map();
 function dispatchGuard(params, method) {
@@ -112,9 +180,14 @@ function dispatchGuard(params, method) {
   }};
 }
 boardChannel.onmessage = async ({ data }) => {
-  if (data?.type === 'releaseView') { views.delete(data.viewId); return; }
-  const read = data?.type === 'read' && (boardReads.has(data.method) || readerMethods.has(data.method) || ['boardClaimState','boardDestinations','boardReady','boardBatchProgress'].includes(data.method));
-  if ((!read && !(data?.type === 'action' && boardActions.has(data.method))) || typeof data.id !== 'string' || data.id.length > 80) return;
+  if (data?.type === 'releaseView') {
+    views.delete(data.viewId);
+    for (const key of writebackPreviews.keys()) if (key.startsWith(data.viewId + ':')) writebackPreviews.delete(key);
+    return;
+  }
+  if (data?.type === 'cancelWriteback') { writebackPreviews.delete(writebackKey(data)); return; }
+  const read = data?.type === 'read' && (boardReads.has(data.method) || readerMethods.has(data.method) || writebackReads.has(data.method) || ['boardClaimState','boardDestinations','boardReady','boardBatchProgress'].includes(data.method));
+  if ((!read && !(data?.type === 'action' && (boardActions.has(data.method) || writebackActions.has(data.method)))) || typeof data.id !== 'string' || data.id.length > 80) return;
   const { id, method, params } = data;
   boardChannel.postMessage({ type: 'accepted', id });
   if (pendingBoardReads.has(id)) return;
@@ -125,13 +198,14 @@ boardChannel.onmessage = async ({ data }) => {
     if (!boardReads.has(method) && !['boardBeginLogin','boardReady','openBoardIssue','boardInstall'].includes(method)) {
       guard = dispatchGuard(params,method);
       // The document worker independently verifies account and ownership on both sides of the read.
-      if (!readerMethods.has(method) || method==='boardDetail') {
+      if (!(writebackReads.has(method) || writebackActions.has(method)) && (!readerMethods.has(method) || method==='boardDetail')) {
         if (params._boardProfile) await worker('verifyDispatchProfile',{expected:params._boardProfile,_boardProfile:params._boardProfile});
         if (!read || params._boardProfile) await guard.verify();
       }
       guard.current();
     }
-    if (method === 'boardRelease') result=await checkCliUpdate();
+    if (writebackReads.has(method) || writebackActions.has(method)) result = await handleWriteback(method,params,guard);
+    else if (method === 'boardRelease') result=await checkCliUpdate();
     else if(method==='boardInstall') result=await installFromRelease(params);
     else if (method === 'boardReady') result = true;
     else if (readerMethods.has(method)) result = await worker(method, {...params, expectedAccount:guard.accountId});
@@ -239,7 +313,7 @@ function loadClaims() {
 loadClaims().catch(() => {});
 
 const releases = 'https://github.com/multica-ai/multica/releases';
-const bridgeAgent='Cindy-Multica-Bridge/0.16.15';
+const bridgeAgent='Cindy-Multica-Bridge/0.16.16';
 function compareRelease(local, tag) {
   const version = /^v?(\d+)\.(\d+)\.(\d+)(-[\w.-]+)?(?:\+[\w.-]+)?$/;
   const a = version.exec(local), b = version.exec(tag);

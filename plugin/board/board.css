@@ -99,6 +99,11 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .more-action, .claim-controls select, .claim-button { font: inherit; font-size: 13px; border-radius: 6px; padding: 6px 10px; }
 .more-action, .claim-controls select { background: var(--base); color: var(--ink); border: 1px solid var(--line); }
 .claim-controls select { min-width: 0; max-width: 100%; }
+.writeback-box > div, .writeback-box label { display: grid; gap: 8px; min-width: 0; }
+.writeback-box > div { margin-top: 10px; }
+.writeback-box select, .writeback-box input, .writeback-box textarea { width: 100%; min-width: 0; box-sizing: border-box; }
+.writeback-box pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+
 .claim-box { margin: 14px 0; padding: 12px; background: var(--accent-bg); border-radius: 8px; }
 .claim-box h3 { font-size: 14px; }
 .claim-status { margin: 4px 0; color: var(--ink); font-size: 13px; }

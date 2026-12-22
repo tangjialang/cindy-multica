@@ -12,6 +12,8 @@ Alternatively, choose **复制引用** in the board list or details, or drag tha
 
 The plugin no longer lists groups, previews or sends group messages, or relays group threads. Paste the reference in a Cindy-managed group conversation and mention an authorized partner. Group notifications do not prove assignment, authorization or writeback. Legacy group batches remain read-only for manual review.
 
+In the issue details, open **回写 Multica** to preview and confirm a result comment. You can associate it with an existing successful run and provide the result you reviewed. Cindy verifies the comment by reading it back from the original issue.
+
 ## From a conversation
 
 Try “Check EX-12 in Design” or “Preview sending EX-12 to the Cindy project Prototype”. You can also choose a named conversation or teammate. Confirming the handoff in Cindy sends the title and up to 6,000 characters of the description. Completed results are posted to the original issue as a team-visible comment. The Multica assignee stays unchanged. Ask for the verified result to read it. Ambiguous choices and reassignments can be reviewed on the board.

@@ -1,3 +1,9 @@
+## 0.16.16 candidate
+
+- Added a board action to preview and confirm a Multica result comment, optionally associating it with a successful run and replying to a verified source comment.
+- Discover the current workspace's official MCP tools through the existing desktop login. Fall back to the CLI comment command when MCP initialization confirms the endpoint is absent. Both paths use the same operation key, check permissions, and verify the posted comment from the issue.
+- Kept routine checks read-only. Native Multica runs still require a user-verified result body. Selected-agent submission and automatic final-output recovery require further contract verification.
+
 ## 0.16.15 candidate
 
 - Fixed board and issue-list reads against current Multica CLI versions by removing the unsupported status_color list field. Status colors continue to come from inline metadata or the issue-status directory.

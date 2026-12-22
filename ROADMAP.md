@@ -1,6 +1,6 @@
 # Cindy 与 Multica 桌面端协作路线图
 
-本文只描述后续计划。以下能力在对应阶段完成审查、测试和宿主验收前，均不属于 0.16.15 的已实现功能。
+本文记录 0.16.16 候选的回写边界及后续计划。各阶段以实际代码和宿主验收为准。
 
 ## 四种后续阶段
 
@@ -41,7 +41,7 @@
 
 ## 版本状态
 
-0.16.15 当前是候选源码和可复现提交记录，不代表已安装验收、GitHub 稳定 tag、市场提审或市场上架。ROADMAP 中的阶段也不改变用户现有账号、配置、workspace、草稿或业务记录。
+0.16.16 是开发候选。安装验收、GitHub 稳定标签、市场提审和上架各自需要核对。ROADMAP 中的阶段也不改变用户现有账号、配置、workspace、草稿或业务记录。
 
 ## Candidate 0.16.15: status categories and Cindy automation boundary
 
@@ -53,7 +53,7 @@ The verified Multica CLI still has no stable selected-agent submit plus final-ou
 
 ## Design: user-selected Multica agent
 
-This is a future design and capability audit. It is not implemented in candidate 0.16.15. The verified CLI contract currently exposes only read-only catalog and historical run records. list_multica_catalog can read the current account and verified workspace agent fields id, name, status, model, runtime_id, runtime_mode, visibility, and archived_at, plus workflow records. list_issue_runs only reads existing issue run id, status, kind, agent_id, runtime_id, timestamps, and attempt. assign_issue changes the Multica assignee. Existing dispatch targets create Cindy project, conversation, or partner tasks. No verified CLI or host operation submits a run to a selected agent or reads that agent final output, so this candidate does not present a submit-agent control and does not claim automatic agent writeback.
+This is a future design and capability audit. It is not implemented in candidate 0.16.15. The CLI catalog and issue-run tools expose read-only records. The CLI also has separate write commands. list_multica_catalog can read the current account and verified workspace agent fields id, name, status, model, runtime_id, runtime_mode, visibility, and archived_at, plus workflow records. list_issue_runs only reads existing issue run id, status, kind, agent_id, runtime_id, timestamps, and attempt. assign_issue changes the Multica assignee. Existing dispatch targets create Cindy project, conversation, or partner tasks. No verified CLI or host operation submits a run to a selected agent or reads that agent final output, so this candidate does not present a submit-agent control and does not claim automatic agent writeback.
 
 Before implementation, a panel or Cindy conversation preview must verify the current account, workspace, issue, permission, and agent directory. It must hide archived or unavailable entries, show full name, status, model or runtime mode, and require an explicit choice for duplicate names, hidden entries, or directory changes. Confirmation must show the issue, bounded input summary, selected agent, and expected return action. A confirmed request must bind workspaceId, issueId, agentId, requestKey, and executionId. Its state must be queued, running, completed, failed, cancelled, or unknown. Account, workspace, issue, agent-directory, or permission changes immediately expire confirmation.
 
@@ -71,4 +71,10 @@ The host may grant the plugin read-only CLI/catalog access, current session cont
 
 The proposed entry is a board issue detail action or a Cindy conversation preview. It first displays the issue identifier and bounded input summary, then the full agent name, availability, status, model/runtime mode, and an explicit warning for duplicate or unavailable names. The confirmation is bound to account/profile revision, workspace, issue, agent ID, request key, and execution ID. A directory change, account/workspace/issue switch, permission change, or stale preview expires it.
 
-Until Multica documents a selected-agent submit and final-output contract, candidate 0.16.15 remains read-only. The fallback is an agent-directory candidate plus existing `list_issue_runs` status and `issue run-messages` history. The user performs the submit in Multica's native UI and then manually starts the existing status and writeback verification. Only a terminal result whose agent, issue, workspace, request key, and execution ID all revalidate may pass the current idempotent writeback gate. Unknown, partial, late, duplicate, or permission-denied results remain manual-review states.
+## 0.16.16 官方 MCP 与回写
+
+[Multica 官方 MCP](https://multica.ai/docs/zh/multica-mcp) 提供 OAuth 2.1 Streamable HTTP、复用本地登录的 stdio、读写范围和服务端调用审计。公开工具包括 add_comment 和 update_issue。官方源码显示 add_comment 接收 idempotency_key，评论中的智能体提及可启动执行。现有工具目录没有独立的选定智能体提交工具，也没有该触发的稳定执行回执及最终正文读取契约。update_issue 可更改状态或负责人，可能启动任务，本候选的结果回写仅写评论。
+
+看板使用工作区短名锁定官方 stdio 通道，复用已登录的桌面配置。仅在 MCP 初始化明确返回端点缺失时，才选用带幂等键的 CLI 评论命令。只读授权、认证错误、超时和未核实的写入转人工核对。远程 OAuth 连接可由支持 OAuth 的 MCP 客户端授权。若后续接入 Cindy 插件，需用宿主管理的 OAuth 授权和账号绑定。
+
+用户在原生 Multica 中发起执行。Cindy 中可从原工单读取已有运行，选择明确成功的运行，粘贴自己核对过的最终正文并确认写回。插件将原工单、运行、智能体、来源评论（若有）、账户和工作区绑定到预览，写后读回核对。运行记录只提供状态证据。自动化继续低频只读核对并提示人工处理。既有 Cindy 承接回执的回写条件沿用原规则。

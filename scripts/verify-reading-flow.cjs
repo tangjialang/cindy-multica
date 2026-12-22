@@ -12,7 +12,7 @@ async function run(browser,width,colorScheme){
    const row=id=>({id,identifier:'DEMO-'+id,title:'演示任务 '+id,parent:id>0?id-1:null,status:'todo',category:'unstarted',assignee:'member/me',priority:'none'});
    window.roots=Array.from({length:47},(_,i)=>({id:'root'+i,content:'摘要 '+i,replies:i===0?1:0,truncated:i===0}));
    window.polls=0;
-   const timer=window.setTimeout;window.setTimeout=(fn,ms,...args)=>ms===60000?(window.tick=fn,42):timer(fn,ms,...args);
+   const timer=window.setTimeout;window.setTimeout=(fn,ms,...args)=>ms===90000?(window.tick=fn,42):timer(fn,ms,...args);
    window.visibility=hidden=>{Object.defineProperty(document,'hidden',{configurable:true,value:hidden});document.dispatchEvent(new Event('visibilitychange'));};
    window.bridge={leaveWorkspace(){},enterWorkspace(){},read:async(method,a)=>{
      if(method==='boardLoginStatus')return {available:true,signedIn:true,version:'0.15.1'};

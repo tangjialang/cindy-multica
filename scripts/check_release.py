@@ -20,6 +20,7 @@ PAYLOAD = {
     "board/vendor/purify.js", "board/vendor/purify.LICENSE.txt",
     "board-icon.png", "node/cli-install.cjs", "node/cli-login.cjs", "board/setup.js",
     "ghost.json", "main.js", "node/worker.cjs", "node/catalog.cjs",
+    "node/confirmed-writeback.cjs", "node/multica-mcp.cjs", "board/writeback.js",
     "node/comment-content.cjs", "node/desktop-tools.cjs", "node/dispatch.cjs",
     "node/issue-comments.cjs", "node/issue-editor.cjs", "node/multica.cjs",
     "node/dashboard.cjs", "node/board-cache.cjs", "board/index.html", "board/board.css", "board/model.js",

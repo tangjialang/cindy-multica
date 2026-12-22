@@ -1,7 +1,7 @@
 const $ = (id) => document.getElementById(id);
 const model = BoardModel;
 const batch = 20;
-let releaseIssueActions;
+let releaseIssueActions, releaseWriteback;
 let releaseGroupForm;
 let freshTargets = false;
 let pickingGroup = false;
@@ -303,6 +303,8 @@ async function openDetail(issue,button,viaTree=false,position=0,restore) {
     el('h3', '', '任务描述'), el('p', 'muted', '正在读取完整描述…')];
   $('detail-body').replaceChildren(...initialNodes);
   releaseIssueActions?.();
+  releaseWriteback?.();
+  releaseWriteback = MulticaWriteback.mount(initialActions,{workspaceId:ws.id,issueId:issue.id});
   releaseIssueActions = IssueActions.mount(initialActions, ws, issue, initialClaim, fresh);
   notice();
   $('back').focus({preventScroll:true});
@@ -355,6 +357,8 @@ function closeDetail() {
   state.detail++;
   releaseIssueActions?.();
   releaseIssueActions = null;
+  releaseWriteback?.();
+  releaseWriteback = null;
   $('detail').hidden = true;
   setExpanded(false);
   $('board-pane').scrollTop=listPosition;
