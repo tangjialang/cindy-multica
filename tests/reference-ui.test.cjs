@@ -7,12 +7,14 @@ const mainSource=fs.readFileSync('plugin/main.js','utf8');
 const manifest=require('../plugin/ghost.json');
 test('reference picker persists session-bound instance and workspace selections',()=>{
   assert.match(source,/sessionStorage/);
+  assert.match(source,/function browseContext/);
+  assert.match(source,/function writeContext/);
   assert.match(source,/selectionKey\(value=instance.value\)/);
   assert.match(source,/clearSelection()/);
   assert.match(source,/loadSelection()/);
   assert.match(source,/clearSpaceSelection()/);
   assert.match(source,/data.stale==='space'/);
-  assert.match(source,/更多请搜索/);
+  assert.ok(!source.includes('前 20 条'));
   assert.match(source,/localStorage/);
   assert.match(source,/multica-reference:v2:/);
   assert.match(source,/function stores()/);

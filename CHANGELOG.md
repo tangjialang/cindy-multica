@@ -1,3 +1,7 @@
+## 0.16.28 candidate
+
+- Global reference browse now auto-loads bounded pages, preserves reopen cache, and exposes only copy-reference when no writable session context exists.
+
 ## 0.16.27 candidate
 
 - Unified current-host-session binding checks for conversation handoff and bound agent review, preserving restart readback and stale-session isolation.

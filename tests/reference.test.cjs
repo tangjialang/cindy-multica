@@ -6,7 +6,7 @@ const {summarize,statusFields,validateStatus}=require('../plugin/node/multica.cj
 test('task-only contribution, app-only picker, no model tool for writing drafts',()=>{
   const {host,ui}=manifest.mcpApps;
   assert.deepEqual(host.capabilities,['draft']);
-  assert.equal(host.views[0].scope,'task');
+  assert.equal(host.views[0].scope,'global');
   assert.equal(host.contributions[0].position,'composer.toolbar');
   assert.deepEqual(ui.tools.reference_picker.visibility,['app']);
   assert.equal(manifest.tools.some(t=>t.name==='cindy.ui.draft'),false);

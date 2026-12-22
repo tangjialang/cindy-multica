@@ -12,8 +12,8 @@
   "sessionContext": true,
   "routineEvents": {"events":[{"type":"multica.status.changed","name":"Multica 状态变化","fields":["workspaceId","issueId","status","statusCategory","executionId","requestKey"]}]},
   "command": "multica-bridge",
-  "version": "0.16.27",
-  "releaseNotes": "统一当前承接对话校验接口，补齐切换后绑定读回、重启保持和旧会话迟到隔离。",
+  "version": "0.16.28",
+  "releaseNotes": "修复 global 引用选择器无会话时的唯一复制回退、自动跨页加载和重开缓存显示，避免误写旧对话。",
   "whenToUse": "Multica 工单查询、看板、负责人、Cindy 派单与回写状态、按名称预览并确认派到项目新任务、已有对话或伙伴、CLI 登录和更新。群聊由 Cindy 原生对话管理。",
   "launch": "resident",
   "fs": true,
@@ -30,7 +30,7 @@
       "tools": {"reference_picker":{"visibility":["app"]}}
     },
     "host": {
-      "views": [{"id":"reference","title":"引用 Multica 工单","resourceUri":"ui://multica/reference","scope":"task"}],
+      "views": [{"id":"reference","title":"引用 Multica 工单","resourceUri":"ui://multica/reference","scope":"global"}],
       "contributions": [{"id":"reference-picker","title":"引用工单","position":"composer.toolbar","view":"reference","presentation":"popover"}],
       "capabilities": ["draft"]
     }
