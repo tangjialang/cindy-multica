@@ -85,3 +85,15 @@ test('mention injection, archived agent, permission changes and MCP errors fail 
   g.api=createAgentRelay({cli:archivedCli,read:async()=>g.state.issue,revision:async()=>g.state.revision,profile:()=>g.state.profile,mcp:async()=>{throw new MulticaError('MULTICA_MCP_NOT_DEPLOYED','missing')},statuses:async()=>[]});
   const opts=await g.api.boardAgentOptions(g.base); assert.equal(opts[0].available,false);
 });
+
+test('automatic handoff publishes one controlled result after a Cindy completion',async()=>{
+  const f=setup();
+  const first=await f.api.agentRelayHandoff({workspaceId:f.workspaceId,issueId:f.issueId,expectedAccount:f.accountId,agentId:f.agentId,
+    text:'Cindy final result',template:'Please review this result.',teamVisible:true,requestKey:'handoff-fixture'});
+  assert.equal(first.outcome,'verified');
+  assert.match(f.state.comments[0].content,/\[@Build Agent\]\(mention:\/\/agent\//);
+  assert.equal(f.state.comments.length,1);
+  const second=await f.api.agentRelayHandoff({workspaceId:f.workspaceId,issueId:f.issueId,expectedAccount:f.accountId,agentId:f.agentId,
+    text:'Cindy final result',template:'Please review this result.',teamVisible:true,requestKey:'handoff-fixture'});
+  assert.equal(second.outcome,'verified'); assert.equal(f.state.comments.length,1);
+});

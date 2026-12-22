@@ -32,14 +32,15 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
     }
     return {status:value.status, priority:value.priority};
   }
-  function routeOf({ workspaceId, issueId, _boardProfile, referenceHash }) {
+  function routeOf({ workspaceId, issueId, _boardProfile, referenceHash, handoffAgentId, handoffAgentName, handoffTemplate, teamVisible }) {
     if (typeof workspaceId !== 'string' || !uuid.test(workspaceId) || typeof issueId !== 'string' || !uuid.test(issueId)) {
       fail('MULTICA_INVALID_DISPATCH_ROUTE', '请选择有效的 Multica 工作区与任务。');
     }
     if (referenceHash !== undefined && (typeof referenceHash !== 'string' || !/^[a-f0-9]{64}$/i.test(referenceHash))) fail('MULTICA_INVALID_DISPATCH_ROUTE', '引用关联标记无效。');
-    return { ...(_boardProfile ? {_boardProfile} : {}), ...(referenceHash ? {referenceHash:referenceHash.toLowerCase()} : {}), workspaceId: workspaceId.toLowerCase(), issueId: issueId.toLowerCase() };
+    if (handoffAgentId !== undefined && !uuid.test(handoffAgentId)) fail('MULTICA_INVALID_DISPATCH_ROUTE','智能体交接目标无效。');
+    return { ...(_boardProfile ? {_boardProfile} : {}), ...(referenceHash ? {referenceHash:referenceHash.toLowerCase()} : {}), ...(handoffAgentId ? {handoffAgentId:handoffAgentId.toLowerCase(),handoffAgentName, handoffTemplate, teamVisible:teamVisible===true} : {}), workspaceId: workspaceId.toLowerCase(), issueId: issueId.toLowerCase() };
   }
-  function key(route) { return 'multica-' + route.workspaceId + '-' + route.issueId + (route.referenceHash ? '-ref-' + route.referenceHash : ''); }
+  function key(route) { return 'multica-' + route.workspaceId + '-' + route.issueId + (route.referenceHash ? '-ref-' + route.referenceHash : '') + (route.handoffAgentId ? '-agent-' + route.handoffAgentId : ''); }
   function requestKey(job) { return key(job) + (job.attempt ? '-r'+job.attempt : ''); }
   const stopped = new Set(['cancelled','interrupted','failed']);
   function saved(route) {
@@ -110,8 +111,8 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
     }
   }
   function view(job) {
-    const { outcome, teammateId, teammateName, targetName, taskId, executionId, commentId, executionOutcome, deliveryStatus, errorCode, referenceHash } = job;
-    return { mode: job.mode || 'partner', outcome, teammateId, teammateName, targetName, taskId, executionId, commentId, executionOutcome, deliveryStatus, errorCode, referenceHash,
+    const { outcome, teammateId, teammateName, targetName, taskId, executionId, commentId, executionOutcome, deliveryStatus, errorCode, referenceHash, handoffAgentId, handoffAgentName, handoffStatus, handoffCommentId } = job;
+    return { mode: job.mode || 'partner', outcome, teammateId, teammateName, targetName, taskId, executionId, commentId, executionOutcome, deliveryStatus, errorCode, referenceHash, handoffAgentId, handoffAgentName, handoffStatus, handoffCommentId,
       resultEvidence:job.resultEvidence,writeStarted:job.writeStarted===true,legacyUncertain:job.legacyUncertain===true,
       writeEvidence:job.commentId?'verified':job.writeStarted?'attempted':job.writeUnknown?'unknown':job.writeStarted===false?'not_started':'unknown',
       partialReview:canReviewPartial(job),completedEvidence:job.completedEvidence===true,
@@ -321,7 +322,14 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
       workspaceId: job.workspaceId, issueId: job.issueId, executionId: job.executionId,
       accountId: job.accountId, text: text.length <= 8000 ? text.trim() : text.slice(0, 7980) + '\n\n[结果已截断]'
     }, callId);
-    return view(save({ ...job, commentId, outcome: 'written_and_verified' }));
+    let current=save({ ...job, commentId, outcome: 'written_and_verified' });
+    if(current.handoffAgentId && !current.handoffStatus){
+      const handoffRequestKey=requestKey(current)+'-handoff';
+      const handoff=await worker('agentRelayHandoff',{_boardProfile:current._boardProfile,workspaceId:current.workspaceId,issueId:current.issueId,
+        expectedAccount:current.accountId,agentId:current.handoffAgentId,text,template:current.handoffTemplate,teamVisible:current.teamVisible===true,requestKey:handoffRequestKey},callId);
+      current=save({...current,handoffStatus:handoff.outcome,handoffCommentId:handoff.commentId,handoffRequestKey:handoffRequestKey,handoffMessage:handoff.message});
+    }
+    return view(current);
   }
 
   async function submitIsolated(job, callId, text, guard) {
@@ -356,6 +364,8 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
         job.history=attempt.history;job.attempt=attempt.attempt;
       }
       if (modelRoute) job.modelRoute = modelRoute;
+      if (route.handoffAgentId) Object.assign(job,{handoffAgentId:route.handoffAgentId,handoffAgentName:route.handoffAgentName,
+        handoffTemplate:route.handoffTemplate,teamVisible:route.teamVisible===true});
       if(params.abandonPartial===true)await recheckPartial(attempt,prior,guard);
       guard?.current();
       return submitIsolated(save(job), callId, text, guard);
@@ -382,6 +392,13 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
       }
     }
     if (labeled && params.replaceExecutionId!==undefined) fail('MULTICA_INVALID_DISPATCH_ROUTE','请在看板重新选择。');
+    if (mode === 'agent' && !labeled) {
+      if (!route.handoffAgentId) fail('MULTICA_INVALID_DISPATCH_ROUTE','请选择有效的 Multica 智能体。');
+      const catalog=await worker('list_multica_catalog',{category:'agent',workspaceId:route.workspaceId,_boardProfile:route._boardProfile},callId);
+      const agent=(catalog?.items||[]).find(item=>item.id===route.handoffAgentId && !item.archived_at && !/archived|disabled/i.test(String(item.status||'')));
+      if(!agent)fail('MULTICA_AGENT_UNAVAILABLE','智能体不可用或权限已变化。');
+      return acceptIsolated({...route,handoffAgentName:agent.name,handoffTemplate:params.handoffTemplate,teamVisible:params.teamVisible===true},callId,modelRoute,guard,params);
+    }
     if (mode === 'isolated' && !labeled && teammateId === undefined) return acceptIsolated(route, callId, modelRoute, guard,params);
     const standard = !labeled && normalTarget(mode, params.targetId);
     if (!standard && mode !== 'partner') fail('MULTICA_INVALID_DISPATCH_ROUTE', '请选择有效的承接目标。');

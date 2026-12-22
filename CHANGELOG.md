@@ -1,3 +1,7 @@
+## 0.16.21 candidate
+
+- Added one-confirmation conversation handoff to a selected Multica agent. The handoff is emitted after a verified Cindy completion, uses a dedicated idempotency key and official agent mention, and never loops or retries an uncertain write.
+
 ## 0.16.20 candidate
 
 - Unified the task-tree DOM state model and added the collaboration delivery gate documentation.

@@ -2,7 +2,7 @@
 // Agent-provided authorization flag or saved CLI credential crosses this boundary.
 function createAgentDispatch({host,worker,loadClaims}) {
   const drafts=new Map();
-  const kinds={project:'项目新任务',task:'已有对话',partner:'伙伴'};
+  const kinds={project:'项目新任务',task:'已有对话',partner:'伙伴',agent:'Multica 智能体'};
   const invalid=(code,message)=>{throw Object.assign(Error(message),{safeCode:code});};
   const stale=()=>invalid('DISPATCH_STALE','预览已失效或账号、工单、目标有变化，请重新预览。');
   const clean=s=>String(s??'').replace(/[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g,' ').trim();
@@ -37,9 +37,18 @@ function createAgentDispatch({host,worker,loadClaims}) {
     const identity={instance:selected.instance,workspace:label(space.name),slug:label(space.slug),account:await ref(accountId),referenceHash:query.referenceHash};
     const snapshot=await digest([profile,accountId,space.id,space.name,space.slug,issue,query.referenceHash||'']);
     const signal={identifier:issue.identifier,title:issue.title,description:(issue.description||'').slice(0,6000)};
-    return {route,accountId,identity,snapshot,signal,issue:{identifier:issue.identifier,title:issue.title,status:issue.status,statusName:issue.statusName}};
+    return {route,accountId,identity,snapshot,signal,callId,issue:{identifier:issue.identifier,title:issue.title,status:issue.status,statusName:issue.statusName}};
   }
   async function destination(service,query,scope) {
+    if(query.targetKind==='agent'){
+      const catalog=await worker('list_multica_catalog',{category:'agent',workspaceId:scope.route.workspaceId,_boardProfile:scope.route._boardProfile},scope.callId);
+      const rows=(catalog?.items||[]).filter(row=>typeof row.id==='string'&&!row.archived_at&&!/archived|disabled/i.test(String(row.status||''))&&same(row.name,query.targetName));
+      const choices=await Promise.all(rows.map(async row=>({row,targetRef:await ref([scope.snapshot,'agent',row.id,row.name])})));
+      const matches=choices.filter(o=>!query.targetRef||o.targetRef===query.targetRef);
+      if(matches.length!==1)return {choice:{outcome:'target_required',message:'请核对智能体完整名称；重名时选择目标引用。',candidates:choices.slice(0,20).map(({row,targetRef})=>({kind:'agent',name:label(row.name),targetRef}))}};
+      const row=matches[0].row;
+      return {id:row.id,name:row.name,kind:'agent',targetRef:matches[0].targetRef};
+    }
     const directory=await service.loadTargets();
     const kind=query.targetKind;
     if (directory.unavailable.includes(kind==='partner'?'bot':kind)) invalid('TARGET_UNAVAILABLE','请核对本机 Cindy 的目标目录与委派权限。');
@@ -83,15 +92,15 @@ function createAgentDispatch({host,worker,loadClaims}) {
     if (!host.confirm) invalid('CONFIRM_UNAVAILABLE','请在 Multica 看板确认派单。');
     const title=clean(scope.issue.title).slice(0,55);
     const body=['Multica · '+scope.identity.workspace+' / '+scope.identity.slug+' · 实例 '+scope.identity.instance+' · 账号 '+scope.identity.account,
-      scope.issue.identifier+' '+title,'派到 Cindy '+kinds[target.kind]+'「'+target.name+'」 · '+target.targetRef,
-      '发送标题及描述（最多 6000 字），完成结果会自动回写原工单的团队评论。不会修改负责人。'].join('\n');
+      scope.issue.identifier+' '+title,'派到 '+(target.kind==='agent'?'Multica 智能体':'Cindy '+kinds[target.kind])+'「'+target.name+'」 · '+target.targetRef,
+      target.kind==='agent'?'Cindy 完成后自动发布一次受控复核评论，评论模板和可见范围按本次确认。不会修改负责人。':'发送标题及描述（最多 6000 字），完成结果会自动回写原工单的团队评论。不会修改负责人。'].join('\n');
     if (body.length>300) invalid('CONFIRM_UNAVAILABLE','名称过长，无法在确认框中完整辨认，请在看板操作。');
     current();
     const answer=await host.confirm({body,confirmText:'确认派单',cancelText:'取消'});
     if (answer?.ok!==true) invalid('CONFIRM_UNAVAILABLE','未收到宿主确认，未派单。请稍后重新预览或在看板操作。');
     if (answer.confirmed!==true) return {outcome:'cancelled'};
     current();
-    const params={...scope.route,mode:target.kind,...(target.kind==='partner'?{teammateId:target.id}:{targetId:target.id})};
+    const params={...scope.route,mode:target.kind,...(target.kind==='partner'?{teammateId:target.id}:{targetId:target.id}),...(target.kind==='agent'?{handoffAgentId:target.id,handoffTemplate:query.handoffTemplate,teamVisible:query.teamVisible===true}: {})};
     try {
       const result=await service.accept(params,{callId,guard:{firstOnly:true,accountId:scope.accountId,current,verify}});
       return {issue:scope.issue,cindy:projectState(result)};
@@ -102,14 +111,15 @@ function createAgentDispatch({host,worker,loadClaims}) {
   }
   return async function handle(tool,args,context,callId) {
     const preview=tool==='preview_cindy_dispatch', confirm=tool==='confirm_cindy_dispatch';
-    const allowed=confirm?['previewId']:['issue','workspace','instance','referenceHash',...(preview?['targetKind','targetName','targetRef']:[])];
+    const allowed=confirm?['previewId']:['issue','workspace','instance','referenceHash','handoffTemplate','teamVisible',...(preview?['targetKind','targetName','targetRef']:[])];
     const includeResult=args.includeResult;
     if (includeResult!==undefined) {
       if (preview || confirm || typeof includeResult!=='boolean') invalid('INVALID_PARAMS','只有查询可读取结果。');
       delete args.includeResult;
     }
-    if (!callId || Object.keys(args).some(k=>!allowed.includes(k) || typeof args[k]!=='string' || !args[k].trim() || args[k].length>256 || clean(args[k])!==args[k]) ||
-        (confirm?!args.previewId:!args.issue) || (args.referenceHash!==undefined && !/^[a-f0-9]{64}$/i.test(args.referenceHash)) || (preview && (!Object.hasOwn(kinds,args.targetKind)||!args.targetName)))
+    if (!callId || Object.keys(args).some(k=>!allowed.includes(k) || (k==='teamVisible'?typeof args[k]!=='boolean':typeof args[k]!=='string' || !args[k].trim() || args[k].length>600 || clean(args[k])!==args[k])) ||
+        (confirm?!args.previewId:!args.issue) || (args.referenceHash!==undefined && !/^[a-f0-9]{64}$/i.test(args.referenceHash)) || (preview && (!Object.hasOwn(kinds,args.targetKind)||!args.targetName)) ||
+        (preview && args.targetKind==='agent' && args.teamVisible===undefined))
       invalid('INVALID_PARAMS','请只提供工具声明中的工单和目标参数。');
     const session=context?.session_id;
     if ((preview||confirm) && (typeof session!=='string' || !session || context.workdir_is_read_only!==false))

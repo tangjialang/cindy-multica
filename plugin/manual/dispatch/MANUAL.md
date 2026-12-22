@@ -60,3 +60,8 @@ References carry a stable opaque hash. Host draft metadata is used when supporte
 ## 0.16.19 task tree
 
 The tree labels parent, current and child nodes separately. Collapsed nodes have no child status. Expanded branches show one loading, empty or unavailable state, and refresh keeps the saved expanded branches while discarding late responses.
+
+## Automatic Multica agent handoff from a conversation
+In one preview, say the workspace, issue, target agent, review template and whether the result comment may be visible to workspace members. Confirm once. The plugin creates the Cindy task and stores the agent binding. After the bound task reaches a verified final result, it publishes one controlled [@Name](mention://agent/<id>) review comment with the same idempotency key. You do not need to open the board or send a second reply.
+
+The result is separated into Cindy comment readback, attributable agent run, completion evidence and handoff status. Unknown, cancelled, duplicate, late or permission-changed states stop and remain visible for manual review. The plugin does not auto-retry an uncertain comment and ordinary unmentioned comments retain their notification suppression.

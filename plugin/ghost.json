@@ -12,8 +12,8 @@
   "sessionContext": true,
   "routineEvents": {"events":[{"type":"multica.status.changed","name":"Multica 状态变化","fields":["workspaceId","issueId","status","statusCategory","executionId","requestKey"]}]},
   "command": "multica-bridge",
-  "version": "0.16.20",
-  "releaseNotes": "完成任务树状态模型修复，并补充协同交付门禁记录。",
+  "version": "0.16.21",
+  "releaseNotes": "增加对话一次授权后在 Cindy 完成时自动交给 Multica 智能体的受控 relay，使用幂等评论和完成证据门槛。",
   "whenToUse": "Multica 工单查询、看板、负责人、Cindy 派单与回写状态、按名称预览并确认派到项目新任务、已有对话或伙伴、CLI 登录和更新。群聊由 Cindy 原生对话管理。",
   "launch": "resident",
   "fs": true,
@@ -63,8 +63,8 @@
       "parameters":{"type":"object","additionalProperties":false,"required":["issue","targetKind","targetName"],"properties":{
         "issue":{"type":"string","description":"工单编号或 UUID。"},
         "workspace":{"type":"string","description":"工作区完整名称、短名或 UUID。"},
-        "instance":{"type":"string","description":"多实例时用户核对过的候选 instance。"},"referenceHash":{"type":"string","maxLength":64,"description":"看板或引用选择器生成的 opaque ref 标记。"},
-        "targetKind":{"type":"string","enum":["project","task","partner"],"description":"项目新任务、已有对话或伙伴。"},
+        "instance":{"type":"string","description":"多实例时用户核对过的候选 instance。"},"referenceHash":{"type":"string","maxLength":64,"description":"看板或引用选择器生成的 opaque ref 标记。"},"handoffTemplate":{"type":"string","maxLength":600,"description":"交给 Multica 智能体的 bounded 复核模板。"},"teamVisible":{"type":"boolean","description":"明确确认结果评论可见于当前工作区成员。"},
+        "targetKind":{"type":"string","enum":["project","task","partner","agent"],"description":"项目新任务、已有对话、伙伴或 Multica 智能体。"},
         "targetName":{"type":"string","description":"Cindy 本机目标的完整名称。"},
         "targetRef":{"type":"string","description":"重名时用户明确核对的候选引用。不确定请使用看板。"}
       }}

@@ -2,6 +2,7 @@ const { createHash } = require('node:crypto');
 const { command, commandText, currentProfile, readIssueRecord, UUID, invalid, MulticaError, statusDirectory } = require('./multica.cjs');
 const { profileRevision } = require('./board-cache.cjs');
 const { withWorkspaceMcp } = require('./multica-mcp.cjs');
+const { neutralizeActionMentions } = require('./comment-content.cjs');
 
 const uuid = value => typeof value === 'string' && UUID.test(value) ? value.toLowerCase() : null;
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -227,8 +228,45 @@ function createAgentRelay({ cli = command, help = commandText, read = readIssueR
     }
   }
 
+  async function agentRelayHandoff(raw) {
+    const context=await scope(raw);
+    const agent=await selected({agentId:raw.agentId},context,true);
+    if(typeof raw.requestKey!=='string'||!/^[A-Za-z0-9_-]{1,160}$/.test(raw.requestKey)||typeof raw.text!=='string'||!raw.text.trim()||raw.text.length>4000)
+      invalid('MULTICA_AGENT_HANDOFF_INVALID','缺少有效的自动交接结果。');
+    const template=typeof raw.template==='string'&&raw.template.trim()?raw.template.trim().slice(0,600):'请复核以下 Cindy 处理结果，仅限当前工单。';
+    if(/@|mention\s*[:：]|mention:\/\//i.test(template))invalid('MULTICA_AGENT_HANDOFF_INVALID','交接模板不能包含额外提及。');
+    const resultText=neutralizeActionMentions(raw.text.trim());
+    const comment='[@'+agent.name.replace(/[\[\]]/g,'').trim().slice(0,120)+'](mention://agent/'+agent.id+')\n\n'+template+'\n\nCindy 处理结果（'+(raw.teamVisible===true?'当前工作区可见':'按当前评论权限可见')+'）：\n'+resultText;
+    let started=false,commentId;
+    try{
+      try{
+        commentId=await mcp(context.slug,async client=>{
+          const member=await client.call('list_members',{workspace:context.slug});
+          if((member?.workspace&&member.workspace!==context.slug)||uuid(member?.current_user_id)!==context.expectedAccount)fail('MULTICA_ACCOUNT_CHANGED','MCP 账号与看板账号不一致。');
+          const issue=await client.call('get_issue',{workspace:context.slug,issue:context.issueId,include_comments:false});
+          if(uuid(issue?.issue?.id)!==context.issueId||issue.issue.updated_at!==context.issue.updated_at)fail('MULTICA_AGENT_CHANGED','工单已变化，请重新核对。');
+          const directory=await client.call('list_agents_and_squads',{workspace:context.slug});
+          if(!Array.isArray(directory?.agents)||!directory.agents.some(row=>uuid(row.id)===agent.id&&!row.archived_at))fail('MULTICA_AGENT_UNAVAILABLE','智能体已不可用。');
+          const posted=await client.call('add_comment',{workspace:context.slug,issue:context.issueId,content:comment,idempotency_key:raw.requestKey},()=>{started=true;});
+          return uuid(posted?.comment?.id);
+        });
+      }catch(error){
+        if(started||error.code!=='MULTICA_MCP_NOT_DEPLOYED')throw error;
+        const helpText=await help(['issue','comment','add','--help']);
+        if(!String(helpText.stdout||'').includes('--idempotency-key'))throw error;
+        started=true;
+        commentId=uuid((await cli(['issue','comment','add',context.issueId,'--idempotency-key',raw.requestKey,'--content-stdin'],context.workspaceId,comment))?.id);
+      }
+      if(!commentId)return {outcome:'unknown',requestKey:raw.requestKey,message:'自动交接未取得评论 ID，请人工核对。'};
+      const rows=await comments(context);
+      if(!rows.some(row=>uuid(row.id)===commentId&&row.content===comment))return {outcome:'unknown',commentId,requestKey:raw.requestKey,message:'自动交接评论未读回确认。'};
+      return {outcome:'verified',commentId,requestKey:raw.requestKey,agentId:agent.id,agentName:agent.name};
+    }catch(error){return started?{outcome:'unknown',commentId,requestKey:raw.requestKey,message:'自动交接写入结果未确认，请人工核对。'}:{outcome:'blocked',message:error instanceof MulticaError?error.message:'自动交接失败。'};}
+  }
+
   return { boardAgentOptions, boardAgentPreview: preview, boardAgentCommit: commit,
-    boardAgentStatus: status, boardAgentFinalizePreview: finalizePreview, boardAgentFinalizeCommit: finalizeCommit };
+    boardAgentStatus: status, boardAgentFinalizePreview: finalizePreview, boardAgentFinalizeCommit: finalizeCommit,
+    agentRelayHandoff };
 }
 
 module.exports = { createAgentRelay };
