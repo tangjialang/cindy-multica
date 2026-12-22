@@ -65,3 +65,7 @@ The tree labels parent, current and child nodes separately. Collapsed nodes have
 In one preview, say the workspace, issue, target agent, review template and whether the result comment may be visible to workspace members. Confirm once. The plugin creates the Cindy task and stores the agent binding. After the bound task reaches a verified final result, it publishes one controlled [@Name](mention://agent/<id>) review comment with the same idempotency key. You do not need to open the board or send a second reply.
 
 The result is separated into Cindy comment readback, attributable agent run, completion evidence and handoff status. Unknown, cancelled, duplicate, late or permission-changed states stop and remain visible for manual review. The plugin does not auto-retry an uncertain comment and ordinary unmentioned comments retain their notification suppression.
+
+## 0.16.22 control theme
+
+Agent relay controls inherit the board foreground, panel background and border variables. Native option rendering is covered by isolated Edge checks in light and dark modes.

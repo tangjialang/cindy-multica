@@ -23,10 +23,14 @@ const fs=require('fs'), path=require('path'), assert=require('node:assert/strict
      if(method==='boardDetail')return {...row,description:'示例说明',desktopAvailable:true};
      if(method==='boardClaimState')return {outcome:'available'};
      if(method==='boardWritebackOptions')return [{id:'fixture-run',agentName:'演示智能体',status:'completed',canWrite:true}];
+     if(method==='boardAgentOptions')return [{id:'agent-fixture',name:'演示智能体',status:'idle',runtimeMode:'local',available:true}];
      throw Error(method);
    },act:async (method,args)=>{
      if(method==='boardWritebackPreview')return {token:'fixture-preview',target:{workspace:ws.name,issue:row.identifier,title:row.title,text:args.text}};
      if(method==='boardWritebackConfirm'){if(args.token!=='fixture-preview')throw Error('wrong preview');return {outcome:'verified'};}
+     if(method==='boardAgentPreview')return {token:'agent-preview',target:{workspace:ws.name,issue:row.identifier,title:row.title,agent:{name:'演示智能体'},comment:'[@演示智能体](mention://agent/00000000-0000-0000-0000-000000000001)'}};
+     if(method==='boardAgentConfirm')return {outcome:'queued',commentId:'00000000-0000-0000-0000-000000000002',requestKey:'fixture-agent'};
+     if(method==='boardAgentStatus')return {outcome:'running',status:'running'};
      if(method==='boardInstall'){if(fail){fail=false;throw Error('校验失败')}available=true;return {version:'0.15.1'};}
      if(method==='boardBeginLogin'){setTimeout(()=>{signedIn=true;},100);return {state:'waiting'}}
      throw Error(method);
@@ -43,6 +47,10 @@ const fs=require('fs'), path=require('path'), assert=require('node:assert/strict
  await p.getByLabel('要写回的评论').fill('隔离验证结果');await p.getByRole('button',{name:'预览回写'}).click();
  await p.getByText('隔离验证结果',{exact:true}).waitFor();await width();
  await p.getByRole('button',{name:'确认回写'}).click();await p.getByText('评论已写回，并从原工单读回核对。',{exact:true}).waitFor();
+ await p.getByText('选择智能体并触发评论',{exact:true}).click();await p.getByRole('button',{name:'读取可用智能体'}).click();
+ const controls=await p.evaluate(()=>{const select=document.querySelector('.agent-relay-box select');const input=document.querySelector('.agent-relay-box textarea');const option=select?.options?.[1];const s=select&&getComputedStyle(select),i=input&&getComputedStyle(input);return {selectColor:s?.color,selectBackground:s?.backgroundColor,inputColor:i?.color,inputBackground:i?.backgroundColor,optionColor:option?getComputedStyle(option).color:null,optionBackground:option?getComputedStyle(option).backgroundColor:null};});
+ assert.ok(controls.selectColor&&controls.selectBackground&&controls.inputColor&&controls.inputBackground);
+ assert.notEqual(controls.selectBackground,'rgb(255, 255, 255)');assert.notEqual(controls.inputBackground,'rgb(255, 255, 255)');
  await p.click('#back');await p.click('#refresh');await p.waitForSelector('.issue-row');assert.deepEqual(errors,[]);
  console.log(colorScheme,'320px OK');await p.close();
  }}finally{await browser.close()}

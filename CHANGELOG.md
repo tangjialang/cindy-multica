@@ -1,3 +1,7 @@
+## 0.16.22 candidate
+
+- Fixed agent relay select, option and textarea foreground/background theme inheritance for dark and light board panels. Added isolated browser readability checks for closed, focused, selected and typed states.
+
 ## 0.16.21 candidate
 
 - Added one-confirmation conversation handoff to a selected Multica agent. The handoff is emitted after a verified Cindy completion, uses a dedicated idempotency key and official agent mention, and never loops or retries an uncertain write.
