@@ -40,7 +40,7 @@ async function run(browser,width,colorScheme){
  const click=t=>p.getByText(t,{exact:true}).first().click();
  await p.locator('.issue-row').first().click();await p.click('.relations summary');
  await p.getByText(/当前 · DEMO-3/).waitFor();await p.locator('.relations button').filter({hasText:/DEMO-4 ·/}).click();
- await p.getByText('无子任务').waitFor();await click('返回上一层任务');await p.getByText(/当前 · DEMO-3/).waitFor();
+ await p.getByText(/当前 · DEMO-4/).waitFor();await p.getByText(/子任务 · DEMO-13/).waitFor();await click('返回上一层任务');await p.getByText(/当前 · DEMO-3/).waitFor();
  await p.getByText(/子任务 · DEMO-4 ·/).waitFor();
  await p.evaluate(()=>window.denied=true);await click('刷新任务树');await p.getByText(/任务无法读取|访问受限/).waitFor();
  await p.evaluate(()=>window.denied=false);await click('刷新任务树');await p.getByText(/当前 · DEMO-3/).waitFor();

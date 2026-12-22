@@ -1,3 +1,7 @@
+## 0.16.23 candidate
+
+- Fixed direct opening of a child issue so its parent branch loads the sibling children on first render. Path navigation remains separate from real child lists, with stable current visibility and explicit loading, empty, pagination and failure states.
+
 ## 0.16.22 candidate
 
 - Fixed agent relay select, option and textarea foreground/background theme inheritance for dark and light board panels. Added isolated browser readability checks for closed, focused, selected and typed states.

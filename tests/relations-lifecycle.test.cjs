@@ -7,6 +7,10 @@ test('relation refresh keeps expanded state and coalesces scoped child reads',()
   assert.match(source,/flights=new Map/);
   assert.ok(source.includes('const expandedBefore=[...shown]'));
   assert.match(source,/pathOnly/);
+  assert.match(source,/const directParentId=row\.parent/);
+  assert.match(source,/parentNode&&\(parentBranch\?\.pathOnly\|\|!parentBranch\)/);
+  assert.match(source,/state:'loading'/);
+  assert.match(source,/state:'unavailable'/);
   assert.match(source,/root\.open\)await children\(row\)/);
   assert.ok(source.includes('const expandedBefore=[...shown]'));
   assert.match(source,/branchesBefore=new Set/);

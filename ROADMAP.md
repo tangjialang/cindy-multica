@@ -1,6 +1,6 @@
 # Cindy 与 Multica 桌面端协作路线图
 
-本文记录 0.16.22 候选的智能体中转、回写边界及后续计划。各阶段以实际代码和宿主验收为准。
+本文记录 0.16.23 候选的智能体中转、回写边界及后续计划。各阶段以实际代码和宿主验收为准。
 
 ## 四种后续阶段
 
@@ -41,9 +41,9 @@
 
 ## 版本状态
 
-0.16.22 是开发候选。安装验收、GitHub 稳定标签、市场提审和上架各自需要核对。ROADMAP 中的阶段也不改变用户现有账号、配置、workspace、草稿或业务记录。
+0.16.23 是开发候选。安装验收、GitHub 稳定标签、市场提审和上架各自需要核对。ROADMAP 中的阶段也不改变用户现有账号、配置、workspace、草稿或业务记录。
 
-## 0.16.22 官方 @智能体中转
+## 0.16.23 官方 @智能体中转
 
 官方文档[在评论中 @智能体](https://multica.ai/docs/zh/mentioning-agents)规定，评论中的 [名称](mention://agent/<agent-id>) 会在发布后触发对应智能体运行。@提及适合临时处理当前评论，负责人和任务状态保持不变。Access、归档状态和运行时可用性由 Multica 服务复核，插件不绕过这些限制。
 
@@ -87,8 +87,8 @@ The proposed entry is a board issue detail action or a Cindy conversation previe
 
 用户在原生 Multica 中发起执行。Cindy 中可从原工单读取已有运行，选择明确成功的运行，粘贴自己核对过的最终正文并确认写回。插件将原工单、运行、智能体、来源评论（若有）、账户和工作区绑定到预览，写后读回核对。运行记录只提供状态证据。自动化继续低频只读核对并提示人工处理。既有 Cindy 承接回执的回写条件沿用原规则。
 
-## 0.16.22 reference association
+## 0.16.23 reference association
 The picker and board copy path carry an opaque reference hash. Draft metadata is bounded and host-scoped. Plain-text fallback uses host-library association records with hashed instance, workspace, issue, profile revision and session values. Current-board confirmation is required before a handoff. The hash participates in requestKey and task/execution receipt binding.
 
-## 0.16.22 automatic conversation handoff
+## 0.16.23 automatic conversation handoff
 A confirmed conversation preview may target a Multica agent. The plugin validates the workspace agent directory, stores the handoff template and visibility scope, and binds the agent ID into the Cindy request key. When the bound Cindy task has a verified final result, one dedicated mention comment is sent through the existing MCP/CLI relay. Ordinary comments keep their notification protection. Unknown, cancelled, stale, concurrent or permission-changed receipts never trigger a resend.

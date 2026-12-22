@@ -72,13 +72,19 @@ function relationPanel(row,ws,active,navigate,history,restore){
   }
   async function start(refresh=false){
     const seq=++generation;started=true;status.textContent='';
+    const directParentId=row.parent;
     const expandedBefore=[...shown],branchesBefore=new Set([...expandedBefore].filter(id=>!kids.get(id)?.pathOnly));
     if(!refresh){map.clear();kids.clear();shown.clear();body.replaceChildren();top=row;map.set(row.id,row);}
     if(refresh){
       try{const data=await request(row.id,{},true);if(!active()||seq!==generation)return;Object.assign(row,data.item);map.clear();kids.clear();shown.clear();body.replaceChildren();top=row;map.set(row.id,row);}
       catch{if(active()&&seq===generation)status.textContent='任务无法读取，请手动刷新。';return;}
     }
+    if(!refresh)shown.delete(currentId);
     paint();await parents(5,refresh);
+    if(active()&&seq===generation&&root.open&&directParentId){
+      const parentBranch=kids.get(directParentId),parentNode=map.get(directParentId);
+      if(parentNode&&(parentBranch?.pathOnly||!parentBranch))await children(parentNode,0,true);
+    }
     if(refresh){
       for(const id of branchesBefore){if(!active()||seq!==generation)return;const item=map.get(id);if(item){kids.delete(id);await children(item,0,true);}}
       for(const id of expandedBefore)if(map.has(id)&&!shown.has(id)&&!branchesBefore.has(id))shown.add(id);
