@@ -14,7 +14,7 @@ test('reference picker persists session-bound instance and workspace selections'
   assert.match(source,/loadSelection()/);
   assert.match(source,/clearSpaceSelection()/);
   assert.match(source,/data.stale==='space'/);
-  assert.ok(!source.includes('鍓?20 鏉?));
+  assert.ok(!source.includes('前 20 条'));
   assert.match(source,/localStorage/);
   assert.match(source,/multica-reference:v2:/);
   assert.match(source,/function stores()/);
@@ -25,7 +25,7 @@ test('reference picker persists session-bound instance and workspace selections'
   assert.match(source,/generation!==requestGeneration/);
   assert.match(source,/status-category/);
   assert.match(source,/localResult/);
-  assert.match(source,/宸蹭娇鐢ㄦ渶杩戠粨鏋?);
+  assert.match(source,/已使用最近结果/);
   assert.match(source,/referenceHash/);
   assert.match(source,/metadata/);
   assert.match(mainSource,/reference-associations/);
@@ -43,16 +43,16 @@ test('claim display offers a non-dispatch conversation handoff with a copy fallb
   const bridge=fs.readFileSync('plugin/board/bridge.js','utf8');
   const main=fs.readFileSync('plugin/main.js','utf8');
   assert.match(actions,/prepareConversationTransfer/);
-  assert.match(actions,/宸插鍒讹紝鍦ㄦ柊瀵硅瘽绮樿创骞跺彂閫佸嵆鍙帴鎵?);
-  assert.match(actions,/鍘熷叧鑱旀湭鏀瑰彉/);
-  assert.match(actions,/閲嶆柊澶嶅埗浜ゆ帴鍐呭/);
+  assert.match(actions,/已复制，在新对话粘贴并发送即可接手/);
+  assert.match(actions,/原关联未改变/);
+  assert.match(actions,/重新复制交接内容/);
   assert.match(bridge,/prepareConversationTransfer/);
   assert.match(main,/Do not create a second task/);
   assert.match(main,/Do not create a second task/);
 });
 test('reference picker waits for late task context and gives a bounded no-session message',()=>{
-  assert.match(source,/姝ｅ湪绛夊緟褰撳墠瀵硅瘽灏辩华/);
-  assert.match(source,/鏈巿浜堣崏绋挎潈闄?);
+  assert.match(source,/正在等待当前对话就绪/);
+  assert.match(source,/未授予草稿权限/);
   assert.ok(source.includes('setTimeout(()=>{if(!ready'));
   assert.match(source,/onhostcontextchanged=ctx=>/);
   assert.match(source,/unmounted=true/);
@@ -71,9 +71,9 @@ test('reader delays unresolved attachment aliases until discussion metadata arri
   assert.match(verifier,/locator\('\.reader-file'\)/);
   assert.match(reader,/discussionSettled/);
   assert.match(reader,/pendingAttachment\(id,label,id\)/);
-  assert.match(reader,/闄勪欢鍚嶇О涓嶅敮涓€锛屾棤娉曞畨鍏ㄥ叧鑱?);
-  assert.match(reader,/宸插叧鑱旈檮浠?);
-  assert.match(reader,/鏈壘鍒版闄勪欢/);
+  assert.match(reader,/附件名称不唯一，无法安全关联/);
+  assert.match(reader,/已关联附件/);
+  assert.match(reader,/未找到此附件/);
   assert.match(reader,/const scrollRoot=root.closest\('#detail'\) \|\| null/);
   assert.match(reader,/function enqueueVisible()/);
 });

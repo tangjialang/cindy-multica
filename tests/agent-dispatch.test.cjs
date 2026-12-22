@@ -19,8 +19,8 @@ async function setup(){
   f.expire=()=>now+=181000;
   f.profiles=[''];f.prompts=[];f.requests=[];
   f.issues[0].description='private fixture body';
-  f.directory=[{kind:'project',id:'shared',label:'Shared project'},{kind:'task',id:'demo-thread',label:'绀轰緥瀵硅瘽'},
-    {kind:'bot',id:'import_demo',label:'绀轰緥浼欎即'}];
+  f.directory=[{kind:'project',id:'shared',label:'Shared project'},{kind:'task',id:'demo-thread',label:'示例对话'},
+    {kind:'bot',id:'import_demo',label:'示例伙伴'}];
   f.targets.list=async({targetKind})=>({targets:f.directory.filter(item=>item.kind===targetKind)});
   f.targets.resolve=async({target})=>f.directory.find(t=>t.id===target.id && t.kind===target.kind);
   f.targets.capabilities=async()=>({delegation:{execution:true,receiptQuery:true,settled:true}});
@@ -58,7 +58,7 @@ test('Agent, board and CLI use one issue; preview/status cannot post, claim, or 
   const token=await f.draft();assert.equal(f.sends.length+f.comments.length+f.journal.size+f.prompts.length,0);
   assert.doesNotMatch(JSON.stringify(before),/private fixture|private-directory|demo-thread/);
   const result=await f.invoke(confirm,token);assert.equal(result.result.cindy.outcome,'submitted');
-  assert.equal(f.prompts.length,1);assert.match(f.prompts[0].body,/A-1.*Shared project.*璇勮/s);
+  assert.equal(f.prompts.length,1);assert.match(f.prompts[0].body,/A-1.*Shared project.*评论/s);
   assert.equal(f.sends.length,1);assert.equal(f.sends[0].target.kind,'project');
   assert.doesNotMatch(JSON.stringify(f.sends),/private-directory/);
   assert.equal((await f.invoke(confirm,token)).errorCode,'DISPATCH_STALE');
@@ -135,7 +135,7 @@ test('original Agent issue tool never forwards session metadata; preview cannot 
   assert.equal(r.result.issue.identifier,query.issue);
   assert.doesNotMatch(JSON.stringify(f.requests),/private-directory|example-session/);
   f.targets.capabilities=async()=>({delegation:{execution:false}});
-  const denied=await f.invoke(preview,{...query,targetName:'绀轰緥浼欎即',targetKind:'partner'});
+  const denied=await f.invoke(preview,{...query,targetName:'示例伙伴',targetKind:'partner'});
   assert.equal(denied.errorCode,'TARGET_UNAVAILABLE');assert.equal(f.prompts.length+f.sends.length,0);
 });
 test('bound review accepts only the current host session and never submits a second task',async()=>{
@@ -182,7 +182,7 @@ test('ordinary copied references remain read-only and cannot create a binding',a
 });
 
 test('existing conversation and host-listed imported partner dispatch require confirmed matching target',async()=>{
-  for(const [targetKind,targetName,kind] of [['task','绀轰緥瀵硅瘽','task'],['partner','绀轰緥浼欎即','bot']]) {
+  for(const [targetKind,targetName,kind] of [['task','示例对话','task'],['partner','示例伙伴','bot']]) {
     const f=await setup();const args=await f.draft({...query,targetKind,targetName});
     const results=await Promise.all([f.invoke(confirm,args),f.invoke(confirm,args)]);
     assert.equal(results.filter(r=>r.ok).length,1);assert.equal(f.prompts.length,1);assert.equal(f.sends.length,1);

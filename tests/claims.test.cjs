@@ -6,12 +6,12 @@ const { createClaims } = require('../plugin/claim-service.js');
 
 async function fixture() {
   const route = { workspaceId: randomUUID(), issueId: randomUUID(), teammateId: 'bot_sample' };
-  const target = { kind: 'bot', id: route.teammateId, label: '娴嬭瘯浼欎即' };
+  const target = { kind: 'bot', id: route.teammateId, label: '测试伙伴' };
   const records = new Map(), timers = new Map(), writes = [], sends = [];
   const storage = { key: (n) => [...records.keys()][n], get length() { return records.size; },
     getItem: (k) => records.get(k) || null, setItem: (k,v) => records.set(k,v), removeItem: (k) => records.delete(k) };
   const api = { found:false }, caps = {delegation:{execution:true, receiptQuery:true, settled:true}};
-  const signal = { identifier:'EX-1', title:'棰樼洰', description:'浠诲姟姝ｆ枃', marked:false };
+  const signal = { identifier:'EX-1', title:'题目', description:'任务正文', marked:false };
   const state = { writable:true, uncertain:false, failWrite:false };
   const host = { host:{call:()=>{}}, targets:{capabilities:async()=>caps, list:async()=>({targets:[target]}),
     resolve:async()=>target, get:async()=>api, send:async(input)=>{
@@ -29,12 +29,12 @@ async function fixture() {
       if(method==='boardClaimIssue'||method==='dispatchSignal')return signal;
       assert.equal(method,'writeDispatchResult'); assert.equal(args.issueId,route.issueId);
       assert.equal(args.workspaceId,route.workspaceId); assert.equal(args.accountId,'original-account');
-      assert.equal(args.text,'鍖归厤璇ュ洖鎵х殑鏈€缁堝洖澶?);assert.equal(args.executionId,api.executionId);
+      assert.equal(args.text,'匹配该回执的最终回复');assert.equal(args.executionId,api.executionId);
       if(state.failWrite)throw Object.assign(new Error('unavailable'),{code:'MULTICA_CLI_FAILED'});
       writes.push(args); return {commentId:'one-comment'};
     }, readReply:async(task,msg,execution)=>{
       assert.equal(task,api.taskId); assert.equal(msg,'final-message'); assert.equal(execution,api.executionId);
-      return '鍖归厤璇ュ洖鎵х殑鏈€缁堝洖澶?;
+      return '匹配该回执的最终回复';
     } };
   return {route, api, state, sends, writes, service:createClaims(deps), restart:()=>createClaims(deps),
     finish:()=>Object.assign(api,{settled:true,result:{outcome:'completed',outputMessageId:'final-message'}}),
@@ -49,7 +49,7 @@ test('selection and legacy label reads do not dispatch; manual concurrent claims
   const [one,two]=await Promise.all([f.service.accept(f.route),f.service.accept(f.route)]);
   assert.equal(one.executionId,two.executionId);assert.equal(f.sends.length,1);
   assert.equal(f.sends[0].target.kind,'bot');
-  assert.equal(f.storage.getItem(f.storage.key(0)).includes('浠诲姟姝ｆ枃'),false);
+  assert.equal(f.storage.getItem(f.storage.key(0)).includes('任务正文'),false);
 });
 
 test('explicit conversation transfer binds the current session, stops old watcher and survives restart',async()=>{
