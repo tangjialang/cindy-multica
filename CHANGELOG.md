@@ -1,3 +1,7 @@
+## 0.16.27 candidate
+
+- Unified current-host-session binding checks for conversation handoff and bound agent review, preserving restart readback and stale-session isolation.
+
 ## 0.16.26 candidate
 
 - Integrated the paged reference, delayed attachment, trusted conversation transfer and hardened relation gate changes.

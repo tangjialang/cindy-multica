@@ -420,7 +420,7 @@ function loadClaims() {
 loadClaims().catch(() => {});
 
 const releases = 'https://github.com/multica-ai/multica/releases';
-const bridgeAgent='Cindy-Multica-Bridge/0.16.26';
+const bridgeAgent='Cindy-Multica-Bridge/0.16.27';
 function compareRelease(local, tag) {
   const version = /^v?(\d+)\.(\d+)\.(\d+)(-[\w.-]+)?(?:\+[\w.-]+)?$/;
   const a = version.exec(local), b = version.exec(tag);
@@ -560,7 +560,7 @@ cindy.onHostMessage(async (msg) => {
     await cindy.send({type:'tool-result',callId:msg.callId,ok:true,result});
     return;
   }
-  if (['get_dispatch_status','preview_cindy_dispatch','confirm_cindy_dispatch','consume_conversation_transfer'].includes(msg.tool)) {
+  if (['get_dispatch_status','preview_cindy_dispatch','confirm_cindy_dispatch','consume_conversation_transfer','preview_bound_agent_review'].includes(msg.tool)) {
     let reply;
     try {
       agentDispatch ??= loadClaimScript('/agent-dispatch.js').then(()=>createAgentDispatch({host:cindy,worker,loadClaims}))
@@ -579,11 +579,6 @@ cindy.onHostMessage(async (msg) => {
     let reply;
     try {
       if(!msg.callId||typeof args?.issue!=='string'||typeof args?.workspace!=='string')throw dispatchError('INVALID_PARAMS','请提供工作区和工单。');
-      const method=msg.tool==='preview_multica_relation'||msg.tool==='get_multica_relation_status'?'boardRelationOverview':msg.tool==='preview_multica_updates'?'previewRelationUpdates':'commitRelationUpdates';
-      if(msg.tool==='confirm_multica_updates'){
-        const answer=await cindy.confirm({body:'将按关系快照逐项更新子工单，并仅在全部必需子项读回通过后更新父工单？',confirmText:'批准逐项更新',cancelText:'取消'});
-        if(answer?.ok!==true||answer.confirmed!==true){reply={ok:true,result:{outcome:'cancelled'}};await cindy.send({type:'tool-result',callId:msg.callId,...reply});return;}
-      }
       const spaces=await worker('boardWorkspaces',{fresh:true},msg.callId);const match=spaces.find(row=>row.name===args.workspace||row.slug===args.workspace||row.id===args.workspace);if(!match)throw dispatchError('MULTICA_WORKSPACE_REQUIRED','请核对工作区名称。');
       const issueRead=await worker('get_issue',{workspaceId:match.id,issue:args.issue,_boardProfile:context?._boardProfile},msg.callId);const issue=issueRead.issue||issueRead;
       if(!issue?.id)throw dispatchError('MULTICA_ISSUE_NOT_FOUND','找不到当前工单。');
@@ -591,7 +586,22 @@ cindy.onHostMessage(async (msg) => {
       if(msg.tool==='preview_multica_updates'||msg.tool==='confirm_multica_updates'){
         params.updates=[];for(const update of args.updates||[]){const read=await worker('get_issue',{workspaceId:match.id,issue:update.issueId,_boardProfile:context?._boardProfile},msg.callId);const row=read.issue||read;if(!row?.id)throw dispatchError('MULTICA_ISSUE_NOT_FOUND','关系更新目标不存在。');params.updates.push({...update,issueId:row.id});}
       }
-      reply={ok:true,result:await worker(method,params,msg.callId)};
+      if(msg.tool==='confirm_multica_updates'){
+        const prepared=await worker('previewRelationUpdates',params,msg.callId);
+        if(args.snapshot!==prepared.snapshot||args.accountHash!==prepared.relation.accountHash)throw dispatchError('MULTICA_RELATION_CHANGED','关系快照或账号已变化，请重新预览。');
+        const changes=prepared.updates.map(update=>update.identifier+' → '+update.status).join('、');
+        const parentChange=params.parentStatus
+          ? '父项 '+prepared.relation.scopeParent.identifier+' → '+params.parentStatus+'（已绑定父验收确认）'
+          : '不更新父项';
+        const body=('将按当前关系快照更新子工单：'+changes+'。\n'+parentChange+'。只有全部子项读回匹配后才会更新父项。').slice(0,290);
+        const answer=await cindy.confirm({body,confirmText:'批准关系更新',cancelText:'取消'});
+        if(answer?.ok!==true||answer.confirmed!==true){reply={ok:true,result:{outcome:'cancelled'}};await cindy.send({type:'tool-result',callId:msg.callId,...reply});return;}
+        params.snapshot=prepared.snapshot;params.accountHash=prepared.relation.accountHash;
+        reply={ok:true,result:await worker('commitRelationUpdates',params,msg.callId)};
+      }else{
+        const method=msg.tool==='preview_multica_relation'||msg.tool==='get_multica_relation_status'?'boardRelationOverview':'previewRelationUpdates';
+        reply={ok:true,result:await worker(method,params,msg.callId)};
+      }
     } catch(error){reply={ok:false,errorCode:error.code||'RELATION_UNCONFIRMED',message:error.code?error.message:'关系读取或更新未确认。'};}
     await cindy.send({type:'tool-result',callId:msg.callId,...reply});return;
   }

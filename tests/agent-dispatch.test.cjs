@@ -138,6 +138,18 @@ test('original Agent issue tool never forwards session metadata; preview cannot 
   const denied=await f.invoke(preview,{...query,targetName:'示例伙伴',targetKind:'partner'});
   assert.equal(denied.errorCode,'TARGET_UNAVAILABLE');assert.equal(f.prompts.length+f.sends.length,0);
 });
+test('bound review accepts only the current host session and never submits a second task',async()=>{
+  const f=await setup();
+  f.host.targets.list=async()=>({targets:[{kind:'bot',id:'bot_fixture',label:'Fixture agent'}]});
+  f.host.targets.resolve=async({target})=>({...target,label:'Fixture agent'});
+  const key='multica-'+f.spaces[0].id+'-'+f.issues[0].id;
+  f.receipts[0]={taskId:'conversation',executionId:'plugin-target:bound',requestKey:key,status:'accepted',settled:true,target:{kind:'bot',id:'bot_fixture'}};
+  f.journal.set('multica-bridge.claim.'+key,JSON.stringify({workspaceId:f.spaces[0].id,issueId:f.issues[0].id,mode:'partner',teammateId:'bot_fixture',accountId:f.account,taskId:'conversation',executionId:'plugin-target:bound',handoffSessionId:'conversation',handoffVersion:'v1',outcome:'submitted',requestKey:key,watch:false}));
+  const result=await f.invoke('preview_bound_agent_review',{issue:f.issues[0].identifier,workspace:'A'},'conversation');
+  assert.equal(result.ok,true);assert.equal(result.result.outcome,'bound_session');assert.equal(f.sends.length,0);
+  const other=await f.invoke('preview_bound_agent_review',{issue:f.issues[0].identifier,workspace:'A'},'other-session');
+  assert.equal(other.result.outcome,'session_not_bound');assert.equal(f.sends.length,0);
+});
 
 test('existing conversation and host-listed imported partner dispatch require confirmed matching target',async()=>{
   for(const [targetKind,targetName,kind] of [['task','示例对话','task'],['partner','示例伙伴','bot']]) {

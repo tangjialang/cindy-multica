@@ -32,13 +32,13 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
     }
     return {status:value.status, priority:value.priority};
   }
-  function routeOf({ workspaceId, issueId, _boardProfile, referenceHash, handoffAgentId, handoffAgentName, handoffTemplate, teamVisible }) {
+  function routeOf({ workspaceId, issueId, _boardProfile, referenceHash, handoffAgentId, handoffAgentName, handoffTemplate, teamVisible, handoffSessionId }) {
     if (typeof workspaceId !== 'string' || !uuid.test(workspaceId) || typeof issueId !== 'string' || !uuid.test(issueId)) {
       fail('MULTICA_INVALID_DISPATCH_ROUTE', '请选择有效的 Multica 工作区与任务。');
     }
     if (referenceHash !== undefined && (typeof referenceHash !== 'string' || !/^[a-f0-9]{64}$/i.test(referenceHash))) fail('MULTICA_INVALID_DISPATCH_ROUTE', '引用关联标记无效。');
     if (handoffAgentId !== undefined && !uuid.test(handoffAgentId)) fail('MULTICA_INVALID_DISPATCH_ROUTE','智能体交接目标无效。');
-    return { ...(_boardProfile ? {_boardProfile} : {}), ...(referenceHash ? {referenceHash:referenceHash.toLowerCase()} : {}), ...(handoffAgentId ? {handoffAgentId:handoffAgentId.toLowerCase(),handoffAgentName, handoffTemplate, teamVisible:teamVisible===true} : {}), workspaceId: workspaceId.toLowerCase(), issueId: issueId.toLowerCase() };
+    return { ...(_boardProfile ? {_boardProfile} : {}), ...(referenceHash ? {referenceHash:referenceHash.toLowerCase()} : {}), ...(handoffAgentId ? {handoffAgentId:handoffAgentId.toLowerCase(),handoffAgentName, handoffTemplate, teamVisible:teamVisible===true} : {}), ...(handoffSessionId ? {handoffSessionId} : {}), workspaceId: workspaceId.toLowerCase(), issueId: issueId.toLowerCase() };
   }
   function key(route) { return 'multica-' + route.workspaceId + '-' + route.issueId + (route.referenceHash ? '-ref-' + route.referenceHash : '') + (route.handoffAgentId ? '-agent-' + route.handoffAgentId : ''); }
   function requestKey(job) { return key(job) + (job.attempt ? '-r'+job.attempt : ''); }
@@ -111,8 +111,8 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
     }
   }
   function view(job) {
-    const { outcome, teammateId, teammateName, targetName, taskId, executionId, commentId, executionOutcome, deliveryStatus, errorCode, referenceHash, handoffAgentId, handoffAgentName, handoffStatus, handoffCommentId, handoffSessionId } = job;
-    return { mode: job.mode || 'partner', outcome, teammateId, teammateName, targetName, taskId, executionId, commentId, executionOutcome, deliveryStatus, errorCode, referenceHash, handoffAgentId, handoffAgentName, handoffStatus, handoffCommentId, handoffSessionId,
+    const { outcome, teammateId, teammateName, targetName, taskId, executionId, commentId, executionOutcome, deliveryStatus, errorCode, referenceHash, handoffAgentId, handoffAgentName, handoffStatus, handoffCommentId, handoffSessionId, handoffVersion } = job;
+    return { mode: job.mode || 'partner', outcome, teammateId, teammateName, targetName, taskId, executionId, commentId, executionOutcome, deliveryStatus, errorCode, referenceHash, handoffAgentId, handoffAgentName, handoffStatus, handoffCommentId, handoffSessionId, handoffVersion,
       resultEvidence:job.resultEvidence,writeStarted:job.writeStarted===true,legacyUncertain:job.legacyUncertain===true,
       writeEvidence:job.commentId?'verified':job.writeStarted?'attempted':job.writeUnknown?'unknown':job.writeStarted===false?'not_started':'unknown',
       partialReview:canReviewPartial(job),completedEvidence:job.completedEvidence===true,
@@ -505,7 +505,7 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
       return view(updated);
     }
     if (job?.mode === 'isolated') return view(job);
-    if (job?.handoffSessionId) return view(job);
+    if (job && (job.handoffSessionId || params.handoffSessionId===job.taskId)) return view(job);
     // A terminal local record already contains the verified execution and
     // writeback receipt. Re-querying the host target on every detail open only
     // adds latency and can make a completed task look like a live conversation.
@@ -679,12 +679,18 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
       if(job.handoffSessionId&&job.handoffSessionId!==sessionId)fail('CINDY_TRANSFER_CONFLICT','这条工单已绑定另一个 Cindy 对话。');
       if(job.handoffStatus==='verified'||job.outcome==='written_and_verified')return view({...job,handoffSessionId:sessionId,handoffStatus:'already_bound'});
       const history=Array.isArray(job.history)?job.history:[];
-      const next={...job,handoffSessionId:sessionId,handoffReferenceHash:referenceHash||job.referenceHash||null,handoffStatus:'bound',watch:false,history:[...history,{event:'conversation_transfer',fromTaskId:job.taskId||null,fromExecutionId:job.executionId||null,at:Date.now()}]};
+      const handoffVersion='v1-'+Date.now().toString(36);
+      const next={...job,handoffSessionId:sessionId,handoffVersion,handoffReferenceHash:referenceHash||job.referenceHash||null,handoffStatus:'bound',watch:false,history:[...history,{event:'conversation_transfer',fromTaskId:job.taskId||null,fromExecutionId:job.executionId||null,toSessionId:sessionId,at:Date.now()}]};
       const timerId=timers.get(key(job));if(timerId){cancelTimer(timerId);timers.delete(key(job));}
       return view(save(next));
     });
   }
-  return { accept, inspect, inspectAgent, bindConversation, reviewPartial, loadTargets, retry, restore, stop, destinations, batchAccept, batchProgress };
+  function requireCurrentBinding(route,{sessionId,accountId,handoffVersion}={}) {
+    if(typeof sessionId!=='string'||!sessionId)fail('CINDY_BINDING_SESSION_REQUIRED','缺少可信宿主会话。');
+    const job=saved(route);if(!job||job.handoffSessionId!==sessionId||(handoffVersion&&job.handoffVersion!==handoffVersion)||(accountId&&job.accountId!==accountId))fail('CINDY_BINDING_MISMATCH','当前会话不属于这条现行承接。');
+    return view(job);
+  }
+  return { accept, inspect, inspectAgent, bindConversation, requireCurrentBinding, reviewPartial, loadTargets, retry, restore, stop, destinations, batchAccept, batchProgress };
 }
 
 if (typeof module !== 'undefined') module.exports = { createClaims };

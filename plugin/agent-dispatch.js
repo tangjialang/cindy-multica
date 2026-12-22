@@ -120,9 +120,24 @@ function createAgentDispatch({host,worker,loadClaims}) {
     const bound=await service.bindConversation(scope.route,{sessionId:session,referenceHash:match[1].toLowerCase()});
     return {outcome:'existing_binding',issue:scope.issue,identity:scope.identity,cindy:bound,next:['submitted','pending','delivery_uncertain'].includes(bound.outcome)?'原任务已转由新对话接续，等待可信终态后继续。':'请核对原承接记录，不要重新派发。'};
   }
+  async function verifyBoundSession(args,context,callId,service){
+    const session=context?.session_id;
+    if(typeof session!=='string'||!session)invalid('SESSION_REQUIRED','请在当前 Cindy 对话中操作。');
+    const routeArgs={issue:args.issue,workspace:args.workspace,instance:args.instance,referenceHash:args.referenceHash};
+    const scope=await locate(routeArgs,callId);
+    if(scope.choice)return scope.choice;
+    let record;try{record=await service.requireCurrentBinding(scope.route,{sessionId:session,accountId:scope.accountId});}catch(error){console.log('binding error',error.code,error.message);return {outcome:'session_not_bound',issue:scope.issue,identity:scope.identity,next:'当前对话不是该工单的承接对话，不能冒用原承接。'};}
+    return {outcome:'bound_session',issue:scope.issue,identity:scope.identity,cindy:record};
+  }
   return async function handle(tool,args,context,callId) {
     if(tool==='consume_conversation_transfer'){
       const service=await loadClaims();return consumeTransfer(args,context,callId,service);
+    }
+    if(tool==='preview_bound_agent_review'){
+      const service=await loadClaims();
+      const bound=await verifyBoundSession(args,context,callId,service);
+      if(bound.outcome!=='bound_session')return bound;
+      return {outcome:'bound_session',issue:bound.issue,identity:bound.identity,cindy:bound.cindy,scope:'当前承接对话',effect:'当前承接对话已核验，不发送评论、不创建任务、不修改工单状态。'};
     }
     const preview=tool==='preview_cindy_dispatch', confirm=tool==='confirm_cindy_dispatch';
     const allowed=confirm?['previewId']:['issue','workspace','instance','referenceHash','handoffTemplate','teamVisible',...(preview?['targetKind','targetName','targetRef']:[])];

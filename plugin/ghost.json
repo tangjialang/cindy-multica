@@ -12,8 +12,8 @@
   "sessionContext": true,
   "routineEvents": {"events":[{"type":"multica.status.changed","name":"Multica 状态变化","fields":["workspaceId","issueId","status","statusCategory","executionId","requestKey"]}]},
   "command": "multica-bridge",
-  "version": "0.16.26",
-  "releaseNotes": "合入引用分页、附件延迟绑定、自动对话交接和关系安全补丁，统一完成隔离回归与可审计交付。",
+  "version": "0.16.27",
+  "releaseNotes": "统一当前承接对话校验接口，补齐切换后绑定读回、重启保持和旧会话迟到隔离。",
   "whenToUse": "Multica 工单查询、看板、负责人、Cindy 派单与回写状态、按名称预览并确认派到项目新任务、已有对话或伙伴、CLI 登录和更新。群聊由 Cindy 原生对话管理。",
   "launch": "resident",
   "fs": true,
@@ -80,6 +80,11 @@
       "parameters":{"type":"object","additionalProperties":false,"required":["text","issue","workspace"],"properties":{"text":{"type":"string","maxLength":4000},"issue":{"type":"string"},"workspace":{"type":"string"},"instance":{"type":"string"}}}
     },
     {
+      "name":"preview_bound_agent_review",
+      "description":"只读核对当前可信承接对话是否绑定指定工单。普通对话和开启协同的同一对话均按宿主 sessionId 与现行承接记录验证，不创建任务、不派单、不改工单状态。",
+      "parameters":{"type":"object","additionalProperties":false,"required":["issue","workspace"],"properties":{"issue":{"type":"string"},"workspace":{"type":"string"},"instance":{"type":"string"},"referenceHash":{"type":"string","maxLength":64}}}
+    },
+    {
       "name":"preview_multica_relation",
       "description":"只读查看同工作区工单的父链、当前节点、全部可读子项、状态、证据和阻塞。分页不全或关系循环会明确标记。",
       "parameters":{"type":"object","additionalProperties":false,"required":["workspace","issue"],"properties":{"workspace":{"type":"string"},"issue":{"type":"string"},"maxPages":{"type":"integer","minimum":1,"maximum":20}}}
@@ -87,12 +92,12 @@
     {
       "name":"preview_multica_updates",
       "description":"只读预览关系快照上的逐项子工单状态更新。不会写入。父工单仅在所有必需子项读回通过后才有资格更新。",
-      "parameters":{"type":"object","additionalProperties":false,"required":["workspace","issue","updates"],"properties":{"workspace":{"type":"string"},"issue":{"type":"string"},"updates":{"type":"array","maxItems":100,"items":{"type":"object","additionalProperties":false,"required":["issueId","status"],"properties":{"issueId":{"type":"string"},"status":{"type":"string"}}}},"parentStatus":{"type":"string"}}}
+      "parameters":{"type":"object","additionalProperties":false,"required":["workspace","issue","updates"],"properties":{"workspace":{"type":"string"},"issue":{"type":"string"},"updates":{"type":"array","maxItems":100,"items":{"type":"object","additionalProperties":false,"required":["issueId","status"],"properties":{"issueId":{"type":"string"},"status":{"type":"string"}}}},"parentStatus":{"type":"string"},"parentAcceptance":{"type":"string","enum":["confirmed"]}}}
     },
     {
       "name":"confirm_multica_updates",
       "description":"用户明确批准后逐项更新子工单并读回。只有全部必需子项成功才更新父工单，失败项独立保留。",
-      "parameters":{"type":"object","additionalProperties":false,"required":["workspace","issue","updates","snapshot","accountHash"],"properties":{"workspace":{"type":"string"},"issue":{"type":"string"},"updates":{"type":"array","maxItems":100,"items":{"type":"object","required":["issueId","status"],"properties":{"issueId":{"type":"string"},"status":{"type":"string"}}}},"snapshot":{"type":"string"},"accountHash":{"type":"string"},"parentStatus":{"type":"string"}}}
+      "parameters":{"type":"object","additionalProperties":false,"required":["workspace","issue","updates","snapshot","accountHash"],"properties":{"workspace":{"type":"string"},"issue":{"type":"string"},"updates":{"type":"array","maxItems":100,"items":{"type":"object","additionalProperties":false,"required":["issueId","status"],"properties":{"issueId":{"type":"string"},"status":{"type":"string"}}}},"snapshot":{"type":"string"},"accountHash":{"type":"string"},"parentStatus":{"type":"string"},"parentAcceptance":{"type":"string","enum":["confirmed"]}}}
     },
     {
       "name": "list_issues",
