@@ -1,3 +1,7 @@
+## 0.16.30 candidate
+
+- Added explicit first-conversation takeover and one-time board transfer credentials. Ordinary references remain read-only, and the handoff path rechecks trusted session, account, instance, workspace, issue and reference before persistence.
+
 ## 0.16.29 candidate
 
 - Matched the proven Magpie popup container hints with an explicit initial height, border preference and visible static load/error stage for the global picker.

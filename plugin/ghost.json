@@ -2,25 +2,25 @@
   "schemaVersion": 3,
   "minCindyVersion": "0.1.180",
   "id": "multica-bridge",
-  "name": "Multica 看板",
+  "name": "Multica 鐪嬫澘",
   "icon": "board-icon.png",
   "readme": {"en": "INTRO.en.md", "zh-CN": "INTRO.zh-CN.md"},
   "network": {"hosts":["api.github.com","github.com","release-assets.githubusercontent.com","objects.githubusercontent.com"]},
-  "description": "在 Cindy 侧栏查看 Multica 个人与团队工单、阅读文档、确认派单并跟踪结果。第三方 Windows 插件，支持云端和自建服务。欢迎通过介绍页的 GitHub 链接反馈问题、参与开发。",
-  "whenToUse": "Multica 工单查询、看板、负责人、Cindy 派单与回写状态、按名称预览并确认派到项目新任务、已有对话或伙伴、群聊与原话题回写、CLI 登录和更新。",
-  "manual":{"items":[{"dir":"manual/dispatch","name":"dispatch","description":"从普通对话按工单编号和目标名称查询、预览、确认派单及核对结果。"}]},
+  "description": "鍦?Cindy 渚ф爮鏌ョ湅 Multica 涓汉涓庡洟闃熷伐鍗曘€侀槄璇绘枃妗ｃ€佺‘璁ゆ淳鍗曞苟璺熻釜缁撴灉銆傜涓夋柟 Windows 鎻掍欢锛屾敮鎸佷簯绔拰鑷缓鏈嶅姟銆傛杩庨€氳繃浠嬬粛椤电殑 GitHub 閾炬帴鍙嶉闂銆佸弬涓庡紑鍙戙€?,
+  "whenToUse": "Multica 宸ュ崟鏌ヨ銆佺湅鏉裤€佽礋璐ｄ汉銆丆indy 娲惧崟涓庡洖鍐欑姸鎬併€佹寜鍚嶇О棰勮骞剁‘璁ゆ淳鍒伴」鐩柊浠诲姟銆佸凡鏈夊璇濇垨浼欎即銆佺兢鑱婁笌鍘熻瘽棰樺洖鍐欍€丆LI 鐧诲綍鍜屾洿鏂般€?,
+  "manual":{"items":[{"dir":"manual/dispatch","name":"dispatch","description":"浠庢櫘閫氬璇濇寜宸ュ崟缂栧彿鍜岀洰鏍囧悕绉版煡璇€侀瑙堛€佺‘璁ゆ淳鍗曞強鏍稿缁撴灉銆?}]},
   "sessionContext": true,
-  "routineEvents": {"events":[{"type":"multica.status.changed","name":"Multica 状态变化","fields":["workspaceId","issueId","status","statusCategory","executionId","requestKey"]}]},
+  "routineEvents": {"events":[{"type":"multica.status.changed","name":"Multica 鐘舵€佸彉鍖?,"fields":["workspaceId","issueId","status","statusCategory","executionId","requestKey"]}]},
   "command": "multica-bridge",
-  "version": "0.16.29",
-  "releaseNotes": "对照 Magpie 弹窗资源补齐 initialHeight/prefersBorder，并增加静态首屏加载与失败诊断，保持 global 和 sessionContext。",
-  "whenToUse": "Multica 工单查询、看板、负责人、Cindy 派单与回写状态、按名称预览并确认派到项目新任务、已有对话或伙伴、CLI 登录和更新。群聊由 Cindy 原生对话管理。",
+  "version": "0.16.30",
+  "releaseNotes": "瀵圭収 Magpie 寮圭獥璧勬簮琛ラ綈 initialHeight/prefersBorder锛屽苟澧炲姞闈欐€侀灞忓姞杞戒笌澶辫触璇婃柇锛屼繚鎸?global 鍜?sessionContext銆?,
+  "whenToUse": "Multica 宸ュ崟鏌ヨ銆佺湅鏉裤€佽礋璐ｄ汉銆丆indy 娲惧崟涓庡洖鍐欑姸鎬併€佹寜鍚嶇О棰勮骞剁‘璁ゆ淳鍒伴」鐩柊浠诲姟銆佸凡鏈夊璇濇垨浼欎即銆丆LI 鐧诲綍鍜屾洿鏂般€傜兢鑱婄敱 Cindy 鍘熺敓瀵硅瘽绠＄悊銆?,
   "launch": "resident",
   "fs": true,
   "library": true,
   "confirm": true,
   "panel": {
-    "title": "Multica 看板",
+    "title": "Multica 鐪嬫澘",
     "html": "board/index.html",
     "position": "right"
   },
@@ -30,8 +30,8 @@
       "tools": {"reference_picker":{"visibility":["app"]}}
     },
     "host": {
-      "views": [{"id":"reference","title":"引用 Multica 工单","resourceUri":"ui://multica/reference","scope":"global"}],
-      "contributions": [{"id":"reference-picker","title":"引用工单","position":"composer.toolbar","view":"reference","presentation":"popover"}],
+      "views": [{"id":"reference","title":"寮曠敤 Multica 宸ュ崟","resourceUri":"ui://multica/reference","scope":"global"}],
+      "contributions": [{"id":"reference-picker","title":"寮曠敤宸ュ崟","position":"composer.toolbar","view":"reference","presentation":"popover"}],
       "capabilities": ["draft"]
     }
   },
@@ -40,7 +40,7 @@
   "tools": [
     {
       "name":"reference_picker",
-      "description":"仅供工单选择器按需读取可引用的工单。不会发送、派单或写回。",
+      "description":"浠呬緵宸ュ崟閫夋嫨鍣ㄦ寜闇€璇诲彇鍙紩鐢ㄧ殑宸ュ崟銆備笉浼氬彂閫併€佹淳鍗曟垨鍐欏洖銆?,
       "parameters":{"type":"object","additionalProperties":false,"properties":{
         "instance":{"type":"string","maxLength":64},"space":{"type":"string","maxLength":64},
         "query":{"type":"string","maxLength":100},"category":{"type":"string","maxLength":64},"selected":{"type":"string","maxLength":64},
@@ -49,70 +49,70 @@
     },
     {
       "name":"get_dispatch_status",
-      "description":"只读。通过 Multica CLI 查询账号、工作区及工单，核对同一工单的 Cindy 投递、执行和回写状态。按需读取已核实回写的评论。无发送、改派或写回。",
+      "description":"鍙銆傞€氳繃 Multica CLI 鏌ヨ璐﹀彿銆佸伐浣滃尯鍙婂伐鍗曪紝鏍稿鍚屼竴宸ュ崟鐨?Cindy 鎶曢€掋€佹墽琛屽拰鍥炲啓鐘舵€併€傛寜闇€璇诲彇宸叉牳瀹炲洖鍐欑殑璇勮銆傛棤鍙戦€併€佹敼娲炬垨鍐欏洖銆?,
       "parameters":{"type":"object","additionalProperties":false,"required":["issue"],"properties":{
-        "includeResult":{"type":"boolean","description":"用户要求查看结果正文时传 true，仅取本单已验证的结果评论，最多 4000 字。"},
-        "issue":{"type":"string","description":"工单编号，如 EX-12，或工单 UUID。"},
-        "workspace":{"type":"string","description":"工作区完整名称、短名或 UUID。"},
-        "instance":{"type":"string","description":"多实例时用户核对过的候选 instance。"},"referenceHash":{"type":"string","maxLength":64,"description":"看板或引用选择器生成的 opaque ref 标记。"}
+        "includeResult":{"type":"boolean","description":"鐢ㄦ埛瑕佹眰鏌ョ湅缁撴灉姝ｆ枃鏃朵紶 true锛屼粎鍙栨湰鍗曞凡楠岃瘉鐨勭粨鏋滆瘎璁猴紝鏈€澶?4000 瀛椼€?},
+        "issue":{"type":"string","description":"宸ュ崟缂栧彿锛屽 EX-12锛屾垨宸ュ崟 UUID銆?},
+        "workspace":{"type":"string","description":"宸ヤ綔鍖哄畬鏁村悕绉般€佺煭鍚嶆垨 UUID銆?},
+        "instance":{"type":"string","description":"澶氬疄渚嬫椂鐢ㄦ埛鏍稿杩囩殑鍊欓€?instance銆?},"referenceHash":{"type":"string","maxLength":64,"description":"鐪嬫澘鎴栧紩鐢ㄩ€夋嫨鍣ㄧ敓鎴愮殑 opaque ref 鏍囪銆?}
       }}
     },
     {
       "name":"preview_cindy_dispatch",
-      "description":"只读预览首次派单。通过 Multica CLI 读取账号、工作区、工单并复核 Cindy 本机目标。仅在内存创建 3 分钟有效的预览，不发送。",
+      "description":"鍙棰勮棣栨娲惧崟銆傞€氳繃 Multica CLI 璇诲彇璐﹀彿銆佸伐浣滃尯銆佸伐鍗曞苟澶嶆牳 Cindy 鏈満鐩爣銆備粎鍦ㄥ唴瀛樺垱寤?3 鍒嗛挓鏈夋晥鐨勯瑙堬紝涓嶅彂閫併€?,
       "parameters":{"type":"object","additionalProperties":false,"required":["issue","targetKind","targetName"],"properties":{
-        "issue":{"type":"string","description":"工单编号或 UUID。"},
-        "workspace":{"type":"string","description":"工作区完整名称、短名或 UUID。"},
-        "instance":{"type":"string","description":"多实例时用户核对过的候选 instance。"},"referenceHash":{"type":"string","maxLength":64,"description":"看板或引用选择器生成的 opaque ref 标记。"},"handoffTemplate":{"type":"string","maxLength":600,"description":"交给 Multica 智能体的 bounded 复核模板。"},"teamVisible":{"type":"boolean","description":"明确确认结果评论可见于当前工作区成员。"},
-        "targetKind":{"type":"string","enum":["project","task","partner","agent"],"description":"项目新任务、已有对话、伙伴或 Multica 智能体。"},
-        "targetName":{"type":"string","description":"Cindy 本机目标的完整名称。"},
-        "targetRef":{"type":"string","description":"重名时用户明确核对的候选引用。不确定请使用看板。"}
+        "issue":{"type":"string","description":"宸ュ崟缂栧彿鎴?UUID銆?},
+        "workspace":{"type":"string","description":"宸ヤ綔鍖哄畬鏁村悕绉般€佺煭鍚嶆垨 UUID銆?},
+        "instance":{"type":"string","description":"澶氬疄渚嬫椂鐢ㄦ埛鏍稿杩囩殑鍊欓€?instance銆?},"referenceHash":{"type":"string","maxLength":64,"description":"鐪嬫澘鎴栧紩鐢ㄩ€夋嫨鍣ㄧ敓鎴愮殑 opaque ref 鏍囪銆?},"handoffTemplate":{"type":"string","maxLength":600,"description":"浜ょ粰 Multica 鏅鸿兘浣撶殑 bounded 澶嶆牳妯℃澘銆?},"teamVisible":{"type":"boolean","description":"鏄庣‘纭缁撴灉璇勮鍙浜庡綋鍓嶅伐浣滃尯鎴愬憳銆?},
+        "targetKind":{"type":"string","enum":["project","task","partner","agent"],"description":"椤圭洰鏂颁换鍔°€佸凡鏈夊璇濄€佷紮浼存垨 Multica 鏅鸿兘浣撱€?},
+        "targetName":{"type":"string","description":"Cindy 鏈満鐩爣鐨勫畬鏁村悕绉般€?},
+        "targetRef":{"type":"string","description":"閲嶅悕鏃剁敤鎴锋槑纭牳瀵圭殑鍊欓€夊紩鐢ㄣ€備笉纭畾璇蜂娇鐢ㄧ湅鏉裤€?}
       }}
     },
     {
       "name":"confirm_cindy_dispatch",
-      "description":"仅在用户明确要求发送时调用。通过 Multica CLI 复查预览，需用户点击 Cindy 原生确认。发送标题和描述至指定本机项目新任务、对话或伙伴，保存本机承接记录，完成结果经 CLI 自动写回团队可见的原工单评论。不改负责人。",
-      "parameters":{"type":"object","additionalProperties":false,"required":["previewId"],"properties":{"previewId":{"type":"string","description":"当前对话刚核对的单次预览标识。"}}}
+      "description":"浠呭湪鐢ㄦ埛鏄庣‘瑕佹眰鍙戦€佹椂璋冪敤銆傞€氳繃 Multica CLI 澶嶆煡棰勮锛岄渶鐢ㄦ埛鐐瑰嚮 Cindy 鍘熺敓纭銆傚彂閫佹爣棰樺拰鎻忚堪鑷虫寚瀹氭湰鏈洪」鐩柊浠诲姟銆佸璇濇垨浼欎即锛屼繚瀛樻湰鏈烘壙鎺ヨ褰曪紝瀹屾垚缁撴灉缁?CLI 鑷姩鍐欏洖鍥㈤槦鍙鐨勫師宸ュ崟璇勮銆備笉鏀硅礋璐ｄ汉銆?,
+      "parameters":{"type":"object","additionalProperties":false,"required":["previewId"],"properties":{"previewId":{"type":"string","description":"褰撳墠瀵硅瘽鍒氭牳瀵圭殑鍗曟棰勮鏍囪瘑銆?}}}
     },
     {
       "name":"consume_conversation_transfer",
-      "description":"在新 Cindy 对话只读消费「切换对话」交接内容。可信宿主上下文、当前账号、工作区、工单和 ref 标记会复核，命中原承接则复用，不创建新任务。",
-      "parameters":{"type":"object","additionalProperties":false,"required":["text","issue","workspace"],"properties":{"text":{"type":"string","maxLength":4000},"issue":{"type":"string"},"workspace":{"type":"string"},"instance":{"type":"string"}}}
+      "description":"Consumes a handoff only after the user explicitly asks to take over. For an unbound issue, explicit=true with an ordinary reference creates only the current trusted conversation binding. Existing bindings require a one-time CINDY-MULTICA-TRANSFER/v1 credential from the board. The tool rechecks session, account, instance, workspace, issue, source revision and ref before an atomic switch. Ordinary references and queries remain read-only.",
+      "parameters":{"type":"object","additionalProperties":false,"required":["text","issue","workspace"],"properties":{"text":{"type":"string","maxLength":4000},"issue":{"type":"string"},"workspace":{"type":"string"},"instance":{"type":"string"},"explicit":{"type":"boolean","description":"Set true only when the user explicitly asks to take over in this trusted Cindy conversation."}}}
     },
     {
       "name":"preview_bound_agent_review",
-      "description":"只读核对当前可信承接对话是否绑定指定工单。普通对话和开启协同的同一对话均按宿主 sessionId 与现行承接记录验证，不创建任务、不派单、不改工单状态。",
+      "description":"鍙鏍稿褰撳墠鍙俊鎵挎帴瀵硅瘽鏄惁缁戝畾鎸囧畾宸ュ崟銆傛櫘閫氬璇濆拰寮€鍚崗鍚岀殑鍚屼竴瀵硅瘽鍧囨寜瀹夸富 sessionId 涓庣幇琛屾壙鎺ヨ褰曢獙璇侊紝涓嶅垱寤轰换鍔°€佷笉娲惧崟銆佷笉鏀瑰伐鍗曠姸鎬併€?,
       "parameters":{"type":"object","additionalProperties":false,"required":["issue","workspace"],"properties":{"issue":{"type":"string"},"workspace":{"type":"string"},"instance":{"type":"string"},"referenceHash":{"type":"string","maxLength":64}}}
     },
     {
       "name":"preview_multica_relation",
-      "description":"只读查看同工作区工单的父链、当前节点、全部可读子项、状态、证据和阻塞。分页不全或关系循环会明确标记。",
+      "description":"鍙鏌ョ湅鍚屽伐浣滃尯宸ュ崟鐨勭埗閾俱€佸綋鍓嶈妭鐐广€佸叏閮ㄥ彲璇诲瓙椤广€佺姸鎬併€佽瘉鎹拰闃诲銆傚垎椤典笉鍏ㄦ垨鍏崇郴寰幆浼氭槑纭爣璁般€?,
       "parameters":{"type":"object","additionalProperties":false,"required":["workspace","issue"],"properties":{"workspace":{"type":"string"},"issue":{"type":"string"},"maxPages":{"type":"integer","minimum":1,"maximum":20}}}
     },
     {
       "name":"preview_multica_updates",
-      "description":"只读预览关系快照上的逐项子工单状态更新。不会写入。父工单仅在所有必需子项读回通过后才有资格更新。",
+      "description":"鍙棰勮鍏崇郴蹇収涓婄殑閫愰」瀛愬伐鍗曠姸鎬佹洿鏂般€備笉浼氬啓鍏ャ€傜埗宸ュ崟浠呭湪鎵€鏈夊繀闇€瀛愰」璇诲洖閫氳繃鍚庢墠鏈夎祫鏍兼洿鏂般€?,
       "parameters":{"type":"object","additionalProperties":false,"required":["workspace","issue","updates"],"properties":{"workspace":{"type":"string"},"issue":{"type":"string"},"updates":{"type":"array","maxItems":100,"items":{"type":"object","additionalProperties":false,"required":["issueId","status"],"properties":{"issueId":{"type":"string"},"status":{"type":"string"}}}},"parentStatus":{"type":"string"},"parentAcceptance":{"type":"string","enum":["confirmed"]}}}
     },
     {
       "name":"confirm_multica_updates",
-      "description":"用户明确批准后逐项更新子工单并读回。只有全部必需子项成功才更新父工单，失败项独立保留。",
+      "description":"鐢ㄦ埛鏄庣‘鎵瑰噯鍚庨€愰」鏇存柊瀛愬伐鍗曞苟璇诲洖銆傚彧鏈夊叏閮ㄥ繀闇€瀛愰」鎴愬姛鎵嶆洿鏂扮埗宸ュ崟锛屽け璐ラ」鐙珛淇濈暀銆?,
       "parameters":{"type":"object","additionalProperties":false,"required":["workspace","issue","updates","snapshot","accountHash"],"properties":{"workspace":{"type":"string"},"issue":{"type":"string"},"updates":{"type":"array","maxItems":100,"items":{"type":"object","additionalProperties":false,"required":["issueId","status"],"properties":{"issueId":{"type":"string"},"status":{"type":"string"}}}},"snapshot":{"type":"string"},"accountHash":{"type":"string"},"parentStatus":{"type":"string"},"parentAcceptance":{"type":"string","enum":["confirmed"]}}}
     },
     {
       "name": "list_issues",
-      "description": "列出 Multica 工作区的一页看板任务，返回任务编号、标题、状态和下一页偏移量。多个工作区且未指定时返回可选工作区。",
+      "description": "鍒楀嚭 Multica 宸ヤ綔鍖虹殑涓€椤电湅鏉夸换鍔★紝杩斿洖浠诲姟缂栧彿銆佹爣棰樸€佺姸鎬佸拰涓嬩竴椤靛亸绉婚噺銆傚涓伐浣滃尯涓旀湭鎸囧畾鏃惰繑鍥炲彲閫夊伐浣滃尯銆?,
       "parameters": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
           "workspaceId": {
             "type": "string",
-            "description": "Multica 工作区 UUID。账号仅有一个工作区时可省略。"
+            "description": "Multica 宸ヤ綔鍖?UUID銆傝处鍙蜂粎鏈変竴涓伐浣滃尯鏃跺彲鐪佺暐銆?
           },
           "status": {
             "type": "string",
-            "description": "状态键，如 backlog、todo、in_progress、in_review、done、blocked、cancelled。自定义状态传工作区中的状态键。"
+            "description": "鐘舵€侀敭锛屽 backlog銆乼odo銆乮n_progress銆乮n_review銆乨one銆乥locked銆乧ancelled銆傝嚜瀹氫箟鐘舵€佷紶宸ヤ綔鍖轰腑鐨勭姸鎬侀敭銆?
           },
           "category": {
             "type": "string",
@@ -123,13 +123,13 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 100,
-            "description": "每页条数，默认 20。"
+            "description": "姣忛〉鏉℃暟锛岄粯璁?20銆?
           },
           "offset": {
             "type": "integer",
             "minimum": 0,
             "maximum": 2147483647,
-            "description": "分页偏移量，首页为 0。"
+            "description": "鍒嗛〉鍋忕Щ閲忥紝棣栭〉涓?0銆?
           }
         },
         "required": []
@@ -137,18 +137,18 @@
     },
     {
       "name": "get_issue",
-      "description": "读取指定 Multica 任务的当前状态，可在更新结果不明确时查询。",
+      "description": "璇诲彇鎸囧畾 Multica 浠诲姟鐨勫綋鍓嶇姸鎬侊紝鍙湪鏇存柊缁撴灉涓嶆槑纭椂鏌ヨ銆?,
       "parameters": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
           "workspaceId": {
             "type": "string",
-            "description": "Multica 工作区 UUID。账号仅有一个工作区时可省略。"
+            "description": "Multica 宸ヤ綔鍖?UUID銆傝处鍙蜂粎鏈変竴涓伐浣滃尯鏃跺彲鐪佺暐銆?
           },
           "issue": {
             "type": "string",
-            "description": "任务编号（如 ABC-123）或完整 UUID。"
+            "description": "浠诲姟缂栧彿锛堝 ABC-123锛夋垨瀹屾暣 UUID銆?
           }
         },
         "required": [
@@ -158,20 +158,20 @@
     },
     {
       "name": "search_issues",
-      "description": "搜索 Multica 任务标题、描述和评论内容，返回任务摘要。编号搜索可能匹配其他前缀；如需读取准确编号请使用 get_issue。",
+      "description": "鎼滅储 Multica 浠诲姟鏍囬銆佹弿杩板拰璇勮鍐呭锛岃繑鍥炰换鍔℃憳瑕併€傜紪鍙锋悳绱㈠彲鑳藉尮閰嶅叾浠栧墠缂€锛涘闇€璇诲彇鍑嗙‘缂栧彿璇蜂娇鐢?get_issue銆?,
       "parameters": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
           "workspaceId": {
             "type": "string",
-            "description": "Multica 工作区 UUID。账号仅有一个工作区时可省略。"
+            "description": "Multica 宸ヤ綔鍖?UUID銆傝处鍙蜂粎鏈変竴涓伐浣滃尯鏃跺彲鐪佺暐銆?
           },
           "query": {
             "type": "string",
             "minLength": 1,
             "maxLength": 500,
-            "description": "标题、描述或评论中要查找的文字。"
+            "description": "鏍囬銆佹弿杩版垨璇勮涓鏌ユ壘鐨勬枃瀛椼€?
           },
           "category": {
             "type": "string",
@@ -182,11 +182,11 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 100,
-            "description": "最多返回的条数，默认 20。"
+            "description": "鏈€澶氳繑鍥炵殑鏉℃暟锛岄粯璁?20銆?
           },
           "includeClosed": {
             "type": "boolean",
-            "description": "是否包括已完成和已取消的任务，默认 false。"
+            "description": "鏄惁鍖呮嫭宸插畬鎴愬拰宸插彇娑堢殑浠诲姟锛岄粯璁?false銆?
           }
         },
         "required": [
@@ -196,22 +196,22 @@
     },
     {
       "name": "set_issue_status",
-      "description": "仅当用户明确要求修改指定任务的状态时调用。使用 --no-start 更新，并独立读回当前状态。只有 confirmed 为 true 才可报告状态已确认。",
+      "description": "浠呭綋鐢ㄦ埛鏄庣‘瑕佹眰淇敼鎸囧畾浠诲姟鐨勭姸鎬佹椂璋冪敤銆備娇鐢?--no-start 鏇存柊锛屽苟鐙珛璇诲洖褰撳墠鐘舵€併€傚彧鏈?confirmed 涓?true 鎵嶅彲鎶ュ憡鐘舵€佸凡纭銆?,
       "parameters": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
           "workspaceId": {
             "type": "string",
-            "description": "Multica 工作区 UUID。账号仅有一个工作区时可省略。"
+            "description": "Multica 宸ヤ綔鍖?UUID銆傝处鍙蜂粎鏈変竴涓伐浣滃尯鏃跺彲鐪佺暐銆?
           },
           "issue": {
             "type": "string",
-            "description": "任务编号（如 ABC-123）或完整 UUID。"
+            "description": "浠诲姟缂栧彿锛堝 ABC-123锛夋垨瀹屾暣 UUID銆?
           },
           "status": {
             "type": "string",
-            "description": "状态键，如 backlog、todo、in_progress、in_review、done、blocked、cancelled。自定义状态传工作区中的状态键。"
+            "description": "鐘舵€侀敭锛屽 backlog銆乼odo銆乮n_progress銆乮n_review銆乨one銆乥locked銆乧ancelled銆傝嚜瀹氫箟鐘舵€佷紶宸ヤ綔鍖轰腑鐨勭姸鎬侀敭銆?
           }
         },
         "required": [
@@ -222,27 +222,27 @@
     },
     {
       "name": "sync_dispatch",
-      "description": "仅在用户明确指定工作区、工单、标签和伙伴时检查。首次派发还需用户明确确认并设置 confirmed 为 true。用原配置再次检查，完成时按执行回执匹配当轮回复，写回同一任务的评论并读回。",
+      "description": "浠呭湪鐢ㄦ埛鏄庣‘鎸囧畾宸ヤ綔鍖恒€佸伐鍗曘€佹爣绛惧拰浼欎即鏃舵鏌ャ€傞娆℃淳鍙戣繕闇€鐢ㄦ埛鏄庣‘纭骞惰缃?confirmed 涓?true銆傜敤鍘熼厤缃啀娆℃鏌ワ紝瀹屾垚鏃舵寜鎵ц鍥炴墽鍖归厤褰撹疆鍥炲锛屽啓鍥炲悓涓€浠诲姟鐨勮瘎璁哄苟璇诲洖銆?,
       "parameters": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
           "workspaceId": {
             "type": "string",
-            "description": "用户明确指定且当前账号可访问的工作区 UUID。"
+            "description": "鐢ㄦ埛鏄庣‘鎸囧畾涓斿綋鍓嶈处鍙峰彲璁块棶鐨勫伐浣滃尯 UUID銆?
           },
           "issueId": {
             "type": "string",
-            "description": "明确配置的 Multica 任务 UUID。"
+            "description": "鏄庣‘閰嶇疆鐨?Multica 浠诲姟 UUID銆?
           },
-          "confirmed": {"type":"boolean","description":"仅在用户已确认本次派单时传 true。"},
+          "confirmed": {"type":"boolean","description":"浠呭湪鐢ㄦ埛宸茬‘璁ゆ湰娆℃淳鍗曟椂浼?true銆?},
           "labelId": {
             "type": "string",
-            "description": "约定为派单信号的 Multica 标签 UUID。"
+            "description": "绾﹀畾涓烘淳鍗曚俊鍙风殑 Multica 鏍囩 UUID銆?
           },
           "teammateId": {
             "type": "string",
-            "description": "明确配置的本机 Cindy 伙伴 ID。"
+            "description": "鏄庣‘閰嶇疆鐨勬湰鏈?Cindy 浼欎即 ID銆?
           }
         },
         "required": [
@@ -255,24 +255,24 @@
     },
     {
       "name": "create_issue",
-      "description": "按用户明确要求创建无负责人的 backlog 任务，并读回核对。",
+      "description": "鎸夌敤鎴锋槑纭姹傚垱寤烘棤璐熻矗浜虹殑 backlog 浠诲姟锛屽苟璇诲洖鏍稿銆?,
       "parameters": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
           "workspaceId": {
             "type": "string",
-            "description": "Multica 工作区 UUID。账号仅有一个工作区时可省略。"
+            "description": "Multica 宸ヤ綔鍖?UUID銆傝处鍙蜂粎鏈変竴涓伐浣滃尯鏃跺彲鐪佺暐銆?
           },
           "title": {
             "type": "string",
-            "description": "单行任务标题。",
+            "description": "鍗曡浠诲姟鏍囬銆?,
             "minLength": 1,
             "maxLength": 250
           },
           "description": {
             "type": "string",
-            "description": "任务描述，可以多行。",
+            "description": "浠诲姟鎻忚堪锛屽彲浠ュ琛屻€?,
             "maxLength": 16000
           }
         },
@@ -283,43 +283,43 @@
     },
     {
       "name": "update_issue",
-      "description": "按用户明确要求编辑任务标题、描述、状态或优先级，使用 --no-start 并独立读回。项目组只有在派单时获得明确字段授权后，才可调用此入口修改原工单状态或优先级。",
+      "description": "鎸夌敤鎴锋槑纭姹傜紪杈戜换鍔℃爣棰樸€佹弿杩般€佺姸鎬佹垨浼樺厛绾э紝浣跨敤 --no-start 骞剁嫭绔嬭鍥炪€傞」鐩粍鍙湁鍦ㄦ淳鍗曟椂鑾峰緱鏄庣‘瀛楁鎺堟潈鍚庯紝鎵嶅彲璋冪敤姝ゅ叆鍙ｄ慨鏀瑰師宸ュ崟鐘舵€佹垨浼樺厛绾с€?,
       "parameters": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
           "workspaceId": {
             "type": "string",
-            "description": "Multica 工作区 UUID。账号仅有一个工作区时可省略。"
+            "description": "Multica 宸ヤ綔鍖?UUID銆傝处鍙蜂粎鏈変竴涓伐浣滃尯鏃跺彲鐪佺暐銆?
           },
           "issue": {
             "type": "string",
-            "description": "任务编号或完整 UUID。"
+            "description": "浠诲姟缂栧彿鎴栧畬鏁?UUID銆?
           },
           "title": {
             "type": "string",
-            "description": "单行任务标题。",
+            "description": "鍗曡浠诲姟鏍囬銆?,
             "minLength": 1,
             "maxLength": 250
           },
           "description": {
             "type": "string",
-            "description": "任务描述，可以多行。",
+            "description": "浠诲姟鎻忚堪锛屽彲浠ュ琛屻€?,
             "maxLength": 16000
           },
           "descriptionRevision": {
             "type": "integer",
-            "description": "编辑所依据的描述版本。",
+            "description": "缂栬緫鎵€渚濇嵁鐨勬弿杩扮増鏈€?,
             "minimum": 0
           },
           "status": {
             "type": "string",
-            "description": "要写入的工作区状态键。"
+            "description": "瑕佸啓鍏ョ殑宸ヤ綔鍖虹姸鎬侀敭銆?
           },
           "priority": {
             "type": "string",
             "enum": ["none", "urgent", "high", "medium", "low"],
-            "description": "要写入的优先级。"
+            "description": "瑕佸啓鍏ョ殑浼樺厛绾с€?
           }
         },
         "required": [
@@ -329,25 +329,25 @@
     },
     {
       "name": "assign_issue",
-      "description": "设置或取消 Multica 负责人并读回，不会向 Cindy 派单。设置时使用 --no-start，且须使用已核实的成员、Agent 或小队 UUID。",
+      "description": "璁剧疆鎴栧彇娑?Multica 璐熻矗浜哄苟璇诲洖锛屼笉浼氬悜 Cindy 娲惧崟銆傝缃椂浣跨敤 --no-start锛屼笖椤讳娇鐢ㄥ凡鏍稿疄鐨勬垚鍛樸€丄gent 鎴栧皬闃?UUID銆?,
       "parameters": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
           "workspaceId": {
             "type": "string",
-            "description": "Multica 工作区 UUID。账号仅有一个工作区时可省略。"
+            "description": "Multica 宸ヤ綔鍖?UUID銆傝处鍙蜂粎鏈変竴涓伐浣滃尯鏃跺彲鐪佺暐銆?
           },
           "issue": {
             "type": "string",
-            "description": "任务编号或完整 UUID。"
+            "description": "浠诲姟缂栧彿鎴栧畬鏁?UUID銆?
           },
           "assigneeId": {
             "type": [
               "string",
               "null"
             ],
-            "description": "负责人 UUID。明确要求取消分配时传 null。"
+            "description": "璐熻矗浜?UUID銆傛槑纭姹傚彇娑堝垎閰嶆椂浼?null銆?
           }
         },
         "required": [
@@ -358,26 +358,26 @@
     },
     {
       "name": "list_issue_comments",
-      "description": "列出任务评论的根帖摘要，或读取指定讨论串的近期回复。",
+      "description": "鍒楀嚭浠诲姟璇勮鐨勬牴甯栨憳瑕侊紝鎴栬鍙栨寚瀹氳璁轰覆鐨勮繎鏈熷洖澶嶃€?,
       "parameters": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
           "workspaceId": {
             "type": "string",
-            "description": "Multica 工作区 UUID。账号仅有一个工作区时可省略。"
+            "description": "Multica 宸ヤ綔鍖?UUID銆傝处鍙蜂粎鏈変竴涓伐浣滃尯鏃跺彲鐪佺暐銆?
           },
           "issue": {
             "type": "string",
-            "description": "任务编号或完整 UUID。"
+            "description": "浠诲姟缂栧彿鎴栧畬鏁?UUID銆?
           },
           "threadId": {
             "type": "string",
-            "description": "讨论串评论 UUID。省略时列根帖摘要。"
+            "description": "璁ㄨ涓茶瘎璁?UUID銆傜渷鐣ユ椂鍒楁牴甯栨憳瑕併€?
           },
           "tail": {
             "type": "integer",
-            "description": "指定讨论串时返回的近期回复数。",
+            "description": "鎸囧畾璁ㄨ涓叉椂杩斿洖鐨勮繎鏈熷洖澶嶆暟銆?,
             "minimum": 0,
             "maximum": 25
           }
@@ -389,32 +389,32 @@
     },
     {
       "name": "add_issue_comment",
-      "description": "按用户明确要求发评论或回复，自动取消通知类提及并通过幂等键写入，随后读回确认。",
+      "description": "鎸夌敤鎴锋槑纭姹傚彂璇勮鎴栧洖澶嶏紝鑷姩鍙栨秷閫氱煡绫绘彁鍙婂苟閫氳繃骞傜瓑閿啓鍏ワ紝闅忓悗璇诲洖纭銆?,
       "parameters": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
           "workspaceId": {
             "type": "string",
-            "description": "Multica 工作区 UUID。账号仅有一个工作区时可省略。"
+            "description": "Multica 宸ヤ綔鍖?UUID銆傝处鍙蜂粎鏈変竴涓伐浣滃尯鏃跺彲鐪佺暐銆?
           },
           "issue": {
             "type": "string",
-            "description": "任务编号或完整 UUID。"
+            "description": "浠诲姟缂栧彿鎴栧畬鏁?UUID銆?
           },
           "text": {
             "type": "string",
-            "description": "评论正文。",
+            "description": "璇勮姝ｆ枃銆?,
             "minLength": 1,
             "maxLength": 8000
           },
           "parentId": {
             "type": "string",
-            "description": "要回复的评论 UUID。发新根帖时省略。"
+            "description": "瑕佸洖澶嶇殑璇勮 UUID銆傚彂鏂版牴甯栨椂鐪佺暐銆?
           },
           "requestId": {
             "type": "string",
-            "description": "用于区分用户明确要求的独立评论。同一次操作重试沿用原值。"
+            "description": "鐢ㄤ簬鍖哄垎鐢ㄦ埛鏄庣‘瑕佹眰鐨勭嫭绔嬭瘎璁恒€傚悓涓€娆℃搷浣滈噸璇曟部鐢ㄥ師鍊笺€?
           }
         },
         "required": [
@@ -425,7 +425,7 @@
     },
     {
       "name": "list_multica_catalog",
-      "description": "查询 Multica 资源目录。workspace 为账号下的工作区，member 为指定工作区的成员，返回用户 ID、姓名及角色。",
+      "description": "鏌ヨ Multica 璧勬簮鐩綍銆倃orkspace 涓鸿处鍙蜂笅鐨勫伐浣滃尯锛宮ember 涓烘寚瀹氬伐浣滃尯鐨勬垚鍛橈紝杩斿洖鐢ㄦ埛 ID銆佸鍚嶅強瑙掕壊銆?,
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -453,13 +453,13 @@
           },
           "workspaceId": {
             "type": "string",
-            "description": "Multica 工作区 UUID。账号仅有一个工作区时可省略。"
+            "description": "Multica 宸ヤ綔鍖?UUID銆傝处鍙蜂粎鏈変竴涓伐浣滃尯鏃跺彲鐪佺暐銆?
           },
           "limit": {
             "type": "integer",
             "minimum": 1,
             "maximum": 100,
-            "description": "最多返回的记录数。"
+            "description": "鏈€澶氳繑鍥炵殑璁板綍鏁般€?
           }
         },
         "required": [
@@ -469,18 +469,18 @@
     },
     {
       "name": "list_issue_runs",
-      "description": "读取指定 Multica 任务的运行历史。可限定为正在处理或排队的运行。",
+      "description": "璇诲彇鎸囧畾 Multica 浠诲姟鐨勮繍琛屽巻鍙层€傚彲闄愬畾涓烘鍦ㄥ鐞嗘垨鎺掗槦鐨勮繍琛屻€?,
       "parameters": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
           "workspaceId": {
             "type": "string",
-            "description": "Multica 工作区 UUID。账号仅有一个工作区时可省略。"
+            "description": "Multica 宸ヤ綔鍖?UUID銆傝处鍙蜂粎鏈変竴涓伐浣滃尯鏃跺彲鐪佺暐銆?
           },
           "issue": {
             "type": "string",
-            "description": "任务编号或完整 UUID。"
+            "description": "浠诲姟缂栧彿鎴栧畬鏁?UUID銆?
           },
           "active": {
             "type": "boolean"
@@ -489,7 +489,7 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 100,
-            "description": "最多返回的记录数。"
+            "description": "鏈€澶氳繑鍥炵殑璁板綍鏁般€?
           }
         },
         "required": [
@@ -499,14 +499,14 @@
     },
     {
       "name": "get_inbox_count",
-      "description": "读取指定 Multica 工作区的未读通知数量，不变更通知。",
+      "description": "璇诲彇鎸囧畾 Multica 宸ヤ綔鍖虹殑鏈閫氱煡鏁伴噺锛屼笉鍙樻洿閫氱煡銆?,
       "parameters": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
           "workspaceId": {
             "type": "string",
-            "description": "Multica 工作区 UUID。账号仅有一个工作区时可省略。"
+            "description": "Multica 宸ヤ綔鍖?UUID銆傝处鍙蜂粎鏈変竴涓伐浣滃尯鏃跺彲鐪佺暐銆?
           }
         },
         "required": []
@@ -514,12 +514,12 @@
     },
     {
       "name": "check_multica_cli_update",
-      "description": "读取本机 Multica CLI 版本并向 GitHub 查询官方最新稳定版，比较版本并返回匹配的下载地址。不下载、不安装。",
+      "description": "璇诲彇鏈満 Multica CLI 鐗堟湰骞跺悜 GitHub 鏌ヨ瀹樻柟鏈€鏂扮ǔ瀹氱増锛屾瘮杈冪増鏈苟杩斿洖鍖归厤鐨勪笅杞藉湴鍧€銆備笉涓嬭浇銆佷笉瀹夎銆?,
       "parameters": {"type":"object","properties":{},"additionalProperties":false,"required":[]}
     },
     {
       "name": "get_multica_version",
-      "description": "查看本机 Multica CLI 版本、构建和平台。",
+      "description": "鏌ョ湅鏈満 Multica CLI 鐗堟湰銆佹瀯寤哄拰骞冲彴銆?,
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -529,7 +529,7 @@
     },
     {
       "name": "get_multica_daemon_status",
-      "description": "查询当前桌面配置的本机 Multica Daemon 状态，不启动或停止进程。",
+      "description": "鏌ヨ褰撳墠妗岄潰閰嶇疆鐨勬湰鏈?Multica Daemon 鐘舵€侊紝涓嶅惎鍔ㄦ垨鍋滄杩涚▼銆?,
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -539,7 +539,7 @@
     },
     {
       "name": "get_multica_user_profile",
-      "description": "查看当前 Multica 登录账号的个人资料摘要，不包含邮箱。",
+      "description": "鏌ョ湅褰撳墠 Multica 鐧诲綍璐﹀彿鐨勪釜浜鸿祫鏂欐憳瑕侊紝涓嶅寘鍚偖绠便€?,
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -549,12 +549,12 @@
     },
     {
       "name": "get_multica_cli_onboarding",
-      "description": "检查本机 Multica CLI 来源、版本和认证状态，并返回官方发布页和授权指引。只读，不下载、不安装、不修改 PATH 或凭据。",
+      "description": "妫€鏌ユ湰鏈?Multica CLI 鏉ユ簮銆佺増鏈拰璁よ瘉鐘舵€侊紝骞惰繑鍥炲畼鏂瑰彂甯冮〉鍜屾巿鏉冩寚寮曘€傚彧璇伙紝涓嶄笅杞姐€佷笉瀹夎銆佷笉淇敼 PATH 鎴栧嚟鎹€?,
       "parameters": {"type":"object","additionalProperties":false,"properties":{},"required":[]}
     },
     {
       "name": "multica_cli_account",
-      "description": "查看 Multica CLI 登录状态和当前配置摘要，或取得登录、初始化、更新步骤。不会修改登录状态。",
+      "description": "鏌ョ湅 Multica CLI 鐧诲綍鐘舵€佸拰褰撳墠閰嶇疆鎽樿锛屾垨鍙栧緱鐧诲綍銆佸垵濮嬪寲銆佹洿鏂版楠ゃ€備笉浼氫慨鏀圭櫥褰曠姸鎬併€?,
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -577,14 +577,14 @@
     },
     {
       "name": "get_multica_chat_history",
-      "description": "尝试查看当前有权限的 Multica 聊天上下文。仅支持 Multica 提供的当前对话身份。",
+      "description": "灏濊瘯鏌ョ湅褰撳墠鏈夋潈闄愮殑 Multica 鑱婂ぉ涓婁笅鏂囥€備粎鏀寔 Multica 鎻愪緵鐨勫綋鍓嶅璇濊韩浠姐€?,
       "parameters": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
           "workspaceId": {
             "type": "string",
-            "description": "Multica 工作区 UUID。账号仅有一个工作区时可省略。"
+            "description": "Multica 宸ヤ綔鍖?UUID銆傝处鍙蜂粎鏈変竴涓伐浣滃尯鏃跺彲鐪佺暐銆?
           },
           "limit": {
             "type": "integer",
@@ -597,14 +597,14 @@
     },
     {
       "name": "list_multica_environments",
-      "description": "查询当前 Multica Daemon 任务的环境。没有 Daemon 任务上下文时返回说明。",
+      "description": "鏌ヨ褰撳墠 Multica Daemon 浠诲姟鐨勭幆澧冦€傛病鏈?Daemon 浠诲姟涓婁笅鏂囨椂杩斿洖璇存槑銆?,
       "parameters": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
           "workspaceId": {
             "type": "string",
-            "description": "Multica 工作区 UUID。账号仅有一个工作区时可省略。"
+            "description": "Multica 宸ヤ綔鍖?UUID銆傝处鍙蜂粎鏈変竴涓伐浣滃尯鏃跺彲鐪佺暐銆?
           }
         },
         "required": []
@@ -612,18 +612,18 @@
     },
     {
       "name": "download_multica_attachment",
-      "description": "通过附件 UUID 下载不超过 512 KiB 的附件。使用 ghost_call 顶层 save_dir 指定用户选定的保存目录。",
+      "description": "閫氳繃闄勪欢 UUID 涓嬭浇涓嶈秴杩?512 KiB 鐨勯檮浠躲€備娇鐢?ghost_call 椤跺眰 save_dir 鎸囧畾鐢ㄦ埛閫夊畾鐨勪繚瀛樼洰褰曘€?,
       "parameters": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
           "workspaceId": {
             "type": "string",
-            "description": "Multica 工作区 UUID。账号仅有一个工作区时可省略。"
+            "description": "Multica 宸ヤ綔鍖?UUID銆傝处鍙蜂粎鏈変竴涓伐浣滃尯鏃跺彲鐪佺暐銆?
           },
           "attachmentId": {
             "type": "string",
-            "description": "Multica 附件 UUID。"
+            "description": "Multica 闄勪欢 UUID銆?
           }
         },
         "required": [

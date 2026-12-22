@@ -6,12 +6,12 @@ const { createClaims } = require('../plugin/claim-service.js');
 
 async function fixture() {
   const route = { workspaceId: randomUUID(), issueId: randomUUID(), teammateId: 'bot_sample' };
-  const target = { kind: 'bot', id: route.teammateId, label: '测试伙伴' };
+  const target = { kind: 'bot', id: route.teammateId, label: '娴嬭瘯浼欎即' };
   const records = new Map(), timers = new Map(), writes = [], sends = [];
   const storage = { key: (n) => [...records.keys()][n], get length() { return records.size; },
     getItem: (k) => records.get(k) || null, setItem: (k,v) => records.set(k,v), removeItem: (k) => records.delete(k) };
   const api = { found:false }, caps = {delegation:{execution:true, receiptQuery:true, settled:true}};
-  const signal = { identifier:'EX-1', title:'题目', description:'任务正文', marked:false };
+  const signal = { identifier:'EX-1', title:'棰樼洰', description:'浠诲姟姝ｆ枃', marked:false };
   const state = { writable:true, uncertain:false, failWrite:false };
   const host = { host:{call:()=>{}}, targets:{capabilities:async()=>caps, list:async()=>({targets:[target]}),
     resolve:async()=>target, get:async()=>api, send:async(input)=>{
@@ -29,12 +29,12 @@ async function fixture() {
       if(method==='boardClaimIssue'||method==='dispatchSignal')return signal;
       assert.equal(method,'writeDispatchResult'); assert.equal(args.issueId,route.issueId);
       assert.equal(args.workspaceId,route.workspaceId); assert.equal(args.accountId,'original-account');
-      assert.equal(args.text,'匹配该回执的最终回复');assert.equal(args.executionId,api.executionId);
+      assert.equal(args.text,'鍖归厤璇ュ洖鎵х殑鏈€缁堝洖澶?);assert.equal(args.executionId,api.executionId);
       if(state.failWrite)throw Object.assign(new Error('unavailable'),{code:'MULTICA_CLI_FAILED'});
       writes.push(args); return {commentId:'one-comment'};
     }, readReply:async(task,msg,execution)=>{
       assert.equal(task,api.taskId); assert.equal(msg,'final-message'); assert.equal(execution,api.executionId);
-      return '匹配该回执的最终回复';
+      return '鍖归厤璇ュ洖鎵х殑鏈€缁堝洖澶?;
     } };
   return {route, api, state, sends, writes, service:createClaims(deps), restart:()=>createClaims(deps),
     finish:()=>Object.assign(api,{settled:true,result:{outcome:'completed',outputMessageId:'final-message'}}),
@@ -49,15 +49,43 @@ test('selection and legacy label reads do not dispatch; manual concurrent claims
   const [one,two]=await Promise.all([f.service.accept(f.route),f.service.accept(f.route)]);
   assert.equal(one.executionId,two.executionId);assert.equal(f.sends.length,1);
   assert.equal(f.sends[0].target.kind,'bot');
-  assert.equal(f.storage.getItem(f.storage.key(0)).includes('任务正文'),false);
+  assert.equal(f.storage.getItem(f.storage.key(0)).includes('浠诲姟姝ｆ枃'),false);
 });
 
 test('explicit conversation transfer binds the current session, stops old watcher and survives restart',async()=>{
   const f=await fixture();await f.service.accept(f.route);const ref='a'.repeat(64);
-  const bound=await f.service.bindConversation(f.route,{sessionId:'lead-session-B',referenceHash:ref});
+  const credential=await f.service.prepareConversationTransfer(f.route,{accountId:'original-account',referenceHash:ref});
+  const bound=await f.service.bindConversation(f.route,{sessionId:'lead-session-B',referenceHash:ref,transferToken:credential.token});
   assert.equal(bound.handoffSessionId,'lead-session-B');assert.equal(bound.handoffStatus,'bound');
   f.finish();await f.tick();assert.equal(f.writes.length,0);
   const recovered=f.restart().inspect(f.route);assert.equal((await recovered).handoffSessionId,'lead-session-B');
+  await assert.rejects(f.service.bindConversation(f.route,{sessionId:'lead-session-C',referenceHash:ref,transferToken:credential.token}),{code:'CINDY_TRANSFER_TOKEN_INVALID'});
+});
+
+test('conversation transfer credentials expire and are bound to the reference',async()=>{
+  const f=await fixture();await f.service.accept(f.route);const ref='f'.repeat(64);
+  const credential=await f.service.prepareConversationTransfer(f.route,{accountId:'original-account',referenceHash:ref,ttlMs:30000});
+  await assert.rejects(f.service.bindConversation(f.route,{sessionId:'new-session',referenceHash:'e'.repeat(64),transferToken:credential.token}),{code:'CINDY_TRANSFER_TOKEN_INVALID'});
+});
+
+test('a blank issue can be explicitly claimed by a new conversation without creating a task',async()=>{
+  const f=await fixture();const ref='b'.repeat(64);
+  const first=await f.service.bindConversation(f.route,{sessionId:'new-conversation-A',referenceHash:ref,explicit:true,accountId:'original-account'});
+  assert.equal(first.outcome,'handoff_bound');
+  assert.equal(first.mode,'conversation');
+  assert.equal(first.handoffSessionId,'new-conversation-A');
+  assert.equal(first.taskId,undefined);
+  assert.equal(first.executionId,undefined);
+  assert.match(first.requestKey,/^multica-/);
+  const duplicate=await f.service.bindConversation(f.route,{sessionId:'new-conversation-A',referenceHash:ref,explicit:true,accountId:'original-account'});
+  assert.equal(duplicate.handoffSessionId,'new-conversation-A');
+  assert.equal(duplicate.taskId,undefined);
+  assert.equal(duplicate.executionId,undefined);
+  assert.equal(duplicate.requestKey,first.requestKey);
+  assert.equal((await f.service.requireCurrentBinding(f.route,{sessionId:'new-conversation-A',accountId:'original-account'})).handoffSessionId,'new-conversation-A');
+  assert.throws(()=>f.service.requireCurrentBinding(f.route,{sessionId:'other-conversation',accountId:'original-account'}),{code:'CINDY_BINDING_MISMATCH'});
+  const restarted=f.restart();
+  assert.equal((await restarted.requireCurrentBinding(f.route,{sessionId:'new-conversation-A',accountId:'original-account'})).handoffSessionId,'new-conversation-A');
 });
 
 test('an accepted claim resumes after restart and verifies a single issue comment',async()=>{
