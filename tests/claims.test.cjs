@@ -52,6 +52,14 @@ test('selection and legacy label reads do not dispatch; manual concurrent claims
   assert.equal(f.storage.getItem(f.storage.key(0)).includes('任务正文'),false);
 });
 
+test('explicit conversation transfer binds the current session, stops old watcher and survives restart',async()=>{
+  const f=await fixture();await f.service.accept(f.route);const ref='a'.repeat(64);
+  const bound=await f.service.bindConversation(f.route,{sessionId:'lead-session-B',referenceHash:ref});
+  assert.equal(bound.handoffSessionId,'lead-session-B');assert.equal(bound.handoffStatus,'bound');
+  f.finish();await f.tick();assert.equal(f.writes.length,0);
+  const recovered=f.restart().inspect(f.route);assert.equal((await recovered).handoffSessionId,'lead-session-B');
+});
+
 test('an accepted claim resumes after restart and verifies a single issue comment',async()=>{
   const f=await fixture();await f.service.accept(f.route);f.service.stop();f.finish();
   const recovered=f.restart();recovered.restore();await f.tick();

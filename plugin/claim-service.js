@@ -111,8 +111,8 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
     }
   }
   function view(job) {
-    const { outcome, teammateId, teammateName, targetName, taskId, executionId, commentId, executionOutcome, deliveryStatus, errorCode, referenceHash, handoffAgentId, handoffAgentName, handoffStatus, handoffCommentId } = job;
-    return { mode: job.mode || 'partner', outcome, teammateId, teammateName, targetName, taskId, executionId, commentId, executionOutcome, deliveryStatus, errorCode, referenceHash, handoffAgentId, handoffAgentName, handoffStatus, handoffCommentId,
+    const { outcome, teammateId, teammateName, targetName, taskId, executionId, commentId, executionOutcome, deliveryStatus, errorCode, referenceHash, handoffAgentId, handoffAgentName, handoffStatus, handoffCommentId, handoffSessionId } = job;
+    return { mode: job.mode || 'partner', outcome, teammateId, teammateName, targetName, taskId, executionId, commentId, executionOutcome, deliveryStatus, errorCode, referenceHash, handoffAgentId, handoffAgentName, handoffStatus, handoffCommentId, handoffSessionId,
       resultEvidence:job.resultEvidence,writeStarted:job.writeStarted===true,legacyUncertain:job.legacyUncertain===true,
       writeEvidence:job.commentId?'verified':job.writeStarted?'attempted':job.writeUnknown?'unknown':job.writeStarted===false?'not_started':'unknown',
       partialReview:canReviewPartial(job),completedEvidence:job.completedEvidence===true,
@@ -505,6 +505,7 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
       return view(updated);
     }
     if (job?.mode === 'isolated') return view(job);
+    if (job?.handoffSessionId) return view(job);
     // A terminal local record already contains the verified execution and
     // writeback receipt. Re-querying the host target on every detail open only
     // adds latency and can make a completed task look like a live conversation.
@@ -671,7 +672,19 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
     if (!accountId) fail('MULTICA_ACCOUNT_CHANGED','请核对账号。');
     return locked(routeOf(route),()=>inspectFresh({...route,fresh:true},accountId));
   }
-  return { accept, inspect, inspectAgent, reviewPartial, loadTargets, retry, restore, stop, destinations, batchAccept, batchProgress };
+  function bindConversation(route,{sessionId,referenceHash}) {
+    if(typeof sessionId!=='string'||!sessionId||sessionId.length>300)fail('CINDY_TRANSFER_SESSION','新对话上下文无效。');
+    return locked(routeOf(route),async()=>{
+      const job=saved(route);if(!job)return {outcome:'transfer_unbound'};
+      if(job.handoffSessionId&&job.handoffSessionId!==sessionId)fail('CINDY_TRANSFER_CONFLICT','这条工单已绑定另一个 Cindy 对话。');
+      if(job.handoffStatus==='verified'||job.outcome==='written_and_verified')return view({...job,handoffSessionId:sessionId,handoffStatus:'already_bound'});
+      const history=Array.isArray(job.history)?job.history:[];
+      const next={...job,handoffSessionId:sessionId,handoffReferenceHash:referenceHash||job.referenceHash||null,handoffStatus:'bound',watch:false,history:[...history,{event:'conversation_transfer',fromTaskId:job.taskId||null,fromExecutionId:job.executionId||null,at:Date.now()}]};
+      const timerId=timers.get(key(job));if(timerId){cancelTimer(timerId);timers.delete(key(job));}
+      return view(save(next));
+    });
+  }
+  return { accept, inspect, inspectAgent, bindConversation, reviewPartial, loadTargets, retry, restore, stop, destinations, batchAccept, batchProgress };
 }
 
 if (typeof module !== 'undefined') module.exports = { createClaims };

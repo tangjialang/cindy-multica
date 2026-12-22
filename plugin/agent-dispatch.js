@@ -116,12 +116,9 @@ function createAgentDispatch({host,worker,loadClaims}) {
     const scope=await locate({issue:args.issue,workspace:args.workspace,instance:args.instance,referenceHash:match[1].toLowerCase()},callId);
     if(scope.choice)return scope.choice;
     const record=await service.inspectAgent(scope.route,scope.accountId);
-    if(record.outcome==='available'){
-      const legacy=await service.inspectAgent({...scope.route,referenceHash:undefined},scope.accountId).catch(()=>null);
-      if(legacy&&legacy.outcome!=='available')return {outcome:'existing_legacy_binding',issue:scope.issue,identity:scope.identity,cindy:legacy,next:'请查询原对话状态，交接内容本身不会新建任务。'};
-      return {outcome:'transfer_unbound',issue:scope.issue,identity:scope.identity,next:'当前工单没有可复用的承接记录，请回到原对话或看板明确确认一次。'};
-    }
-    return {outcome:'existing_binding',issue:scope.issue,identity:scope.identity,cindy:record,next:['submitted','pending','delivery_uncertain'].includes(record.outcome)?'原任务仍在处理，等待可信终态后继续。':'请核对原承接记录，不要重新派发。'};
+    if(record.outcome==='available')return {outcome:'transfer_unbound',issue:scope.issue,identity:scope.identity,next:'当前工单没有可复用的现行承接记录，请回到原对话或看板明确确认一次。'};
+    const bound=await service.bindConversation(scope.route,{sessionId:session,referenceHash:match[1].toLowerCase()});
+    return {outcome:'existing_binding',issue:scope.issue,identity:scope.identity,cindy:bound,next:['submitted','pending','delivery_uncertain'].includes(bound.outcome)?'原任务已转由新对话接续，等待可信终态后继续。':'请核对原承接记录，不要重新派发。'};
   }
   return async function handle(tool,args,context,callId) {
     if(tool==='consume_conversation_transfer'){
