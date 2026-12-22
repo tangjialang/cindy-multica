@@ -118,7 +118,7 @@ async function worker(method, params, callId) {
 const boardChannel = new BroadcastChannel('multica-bridge-board');
 const boardReads = new Set(['boardRelease','boardOverview', 'boardWorkspaces', 'boardContext', 'boardPage', 'boardLoginStatus']);
 const readerMethods = new Set(['boardDetail','boardDiscussion','boardDocument','boardRelations']);
-const boardActions = new Set(['boardInstall','boardBeginLogin','boardClaim', 'boardRetryClaim', 'boardBatchClaim', 'openBoardIssue']);
+const boardActions = new Set(['boardInstall','boardBeginLogin','boardClaim', 'boardRetryClaim', 'boardBatchClaim', 'openBoardIssue', 'prepareConversationTransfer']);
 const pendingBoardReads = new Set();
 const writebackPreviews = new Map();
 const writebackReads = new Set(['boardWritebackOptions']);
@@ -317,6 +317,15 @@ boardChannel.onmessage = async ({ data }) => {
     else if (method === 'boardDestinations') result = await (await loadClaims()).destinations(params.workspaceId,params.fresh===true,params.progressive===true,params._boardProfile);
     else if (method === 'boardBatchClaim') result = await (await loadClaims()).batchAccept(params,guard);
     else if (method === 'boardBatchProgress') result = await (await loadClaims()).batchProgress(params);
+    else if (method === 'prepareConversationTransfer') {
+      if (!params?.workspaceId || !params?.issueId || typeof params.referenceHash !== 'string')
+        throw dispatchError('MULTICA_INVALID_REFERENCE', '缺少可核验的工单引用。');
+      await requireDispatchWorkspace(params.workspaceId, true, params._boardProfile);
+      const issue=await worker('boardDetail',{workspaceId:params.workspaceId,issueId:params.issueId,_boardProfile:params._boardProfile});
+      if (issue.referenceHash !== params.referenceHash) throw dispatchError('MULTICA_INVALID_REFERENCE','工单引用已变化，请刷新后重试。');
+      const parts=['请接手 Multica 工单 '+issue.identifier+'。','完整引用 [Multica · '+String(issue.identifier)+' · ref:'+params.referenceHash+']。','请先核对当前账号、工作区和已有承接状态，再决定下一步。不要重复创建任务。'];
+      result={text:parts.join('\n'),referenceHash:params.referenceHash};
+    }
     else result = await worker(method, params ?? {});
     if (method === 'boardOverview' && result.workspace) {
       const accountId = result.context?.self?.split('/')[1];
@@ -411,7 +420,7 @@ function loadClaims() {
 loadClaims().catch(() => {});
 
 const releases = 'https://github.com/multica-ai/multica/releases';
-const bridgeAgent='Cindy-Multica-Bridge/0.16.24';
+const bridgeAgent='Cindy-Multica-Bridge/0.16.26';
 function compareRelease(local, tag) {
   const version = /^v?(\d+)\.(\d+)\.(\d+)(-[\w.-]+)?(?:\+[\w.-]+)?$/;
   const a = version.exec(local), b = version.exec(tag);
@@ -551,7 +560,7 @@ cindy.onHostMessage(async (msg) => {
     await cindy.send({type:'tool-result',callId:msg.callId,ok:true,result});
     return;
   }
-  if (['get_dispatch_status','preview_cindy_dispatch','confirm_cindy_dispatch'].includes(msg.tool)) {
+  if (['get_dispatch_status','preview_cindy_dispatch','confirm_cindy_dispatch','consume_conversation_transfer'].includes(msg.tool)) {
     let reply;
     try {
       agentDispatch ??= loadClaimScript('/agent-dispatch.js').then(()=>createAgentDispatch({host:cindy,worker,loadClaims}))

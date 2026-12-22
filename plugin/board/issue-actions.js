@@ -153,6 +153,34 @@ const IssueActions = (() => {
       return button;
     }
 
+    async function copyConversationTransfer(result) {
+      const transfer = { ...route, referenceHash: result.referenceHash || issue.referenceHash,
+        requestKey: result.requestKey, taskId: result.taskId, executionId: result.executionId };
+      status.textContent = '正在准备可核验的交接内容…';
+      try {
+        const prepared = await BoardBridge.act('prepareConversationTransfer', transfer);
+        if (typeof prepared?.text !== 'string' || !prepared.text.trim()) throw Error('交接内容为空');
+        const field = node('textarea');
+        field.value = prepared.text;
+        field.readOnly = true;
+        field.rows = 4;
+        field.setAttribute('aria-label', '可发送的交接内容');
+        actions.append(field);
+        field.focus({preventScroll:true}); field.select();
+        let copied = false;
+        try { copied = document.execCommand?.('copy') === true; } catch {}
+        if (!copied && navigator.clipboard?.writeText) { await navigator.clipboard.writeText(prepared.text); copied = true; }
+        status.textContent = copied ? '已复制，在新对话粘贴并发送即可接手。原关联未改变。' : '复制失败，已选中交接内容，请按 Ctrl+C。未发送，原关联未改变。';
+        const again = addButton('重新复制交接内容', () => copyConversationTransfer(result));
+        again.focus({preventScroll:true});
+      } catch (error) {
+        status.textContent = error?.code === 'MULTICA_VIEW_CHANGED'
+          ? '看板已切换，请重新打开原工单后再试。原关联未改变。'
+          : '当前宿主暂不支持自动交接复制。请在新对话粘贴普通引用，原关联未改变。';
+        addButton('重新核对状态', () => load(true, result));
+      }
+    }
+
     function addDiagnostic(result) {
       const details=node('details','', 'dispatch-diagnostic');
       const preview=node('textarea');preview.readOnly=true;preview.rows=10;
@@ -250,6 +278,7 @@ const IssueActions = (() => {
       if (result.errorCode === 'MULTICA_INVALID_EDIT_POLICY') status.textContent += ' 项目组字段授权无效。';
       const retry=()=>run('boardRetryClaim',{...route,expectedKey:result.requestKey});
       if (result.outcome === 'task_submit_unconfirmed') addButton('核对并继续原任务', retry);
+      if (result.taskId || result.executionId || result.referenceHash) addButton('切换对话', () => copyConversationTransfer(result));
       if (result.canReassign) addButton('重新选择承接目标',()=>openPicker(result,true));
       if (['submitted','pending','delivery_uncertain'].includes(result.outcome)) {
         status.textContent+=' 如已停止，请在 Cindy 核对原对话后刷新。未收到结束回执前不能重派。';

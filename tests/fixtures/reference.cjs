@@ -25,7 +25,7 @@ module.exports=async function create(){
       command:async args=>{if(args.join(' ')!=='workspace list')throw Error();f.referenceCounters.workspace++;return f.allowed;},
       readIssue:async(key,w)=>rows(w).find(i=>i.identifier===key),
       operations:{
-        list_issues:async({workspaceId})=>{f.referenceCounters.issues++;return {issues:rows(workspaceId)};},
+        list_issues:async({workspaceId,offset=0,limit=20})=>{f.referenceCounters.issues++;const all=rows(workspaceId);return {issues:all.slice(offset,offset+limit),nextOffset:offset+limit<all.length?offset+limit:null};},
         search_issues:async({workspaceId,query})=>{f.referenceCounters.search++;return {issues:rows(workspaceId).filter(i=>i.title.includes(query))};}
       },
       statusDirectory:async()=>{f.referenceCounters.status++;return [{key:'todo',name:'Todo',category:'unstarted',color:'#159578'}];}

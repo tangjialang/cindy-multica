@@ -12,8 +12,8 @@
   "sessionContext": true,
   "routineEvents": {"events":[{"type":"multica.status.changed","name":"Multica 状态变化","fields":["workspaceId","issueId","status","statusCategory","executionId","requestKey"]}]},
   "command": "multica-bridge",
-  "version": "0.16.24",
-  "releaseNotes": "新增对话关系只读预览和逐项批准更新，按子工单证据独立读回，全部必需子项通过后才更新父工单。",
+  "version": "0.16.26",
+  "releaseNotes": "合入引用分页、附件延迟绑定、自动对话交接和关系安全补丁，统一完成隔离回归与可审计交付。",
   "whenToUse": "Multica 工单查询、看板、负责人、Cindy 派单与回写状态、按名称预览并确认派到项目新任务、已有对话或伙伴、CLI 登录和更新。群聊由 Cindy 原生对话管理。",
   "launch": "resident",
   "fs": true,
@@ -73,6 +73,11 @@
       "name":"confirm_cindy_dispatch",
       "description":"仅在用户明确要求发送时调用。通过 Multica CLI 复查预览，需用户点击 Cindy 原生确认。发送标题和描述至指定本机项目新任务、对话或伙伴，保存本机承接记录，完成结果经 CLI 自动写回团队可见的原工单评论。不改负责人。",
       "parameters":{"type":"object","additionalProperties":false,"required":["previewId"],"properties":{"previewId":{"type":"string","description":"当前对话刚核对的单次预览标识。"}}}
+    },
+    {
+      "name":"consume_conversation_transfer",
+      "description":"在新 Cindy 对话只读消费「切换对话」交接内容。可信宿主上下文、当前账号、工作区、工单和 ref 标记会复核，命中原承接则复用，不创建新任务。",
+      "parameters":{"type":"object","additionalProperties":false,"required":["text","issue","workspace"],"properties":{"text":{"type":"string","maxLength":4000},"issue":{"type":"string"},"workspace":{"type":"string"},"instance":{"type":"string"}}}
     },
     {
       "name":"preview_multica_relation",

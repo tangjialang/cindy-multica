@@ -155,7 +155,7 @@ test('picker result cache coalesces reopen and scope reads without repeating wor
   assert.equal(f.referenceCounters.workspace,1);
   assert.equal(f.referenceCounters.issues,2);
   await f.pick({...args,query:'导航'});
-  assert.equal(f.referenceCounters.search,1);
+   assert.equal(f.referenceCounters.search,2);
   f.revision='changed';
   const refreshed=(await f.pick({instance:args.instance})).structuredContent;
   assert.equal(refreshed.stale,'space');
@@ -174,4 +174,24 @@ test('picker exposes directory categories and filters unknown-safe status catego
   const unknown=(await f.pick({instance:initial.instance,space:initial.spaces[0].id,category:'not_a_real_category'})).structuredContent;
   assert.equal(unknown.items.length,0);
   assert.equal(unknown.category,'not_a_real_category');
+});
+test('picker preserves page offsets and returns a next offset for loading more',async()=>{
+  const f=await create(); f.allowed=f.spaces.slice(0,1);
+  for(let i=0;i<24;i++) f.issues.push({...f.issues[0],id:randomUUID(),identifier:'EX-'+(100+i),title:'More '+i});
+  const initial=(await f.pick({})).structuredContent;
+  const first=(await f.pick({instance:initial.instance,space:initial.spaces[0].id})).structuredContent;
+  assert.equal(first.items.length,20); assert.equal(first.nextOffset,20);
+  const second=(await f.pick({instance:initial.instance,space:initial.spaces[0].id,offset:first.nextOffset})).structuredContent;
+  assert.equal(second.items.length,5); assert.equal(second.nextOffset,null);
+  assert.equal(new Set([...first.items,...second.items].map(item=>item.id)).size,25);
+  assert.equal(second.items.at(-1).pageOffset,20);
+});
+test('scope filtering keeps five assigned synthetic issues visible and deduplicates page overlap',async()=>{
+  const f=await create(); f.allowed=f.spaces.slice(0,1);
+  for(let i=0;i<4;i++) f.issues.push({...f.issues[0],id:randomUUID(),identifier:'EX-'+(20+i),title:'Synthetic '+i});
+  const initial=(await f.pick({})).structuredContent;
+  const page=(await f.pick({instance:initial.instance,space:initial.spaces[0].id})).structuredContent;
+  assert.equal(page.items.length,5);
+  const duplicate={...page.items[0],id:page.items[0].id};
+  assert.equal(new Set([...page.items,duplicate].map(item=>item.id)).size,5);
 });

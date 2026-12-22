@@ -36,18 +36,44 @@ test('reference picker exposes safe scope tabs and keeps draft append host-bound
   assert.match(boardReference,/text\/plain/);
   assert.doesNotMatch(source,/navigator.clipboard.readText/);
 });
+test('claim display offers a non-dispatch conversation handoff with a copy fallback',()=>{
+  const actions=fs.readFileSync('plugin/board/issue-actions.js','utf8');
+  const bridge=fs.readFileSync('plugin/board/bridge.js','utf8');
+  const main=fs.readFileSync('plugin/main.js','utf8');
+  assert.match(actions,/prepareConversationTransfer/);
+  assert.match(actions,/已复制，在新对话粘贴并发送即可接手/);
+  assert.match(actions,/原关联未改变/);
+  assert.match(actions,/重新复制交接内容/);
+  assert.match(bridge,/prepareConversationTransfer/);
+  assert.match(main,/缺少可核验的工单引用/);
+  assert.match(main,/不要重复创建任务/);
+});
+test('reference picker waits for late task context and gives a bounded no-session message',()=>{
+  assert.match(source,/正在等待当前对话就绪/);
+  assert.match(source,/未授予草稿权限/);
+  assert.ok(source.includes('setTimeout(()=>{if(!ready'));
+  assert.match(source,/onhostcontextchanged=ctx=>/);
+  assert.match(source,/unmounted=true/);
+});
 test('reader delays unresolved attachment aliases until discussion metadata arrives',()=>{
   const reader=fs.readFileSync('plugin/board/reader.js','utf8');
   const discussion=fs.readFileSync('plugin/board/discussion.js','utf8');
   assert.match(reader,/reader-attachment-pending/);
   assert.match(reader,/pendingAttachment/);
-  assert.match(reader,/onUpdate\(settled\)\{resolvePending\(settled===true\)/);
+  assert.match(reader,/onUpdate\(settled\)\{discussionSettled \|\|= settled===true;resolvePending\(settled===true\)/);
   assert.match(discussion,/onUpdate\?\.\(mode!==['"]poll['"]\)/);
   assert.match(discussion,/onFailure\?\.\(\)/);
   const verifier=fs.readFileSync('scripts/verify-reader.cjs','utf8');
   assert.match(verifier,/reader-attachment-pending/);
   assert.match(verifier,/PRD_comment_attachment\.md/);
   assert.match(verifier,/locator\('\.reader-file'\)/);
+  assert.match(reader,/discussionSettled/);
+  assert.match(reader,/pendingAttachment\(id,label,id\)/);
+  assert.match(reader,/附件名称不唯一，无法安全关联/);
+  assert.match(reader,/已关联附件/);
+  assert.match(reader,/未找到此附件/);
+  assert.match(reader,/const scrollRoot=root.closest\('#detail'\) \|\| null/);
+  assert.match(reader,/function enqueueVisible()/);
 });
 
 test('routine event declaration stays host-bound and selected-agent submission remains read-only',()=>{

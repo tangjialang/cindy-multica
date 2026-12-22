@@ -1,3 +1,11 @@
+## 0.16.26 candidate
+
+- Integrated the paged reference, delayed attachment, trusted conversation transfer and hardened relation gate changes.
+
+## 0.16.25 candidate
+
+- Integrated trusted conversation-transfer consumption, relation safety hardening, and the reference/attachment companion changes.
+
 ## 0.16.24 candidate
 
 - Added conversation tools for relation-only previews and approved per-child updates. Parent updates require every required child to verify against the same relation and account snapshot.

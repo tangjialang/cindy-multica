@@ -14,8 +14,9 @@ function issueReference(ws, spaces, identifier, referenceHash) {
   }
   const suffix=/^[a-f0-9]{64}$/i.test(referenceHash||'')?' · ref:'+referenceHash.toLowerCase():'';
   const text='[Multica · '+slug+' · '+identifier+']'+suffix;
+  const displayText='[Multica · '+slug+' · '+identifier+']';
   button.draggable=true;
-  button.title=text+'\n点击复制或拖到支持纯文本的聊天输入框。不会发送。';
+  button.title='点击复制引用或拖到支持纯文本的聊天输入框。不会发送。';
   button.setAttribute('aria-label','复制引用 '+text);
   const ready=()=>button.isConnected && !button.closest('[hidden]') && !document.hidden;
   button.ondragstart=e=>{
@@ -31,7 +32,7 @@ function issueReference(ws, spaces, identifier, referenceHash) {
     box.className='reference-note';
     note.setAttribute('role','status');
     field.readOnly=true;
-    field.value=text;
+    field.value=displayText;
     field.setAttribute('aria-label','引用预览');
     close.type='button';
     close.textContent='关闭';
@@ -46,8 +47,8 @@ function issueReference(ws, spaces, identifier, referenceHash) {
     field.select();
     const manual=document.createElement('button');
     manual.type='button';
-    manual.textContent='Press Ctrl+C to copy';
-    manual.onclick=()=>{field.focus({preventScroll:true});field.select();note.textContent='Reference selected. Press Ctrl+C to copy.';};
+    manual.textContent='重新复制';
+    manual.onclick=()=>{field.focus({preventScroll:true});field.select();note.textContent='已选中引用，请按 Ctrl+C。';};
     try {
       let copied=false;
       try { copied=document.execCommand?.('copy')===true; } catch {}
@@ -56,9 +57,9 @@ function issueReference(ws, spaces, identifier, referenceHash) {
         await navigator.clipboard.writeText(text);
         copied=true;
       }
-      if(copied) note.textContent='Copied. Paste into the Cindy chat box, or drag the reference.';
+      if(copied) note.textContent='已复制，可粘贴到 Cindy 聊天框或直接拖动引用。';
     } catch {
-      note.textContent='Automatic copy unavailable. Select the reference and press Ctrl+C.';
+      note.textContent='自动复制不可用，已选中引用，请按 Ctrl+C。';
       box.append(manual);
     }
   };

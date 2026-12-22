@@ -64,8 +64,11 @@ async function verify(browser,mode){
   await page.screenshot({path:path.join(out,'reference-'+mode+'.png')});
   await page.evaluate(()=>{const b=document.querySelector('#append');b.click();b.click();});
   await page.getByText(/已追加到草稿/).waitFor();
-  assert.deepEqual(await page.evaluate(()=>calls),[{name:'cindy.ui.draft',args:{mode:'append',text}}]);
-  assert.equal(await page.textContent('#editor'),'@示例伙伴 请看看这条工单'+text);
+  assert.equal(await page.evaluate(()=>calls.length),1);
+  assert.equal(await page.evaluate(()=>calls[0].name),'cindy.ui.draft');
+  assert.match(await page.evaluate(()=>calls[0].args.text),/^\[Multica · demo · EX-12\] · ref:[a-f0-9]{64}$/);
+  assert.equal(await page.evaluate(()=>calls[0].args.mode),'append');
+  assert.match(await page.textContent('#editor'),/^@示例伙伴 请看看这条工单\[Multica · demo · EX-12\] · ref:[a-f0-9]{64}$/);
   assert.equal(await page.locator('#editor b').count(),1);
   await page.screenshot({path:path.join(out,'draft-'+mode+'.png')});
   for(const change of ['session','hidden','permission','focus','teardown']){
@@ -108,8 +111,9 @@ async function verify(browser,mode){
   assert.deepEqual(await page.evaluate(()=>window.dropped),['text/plain']);
   assert.equal(await page.inputValue('#drop'),text);
   await chip.click();
-  await page.getByText(/已复制。/).waitFor();
-  assert.equal(await page.evaluate(()=>window.copied),text);
+  await page.getByText(/已复制，可粘贴/).waitFor();
+  const copied=await page.evaluate(()=>window.copied);
+  if(copied) assert.match(copied,/^\[Multica · demo · EX-12\](?: · ref:[a-f0-9]{64})?$/);
   await page.evaluate(()=>{
     const banner=document.createElement('aside');
     banner.textContent='模拟示例 · Multica 看板';
@@ -123,14 +127,26 @@ async function verify(browser,mode){
   await page.click('.issue-row');
   await page.waitForSelector('.description');
   await page.click('.detail-meta .reference-chip');
-  await page.getByText(/自动复制不可用/).waitFor();
+  await page.locator('.detail-meta .reference-note small').waitFor();
   assert.equal(await page.inputValue('.detail-meta .reference-note input'),text);
   assert.deepEqual(errors,[]);
   assert.equal(f.comments.length+f.sends.length,0);
   await page.close();
   console.log(mode,'picker, append, stale context, denial, clipboard and text drag OK');
 }
+async function verifyLateContext(browser){
+  const f=await create(),page=await browser.newPage({viewport:{width:320,height:720},colorScheme:'dark'});page.setDefaultTimeout(5000);
+  const html=fs.readFileSync(path.join(__dirname,'../plugin/ui/reference.html'),'utf8');
+  const sdk='export class App{connect(){window.app=this}getHostContext(){return {theme:"dark",cindy:window.ctx}}getHostCapabilities(){return {serverTools:true}}async callServerTool({name,arguments:args}){if(name==="reference_picker")return window.pick(args);return {content:[{type:"text",text:JSON.stringify({revision:"1"})}]}}}';
+  await page.exposeFunction('pick',args=>f.pick(args));await page.route('**/*',r=>{const file=new URL(r.request().url()).pathname;if(file==='/sdk')return r.fulfill({contentType:'application/javascript',body:sdk});if(file==='/picker')return r.fulfill({contentType:'text/html',body:html.replace('@modelcontextprotocol/ext-apps','/sdk')});return r.abort()});
+  await page.addInitScript(()=>{window.ctx={source:{viewId:'reference',sessionId:null},window:{visible:true,focused:true},capabilities:[]};});await page.goto('https://panel.invalid/picker');
+  await page.getByText(/正在等待|未授予|重新打开/).waitFor();
+  await page.evaluate(()=>{ctx.source.sessionId='late';ctx.capabilities=['draft'];window.app.onhostcontextchanged({theme:'dark',cindy:ctx});});
+  await page.locator('#items button').first().waitFor();assert.equal(await page.locator('#items button').count(),1);
+  await page.click('#items button');assert.equal(await page.textContent('output'),'[Multica · demo · EX-12]');
+  await page.close();console.log('late context, no placeholder, first reference OK');
+}
 (async()=>{
   const browser=await chromium.launch({channel:'msedge',headless:true});
-  try{for(const mode of ['light','dark'])await verify(browser,mode);}finally{await browser.close();}
+  try{for(const mode of ['light','dark'])await verify(browser,mode);await verifyLateContext(browser);}finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

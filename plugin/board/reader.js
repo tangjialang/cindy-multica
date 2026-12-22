@@ -137,7 +137,7 @@ const IssueReader = (() => {
     const root=node('div','description');
     const route={workspaceId:ws.id,issueId:row.id,readId:crypto.randomUUID()};
     const original=safeUrl(ws.issuePrefix+encodeURIComponent(row.id));
-    let active=true, dialog, observer;
+    let active=true, dialog, observer, discussionSettled=false;
     const live=()=>active && current();
     const files=new Map();
     const deferred=new Map();
@@ -157,25 +157,28 @@ const IssueReader = (() => {
         attachmentPath(file?.markdownUrl)
       ].filter(Boolean))];
     }
-    function pendingAttachment(name,label) {
+    function pendingAttachment(name,label,id) {
       const box=node('span','reader-attachment-pending',label+'（正在关联附件…）');
       box.dataset.alias=name;
-      const list=deferred.get(name)||[];list.push({box,label});deferred.set(name,list);
+      const list=deferred.get(name)||[];list.push({box,label,id});deferred.set(name,list);
       return box;
     }
     function resolvePending(final=false) {
       for (const [name,items] of deferred) {
         const match=aliasesByName.get(name);
-        const unavailable=ambiguousAliases.has(name)||(final&&!match);
-        if (!match && !unavailable) continue;
+        let settled=false;
         for (const item of items) if (item.box.isConnected) {
-          const related=files.get(match?.file.id);
-          const replacement=match && related
-            ? (related.file.type.startsWith('image/') ? photo(related.file,item.label||related.file.name,match.commentId) : card(related.file,match.commentId))
-            : fallback(item.label+' attachment unavailable');
+          const byId=item.id && files.get(item.id);
+          const ambiguous=!byId && ambiguousAliases.has(name);
+          const related=byId || (match && files.get(match.file.id));
+          if (!related && !ambiguous && !final) continue;
+          settled=true;
+          const replacement=related
+            ? node('span','reader-repeat',(item.label||related.file.name)+'（已关联附件）')
+            : fallback(ambiguous ? item.label+'（附件名称不唯一，无法安全关联）' : item.label+'（未找到此附件）');
           item.box.replaceWith(replacement);
         }
-        deferred.delete(name);
+        if (settled && [...items].every(item=>!item.box.isConnected)) deferred.delete(name);
       }
     }
     function fallback(message) {
@@ -291,6 +294,7 @@ const IssueReader = (() => {
       };
       show(slides.indexOf(start));
     }
+    const scrollRoot=root.closest('#detail') || null;
     observer=new IntersectionObserver(entries=>{
       for (const entry of entries) if (pending.has(entry.target)) {
         const i=queue.indexOf(entry.target);
@@ -298,7 +302,22 @@ const IssueReader = (() => {
         else if(entry.isIntersecting && i<0)queue.push(entry.target);
       }
       drain();
-    },{rootMargin:'140px'});
+    },{root:scrollRoot,rootMargin:'140px'});
+    function enqueueVisible() {
+      const bounds=(scrollRoot || document.documentElement).getBoundingClientRect();
+      for (const box of root.querySelectorAll('.reader-photo')) {
+        if (!pending.has(box)) continue;
+        const rect=box.getBoundingClientRect();
+        if (rect.bottom>=bounds.top-140 && rect.top<=bounds.bottom+140 && !queue.includes(box)) queue.push(box);
+      }
+      drain();
+    }
+    scrollRoot?.addEventListener('scroll',enqueueVisible,{passive:true});
+    queueMicrotask(()=>{
+      if (!live()) return;
+      for (const box of root.querySelectorAll('.reader-photo')) observer.observe(box);
+      enqueueVisible();
+    });
     function photo(file,label,commentId) {
       if (!/^image\/(jpeg|png|gif|webp)$/.test(file.type)) return fallback(label+' · 暂不支持此图片格式。');
       if (file.bytes>524288) return fallback(label+' · 图片超过 512 KiB。');
@@ -363,7 +382,10 @@ const IssueReader = (() => {
       }
       function reference(id,label) {
         const file=remaining.get(id);
-        if (!file) return files.has(id)?node('span','reader-repeat',label):fallback(label+' · 未找到此附件。');
+        if (!file) {
+          if (!discussionSettled && !files.has(id)) return pendingAttachment(id,label,id);
+          return files.has(id)?node('span','reader-repeat',label):fallback(label+' · 未找到此附件。');
+        }
         remaining.delete(id);
         if (file.type.startsWith('image/')) return photo(file,label||file.name,commentId);
         return card(file,commentId);
@@ -394,7 +416,7 @@ const IssueReader = (() => {
     if (row.descriptionTruncated) root.append(fallback('描述较长，已显示部分内容。'));
     const discussion=node('section','reader-discussion');
     root.append(discussion);
-    const stop=mountDiscussion({container:discussion,route,live,fallback,threads,onUpdate(settled){resolvePending(settled===true);},onFailure(){resolvePending(true);},render(c){
+    const stop=mountDiscussion({container:discussion,route,live,fallback,threads,onUpdate(settled){discussionSettled ||= settled===true;resolvePending(settled===true);},onFailure(){discussionSettled=true;resolvePending(true);},render(c){
         const item=node('article','reader-comment');
         const meta=node('header','comment-byline');
         const kind=c.authorType;
@@ -412,7 +434,7 @@ const IssueReader = (() => {
         item.append(meta,section(c.content,c.attachments,c.id));
         return item;
     }});
-    return {root,dispose(){active=false;stop();observer.disconnect();queue.length=0;while(dialog) close();}};
+    return {root,dispose(){active=false;stop();scrollRoot?.removeEventListener('scroll',enqueueVisible);observer.disconnect();queue.length=0;while(dialog) close();}};
   }
   return {mount};
 })();

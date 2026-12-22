@@ -51,11 +51,12 @@ function cachedResult(cacheKey, ttl, read) {
 }
 
 module.exports = async function referencePicker(input) {
-  const { instance, space, query='', selected, scope='assigned', category } = input;
-  check(Object.keys(input).every(k=>['instance','space','query','selected','scope','category'].includes(k)));
+  const { instance, space, query='', selected, scope='assigned', category, offset=0 } = input;
+  check(Object.keys(input).every(k=>['instance','space','query','selected','scope','category','offset'].includes(k)));
   check(['assigned','created','team','all'].includes(scope));
   for (const k of [instance,space,selected]) check(k===undefined || (typeof k==='string' && /^[a-f0-9]{64}$/.test(k)));
   check(typeof query==='string' && query.length<=100 && !/[\p{Cc}\p{Cf}]/u.test(query));
+  check(Number.isSafeInteger(offset) && offset>=0);
   const requestedCategory=category===undefined?undefined:validateCategory(category);
   check(!space || instance);
   check(!selected || (space && validIssue(query)));
@@ -88,14 +89,21 @@ module.exports = async function referencePicker(input) {
       result.space = spaces[pos].id;
       const term = query.trim();
       const normalizedTerm = term.toLocaleLowerCase();
-      const resultKey = JSON.stringify([stamp, instances[index].id, result.space, scope, requestedCategory || '', normalizedTerm]);
+      const resultKey = JSON.stringify([stamp, instances[index].id, result.space, scope, requestedCategory || '', normalizedTerm, offset]);
       const ttl = term ? searchTtlMs : listTtlMs;
       const fetched = await cachedResult(resultKey, ttl, async () => {
         let more=false;
         let issues;
         if(validIssue(term)) issues=[await readIssue(term,workspaceId)];
         else if(term) issues=(await operations.search_issues({workspaceId,query:term,category:requestedCategory,includeClosed:true,limit:20})).issues;
-        else { const page=await operations.list_issues({workspaceId,category:requestedCategory,limit:20}); issues=page.issues; more=page.nextOffset!==null; }
+        let serverNextOffset=null;
+        if(validIssue(term)) issues=[await readIssue(term,workspaceId)];
+        else if(term) issues=(await operations.search_issues({workspaceId,query:term,category:requestedCategory,includeClosed:true,limit:20})).issues;
+        else { const page=await operations.list_issues({workspaceId,category:requestedCategory,limit:20,offset});
+          issues=Array.isArray(page?.issues)?page.issues:[];
+          serverNextOffset=page?.nextOffset;
+          more=serverNextOffset===null ? false : Number.isSafeInteger(serverNextOffset) && serverNextOffset>offset;
+        }
         let directory=[];
         let directoryAvailable=true;
         try { directory=await statusDirectory(workspaceId); } catch { directoryAvailable=false; }
@@ -105,9 +113,9 @@ module.exports = async function referencePicker(input) {
           const value=row?.statusCategory || row?.status_category || row?.category || row?.status?.category;
           if (typeof value==='string' && value) categories.set(value.toLowerCase(),{id:value,label:value});
         }
-        return {more,issues,categories:[...categories.values()],directoryAvailable};
+        return {more,nextOffset:more ? serverNextOffset : null,issues,categories:[...categories.values()],directoryAvailable};
       });
-      const {more,issues,categories,directoryAvailable}=fetched;
+      const {more,nextOffset,issues,categories,directoryAvailable}=fetched;
       const identity = (id,type,legacy) => (id === owner && (!type || type === 'member')) || legacy === 'member/'+owner;
       const inScope = row => {
         if (!row || scope === 'team' || scope === 'all') return Boolean(row);
@@ -119,6 +127,7 @@ module.exports = async function referencePicker(input) {
       result.categories = categories;
       result.statusDirectoryAvailable = directoryAvailable;
       result.more = more;
+      result.nextOffset = nextOffset;
       result.items = issues.filter(row=>{
         const value=row?.statusCategory || row?.status_category || row?.category || row?.status?.category;
         return validIssue(row?.identifier) && inScope(row) &&
@@ -136,6 +145,7 @@ module.exports = async function referencePicker(input) {
         workspaceHash:key('workspace',profile,owner,stamp,workspaceId),
         issueHash:key('issue',workspaceId,row.id),
         revisionHash:key('profile-revision',stamp),
+        pageOffset:offset,
         text:'[Multica · '+rows[pos].slug+' · '+row.identifier+'] · ref:'+key('reference',workspaceId,row.id,row.identifier)
         };
       });

@@ -109,7 +109,24 @@ function createAgentDispatch({host,worker,loadClaims}) {
       throw error;
     }
   }
+  async function consumeTransfer(args,context,callId,service){
+    const session=context?.session_id;if(typeof session!=='string'||!session)invalid('SESSION_REQUIRED','请在新的 Cindy 对话中发送交接内容。');
+    if(typeof args.text!=='string'||args.text.length>4000)invalid('INVALID_PARAMS','交接内容无效。');
+    const match=args.text.match(/(?:ref:)([a-f0-9]{64})/i);if(!match)invalid('TRANSFER_INVALID','交接内容缺少可核验的引用标记。');
+    const scope=await locate({issue:args.issue,workspace:args.workspace,instance:args.instance,referenceHash:match[1].toLowerCase()},callId);
+    if(scope.choice)return scope.choice;
+    const record=await service.inspectAgent(scope.route,scope.accountId);
+    if(record.outcome==='available'){
+      const legacy=await service.inspectAgent({...scope.route,referenceHash:undefined},scope.accountId).catch(()=>null);
+      if(legacy&&legacy.outcome!=='available')return {outcome:'existing_legacy_binding',issue:scope.issue,identity:scope.identity,cindy:legacy,next:'请查询原对话状态，交接内容本身不会新建任务。'};
+      return {outcome:'transfer_unbound',issue:scope.issue,identity:scope.identity,next:'当前工单没有可复用的承接记录，请回到原对话或看板明确确认一次。'};
+    }
+    return {outcome:'existing_binding',issue:scope.issue,identity:scope.identity,cindy:record,next:['submitted','pending','delivery_uncertain'].includes(record.outcome)?'原任务仍在处理，等待可信终态后继续。':'请核对原承接记录，不要重新派发。'};
+  }
   return async function handle(tool,args,context,callId) {
+    if(tool==='consume_conversation_transfer'){
+      const service=await loadClaims();return consumeTransfer(args,context,callId,service);
+    }
     const preview=tool==='preview_cindy_dispatch', confirm=tool==='confirm_cindy_dispatch';
     const allowed=confirm?['previewId']:['issue','workspace','instance','referenceHash','handoffTemplate','teamVisible',...(preview?['targetKind','targetName','targetRef']:[])];
     const includeResult=args.includeResult;

@@ -49,5 +49,5 @@ test('reference copy keeps a visible Ctrl+C action when both paths fail',async()
   const f=setup('throw');
   await f.button.onclick();
   const note=f.parent.children.find(node=>node.className==='reference-note');
-  assert.equal(note.children.some(node=>node.textContent==='Press Ctrl+C to copy'),true);
+  assert.equal(note.children.some(node=>node.textContent==='重新复制'),true);
 });
