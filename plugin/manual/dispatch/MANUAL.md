@@ -69,3 +69,6 @@ The result is separated into Cindy comment readback, attributable agent run, com
 ## 0.16.22 control theme
 
 Agent relay controls inherit the board foreground, panel background and border variables. Native option rendering is covered by isolated Edge checks in light and dark modes.
+
+## Relation preview and parent approval
+Ask for a read-only relation preview to see the parent chain, current issue, all paginated children, status evidence and blockers. Approve a specific update set once. Each child is updated and read back independently. The parent changes only when every required child is verified against the same account and relation snapshot. Partial pages, loops, permission errors, timeouts or concurrent edits stop the batch for manual review.

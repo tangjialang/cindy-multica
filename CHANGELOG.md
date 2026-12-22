@@ -1,3 +1,7 @@
+## 0.16.24 candidate
+
+- Added conversation tools for relation-only previews and approved per-child updates. Parent updates require every required child to verify against the same relation and account snapshot.
+
 ## 0.16.23 candidate
 
 - Fixed direct opening of a child issue so its parent branch loads the sibling children on first render. Path navigation remains separate from real child lists, with stable current visibility and explicit loading, empty, pagination and failure states.

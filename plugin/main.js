@@ -411,7 +411,7 @@ function loadClaims() {
 loadClaims().catch(() => {});
 
 const releases = 'https://github.com/multica-ai/multica/releases';
-const bridgeAgent='Cindy-Multica-Bridge/0.16.23';
+const bridgeAgent='Cindy-Multica-Bridge/0.16.24';
 function compareRelease(local, tag) {
   const version = /^v?(\d+)\.(\d+)\.(\d+)(-[\w.-]+)?(?:\+[\w.-]+)?$/;
   const a = version.exec(local), b = version.exec(tag);
@@ -565,6 +565,26 @@ cindy.onHostMessage(async (msg) => {
     }
     await cindy.send({type:'tool-result',callId:msg.callId,...reply});
     return;
+  }
+  if (['preview_multica_relation','get_multica_relation_status','preview_multica_updates','confirm_multica_updates'].includes(msg.tool)) {
+    let reply;
+    try {
+      if(!msg.callId||typeof args?.issue!=='string'||typeof args?.workspace!=='string')throw dispatchError('INVALID_PARAMS','请提供工作区和工单。');
+      const method=msg.tool==='preview_multica_relation'||msg.tool==='get_multica_relation_status'?'boardRelationOverview':msg.tool==='preview_multica_updates'?'previewRelationUpdates':'commitRelationUpdates';
+      if(msg.tool==='confirm_multica_updates'){
+        const answer=await cindy.confirm({body:'将按关系快照逐项更新子工单，并仅在全部必需子项读回通过后更新父工单？',confirmText:'批准逐项更新',cancelText:'取消'});
+        if(answer?.ok!==true||answer.confirmed!==true){reply={ok:true,result:{outcome:'cancelled'}};await cindy.send({type:'tool-result',callId:msg.callId,...reply});return;}
+      }
+      const spaces=await worker('boardWorkspaces',{fresh:true},msg.callId);const match=spaces.find(row=>row.name===args.workspace||row.slug===args.workspace||row.id===args.workspace);if(!match)throw dispatchError('MULTICA_WORKSPACE_REQUIRED','请核对工作区名称。');
+      const issueRead=await worker('get_issue',{workspaceId:match.id,issue:args.issue,_boardProfile:context?._boardProfile},msg.callId);const issue=issueRead.issue||issueRead;
+      if(!issue?.id)throw dispatchError('MULTICA_ISSUE_NOT_FOUND','找不到当前工单。');
+      const params={...args,workspaceId:match.id,issueId:issue.id,_boardProfile:context?._boardProfile};
+      if(msg.tool==='preview_multica_updates'||msg.tool==='confirm_multica_updates'){
+        params.updates=[];for(const update of args.updates||[]){const read=await worker('get_issue',{workspaceId:match.id,issue:update.issueId,_boardProfile:context?._boardProfile},msg.callId);const row=read.issue||read;if(!row?.id)throw dispatchError('MULTICA_ISSUE_NOT_FOUND','关系更新目标不存在。');params.updates.push({...update,issueId:row.id});}
+      }
+      reply={ok:true,result:await worker(method,params,msg.callId)};
+    } catch(error){reply={ok:false,errorCode:error.code||'RELATION_UNCONFIRMED',message:error.code?error.message:'关系读取或更新未确认。'};}
+    await cindy.send({type:'tool-result',callId:msg.callId,...reply});return;
   }
   if (msg.tool === 'check_multica_cli_update') {
     let reply;

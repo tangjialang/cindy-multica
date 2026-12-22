@@ -12,8 +12,8 @@
   "sessionContext": true,
   "routineEvents": {"events":[{"type":"multica.status.changed","name":"Multica 状态变化","fields":["workspaceId","issueId","status","statusCategory","executionId","requestKey"]}]},
   "command": "multica-bridge",
-  "version": "0.16.23",
-  "releaseNotes": "修复直接打开子工单时父任务同级 children 首屏不加载的问题，父链与当前节点保持可见并统一折叠、分页和失败状态。",
+  "version": "0.16.24",
+  "releaseNotes": "新增对话关系只读预览和逐项批准更新，按子工单证据独立读回，全部必需子项通过后才更新父工单。",
   "whenToUse": "Multica 工单查询、看板、负责人、Cindy 派单与回写状态、按名称预览并确认派到项目新任务、已有对话或伙伴、CLI 登录和更新。群聊由 Cindy 原生对话管理。",
   "launch": "resident",
   "fs": true,
@@ -73,6 +73,21 @@
       "name":"confirm_cindy_dispatch",
       "description":"仅在用户明确要求发送时调用。通过 Multica CLI 复查预览，需用户点击 Cindy 原生确认。发送标题和描述至指定本机项目新任务、对话或伙伴，保存本机承接记录，完成结果经 CLI 自动写回团队可见的原工单评论。不改负责人。",
       "parameters":{"type":"object","additionalProperties":false,"required":["previewId"],"properties":{"previewId":{"type":"string","description":"当前对话刚核对的单次预览标识。"}}}
+    },
+    {
+      "name":"preview_multica_relation",
+      "description":"只读查看同工作区工单的父链、当前节点、全部可读子项、状态、证据和阻塞。分页不全或关系循环会明确标记。",
+      "parameters":{"type":"object","additionalProperties":false,"required":["workspace","issue"],"properties":{"workspace":{"type":"string"},"issue":{"type":"string"},"maxPages":{"type":"integer","minimum":1,"maximum":20}}}
+    },
+    {
+      "name":"preview_multica_updates",
+      "description":"只读预览关系快照上的逐项子工单状态更新。不会写入。父工单仅在所有必需子项读回通过后才有资格更新。",
+      "parameters":{"type":"object","additionalProperties":false,"required":["workspace","issue","updates"],"properties":{"workspace":{"type":"string"},"issue":{"type":"string"},"updates":{"type":"array","maxItems":100,"items":{"type":"object","additionalProperties":false,"required":["issueId","status"],"properties":{"issueId":{"type":"string"},"status":{"type":"string"}}}},"parentStatus":{"type":"string"}}}
+    },
+    {
+      "name":"confirm_multica_updates",
+      "description":"用户明确批准后逐项更新子工单并读回。只有全部必需子项成功才更新父工单，失败项独立保留。",
+      "parameters":{"type":"object","additionalProperties":false,"required":["workspace","issue","updates","snapshot","accountHash"],"properties":{"workspace":{"type":"string"},"issue":{"type":"string"},"updates":{"type":"array","maxItems":100,"items":{"type":"object","required":["issueId","status"],"properties":{"issueId":{"type":"string"},"status":{"type":"string"}}}},"snapshot":{"type":"string"},"accountHash":{"type":"string"},"parentStatus":{"type":"string"}}}
     },
     {
       "name": "list_issues",
