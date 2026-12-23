@@ -1,6 +1,6 @@
 # Cindy 与 Multica 桌面端协作路线图
 
-本文记录 0.16.35 候选的智能体中转、回写边界及后续计划。各阶段以实际代码和宿主验收为准。
+本文记录 0.16.37 候选的智能体中转、回写边界及后续计划。各阶段以实际代码和宿主验收为准。
 
 ## 四种后续阶段
 
@@ -41,7 +41,7 @@
 
 ## 版本状态
 
-0.16.35 是开发候选。安装验收、GitHub 稳定标签、市场提审和上架各自需要核对。ROADMAP 中的阶段也不改变用户现有账号、配置、workspace、草稿或业务记录。
+0.16.37 是开发候选。安装验收、GitHub 稳定标签、市场提审和上架各自需要核对。ROADMAP 中的阶段也不改变用户现有账号、配置、workspace、草稿或业务记录。
 
 ## 0.16.29 官方 @智能体中转
 
@@ -119,3 +119,7 @@ The current trusted conversation now has a dedicated preview and native confirma
 ## 0.16.35 short-reference takeover
 
 Explicit first takeover accepts a trusted short citation without requiring the user to copy the canonical ref. The handler derives the ref from the authoritative issue read, while structured and text refs must match when supplied.
+
+## 0.16.36 compact browser evidence
+
+The browser scripts now verify complete clipboard payloads separately from success feedback, compact popup short-screen dimensions, and current board action labels without exposing raw refs in the success area.

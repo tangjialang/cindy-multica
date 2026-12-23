@@ -1,3 +1,11 @@
+## 0.16.37 candidate
+
+- Made the issue writeback panel AI-only with readback confirmation and clear pending/verified copy.
+
+## 0.16.36 candidate
+
+- Updated compact popup and browser regressions to validate complete virtual clipboard payloads and concise success feedback.
+
 ## 0.16.35 candidate
 
 - Allow explicit first takeover from a verified short reference while retaining strict canonical ref checks.

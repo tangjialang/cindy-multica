@@ -309,10 +309,15 @@ boardChannel.onmessage = async ({ data }) => {
     else if (readerMethods.has(method)) result = await worker(method, {...params, expectedAccount:guard.accountId});
     else if (method === 'boardClaimState') {
       const claims=await loadClaims();
-      const state=params.reviewPartial===true?await claims.reviewPartial(params,guard):await claims.inspect(params);
+      const detail=params.referenceHash?null:await worker('boardDetail',{workspaceId:params.workspaceId,issueId:params.issueId,expectedAccount:guard.accountId,_boardProfile:params._boardProfile},id);
+      const route=params.referenceHash?params:{...params,referenceHash:detail?.referenceHash};
+      const state=route.reviewPartial===true?await claims.reviewPartial(route,guard):await claims.inspect(route);
       result={...state,pluginVersion:bridgeAgent.split('/')[1]};
     }
-    else if (method === 'boardClaim') result = await (await loadClaims()).accept(params,{guard});
+    else if (method === 'boardClaim') {
+      const route=params.referenceHash?params:{...params,referenceHash:(await worker('boardDetail',{workspaceId:params.workspaceId,issueId:params.issueId,expectedAccount:guard.accountId,_boardProfile:params._boardProfile},id)).referenceHash};
+      result = await (await loadClaims()).accept(route,{guard});
+    }
     else if (method === 'boardRetryClaim') result = await (await loadClaims()).retry(params,guard);
     else if (method === 'boardDestinations') result = await (await loadClaims()).destinations(params.workspaceId,params.fresh===true,params.progressive===true,params._boardProfile);
     else if (method === 'boardBatchClaim') result = await (await loadClaims()).batchAccept(params,guard);
@@ -321,7 +326,7 @@ boardChannel.onmessage = async ({ data }) => {
       if (!params?.workspaceId || !params?.issueId || typeof params.referenceHash !== 'string')
         throw dispatchError('MULTICA_INVALID_REFERENCE', '缺少可核验的工单引用。');
       await requireDispatchWorkspace(params.workspaceId, true, params._boardProfile);
-      const issue=await worker('boardDetail',{workspaceId:params.workspaceId,issueId:params.issueId,_boardProfile:params._boardProfile});
+      const issue=await worker('boardDetail',{workspaceId:params.workspaceId,issueId:params.issueId,expectedAccount:guard.accountId,_boardProfile:params._boardProfile});
       if (issue.referenceHash !== params.referenceHash) throw dispatchError('MULTICA_INVALID_REFERENCE','工单引用已变化，请刷新后重试。');
       const claims=await loadClaims();
       const state=await claims.inspect({...params,fresh:true});
@@ -430,7 +435,7 @@ function loadClaims() {
 loadClaims().catch(() => {});
 
 const releases = 'https://github.com/multica-ai/multica/releases';
-const bridgeAgent='Cindy-Multica-Bridge/0.16.35';
+const bridgeAgent='Cindy-Multica-Bridge/0.16.37';
 function compareRelease(local, tag) {
   const version = /^v?(\d+)\.(\d+)\.(\d+)(-[\w.-]+)?(?:\+[\w.-]+)?$/;
   const a = version.exec(local), b = version.exec(tag);

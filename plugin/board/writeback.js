@@ -12,17 +12,18 @@ const MulticaWriteback = (() => {
     };
     const section = node('details');
     section.className = 'claim-box writeback-box';
-    const note = node('p', '可写一条人工核对的结果评论，或关联原工单已有的成功运行。');
+    const note = node('p', '由绑定的智能体生成结果并回写。先预览并等待用户确认，插件会读回评论和运行归因。');
     note.setAttribute('role','status');
     const form = node('div');
     const run = node('select');
     run.setAttribute('aria-label','Multica 已有运行');
-    run.append(node('option','普通结果评论')); run.options[0].value = '';
+    run.append(node('option','选择已核实的智能体运行')); run.options[0].value = '';
     const source = node('input');
     source.setAttribute('aria-label','来源根评论 UUID（可选）');
     source.placeholder = '来源根评论 UUID（可选）';
     const text = node('textarea');
     text.rows = 5; text.maxLength = 4000; text.placeholder = '粘贴已核对的结果';
+    text.readOnly = true;
     text.setAttribute('aria-label','要写回的评论');
     const target = node('p');
     const body = node('pre');
@@ -49,15 +50,16 @@ const MulticaWriteback = (() => {
           opt.value = row.id; opt.disabled = !row.canWrite; run.append(opt);
         }
         loaded = true;
-        note.textContent = rows.length ? '选择成功运行，再粘贴经人工核对的最终结果。' : '没有可核对的历史运行。仍可写普通结果评论。';
+        note.textContent = rows.length ? '选择已完成运行，AI 结果会自动生成。用户确认后才回写。' : '没有可核对的历史运行，无法生成 AI 回写。';
       } catch (error) { if (active && section.open) note.textContent = error.message; }
       finally { listRuns.disabled = loaded; }
     });
-    const submit = button('预览回写', async () => {
+    const submit = button('AI 生成并预览回写', async () => {
       cancel();
       const version = generation;
       submit.disabled = true;
       const picked = records.find(row => row.id === run.value);
+      if (!picked || picked.canWrite === false) { note.textContent='请先选择可用的智能体完成运行，无法人工拼接回写正文。'; submit.disabled=false; return; }
       const params = {...request,text:text.value,sourceCommentId:source.value.trim(),runId:picked?.id,agentId:picked?.agentId};
       try {
         const result = await BoardBridge.act('boardWritebackPreview',params);
@@ -82,7 +84,7 @@ const MulticaWriteback = (() => {
       } catch (error) { if (active && version === generation) note.textContent = error.message; }
       finally { if (active && version === generation) submit.disabled = false; }
     });
-    const confirm = button('确认回写');
+    const confirm = button('确认 AI 回写');
     const label = (title, input) => { const item=node('label'); item.append(node('span',title),input); return item; };
     preview.append(target,body,confirm);
     form.append(listRuns,label('已有运行',run),label('来源根评论 UUID（可选）',source),label('评论正文',text),submit,preview);
