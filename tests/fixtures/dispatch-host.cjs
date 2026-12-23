@@ -33,8 +33,8 @@ module.exports = function fixture() {
     else if(method==='boardAccount') result=f.user;
     else if(method==='boardOverview') {
       const w=spaces.find(s=>s.id===p.selectedId)||spaces[0];
-      result={spaces,workspace:w,context:{self:'member/'+account,names:{},projects:{},unavailable:[]},first:{issues:issues.filter(i=>i.workspace_id===w.id),nextOffset:null}};
-    } else if(method==='boardDetail')result=issue(p.issueId,p.workspaceId);
+      result={spaces,workspace:w,context:{self:'member/'+account,names:{},projects:{},unavailable:[]},first:{issues:issues.filter(i=>i.workspace_id===w.id).map(i=>({...i,...multica.summarize(i,w.id)})),nextOffset:null}};
+    } else if(method==='boardDetail')result=multica.summarize(issue(p.issueId,p.workspaceId),p.workspaceId);
     else if(method==='boardLoginStatus')result={available:true,signedIn:true,cliSource:'desktop',version:'0.15.1'};
     else if(method==='cliLocal')throw Error('offline');
     else if(mod.exports[method])result=await mod.exports[method](p);

@@ -1,0 +1,66 @@
+// Edge DOM + board bridge + main + verified worker with only synthetic I/O.
+const {chromium}=require('playwright-core');
+const assert=require('node:assert/strict');
+const path=require('node:path'),fs=require('node:fs');
+const fixture=require('../tests/fixtures/verified-flow.cjs');
+const out=path.resolve(__dirname,'../artifacts/verified-flow');fs.mkdirSync(out,{recursive:true});
+async function run(browser,theme){
+  const f=await fixture(),page=await browser.newPage({viewport:{width:390,height:680},colorScheme:theme});
+  page.setDefaultTimeout(5000);
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  let preparations=0;
+  await page.exposeFunction('request',data=>{
+    if(data.method==='prepareConversationTransfer')preparations++;
+    return f.bus.onmessage({data});
+  });
+  f.emit=m=>page.evaluate(value=>hostBus.postMessage(value),m);
+  await page.route('**/*',r=>{
+    const url=new URL(r.request().url());if(url.origin!=='https://test.invalid')return r.abort();
+    if(url.pathname==='/wake')return r.fulfill({status:204});
+    if(url.pathname.startsWith('/board/'))return r.fulfill({path:path.join(__dirname,'../plugin',url.pathname)});
+    return r.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><style>body{background:Canvas;color:CanvasText;color-scheme:light dark}</style><link rel="stylesheet" href="/board/board.css"><link rel="stylesheet" href="/board/reader.css"><div id="detail"></div>'+['bridge','issue-actions','writeback','agent-relay'].map(x=>'<script src="/board/'+x+'.js"></script>').join('')});
+  });
+  await page.addInitScript(()=>{
+    window.hostBus=new BroadcastChannel('multica-bridge-board');hostBus.onmessage=e=>window.request(e.data);
+    document.execCommand=()=>false;window.deny=true;
+    Object.defineProperty(navigator,'clipboard',{value:{writeText:async value=>{if(deny)throw Error();window.payload=value;}}});
+  });
+  await page.goto('https://test.invalid/');
+  await page.evaluate(async profile=>{
+    BoardBridge.selectProfile(profile);const o=await BoardBridge.read('boardOverview');
+    BoardBridge.enterWorkspace(o.viewId,o.workspace.id);
+    const el=document.querySelector('#detail'),issue=o.first.issues[0],route={workspaceId:o.workspace.id,issueId:issue.id};
+    window.dispose=IssueActions.mount(el,o.workspace,{id:issue.id,identifier:issue.identifier});
+    MulticaWriteback.mount(el,route);MulticaAgentRelay.mount(el,route);
+  },f.profile);
+  const button=name=>page.getByRole('button',{name,exact:true});
+  await button('关联已有对话').waitFor();
+  for(let i=0;i<3;i++){
+    f.fail=true;
+    await button('关联已有对话').evaluate(b=>{b.click();b.click();});
+    await page.getByText('读取关联失败',{exact:false}).waitFor();
+    await page.waitForFunction(()=>document.querySelectorAll('.claim-controls button:not(:disabled)').length>0);
+    assert.equal(await button('重新核对状态').count(),1);
+    f.fail=false;await button('重新核对状态').click();await button('关联已有对话').waitFor();
+  }
+  assert.equal(preparations,3);
+  await button('关联已有对话').click();const field=page.getByLabel('完整交接指令');await field.waitFor();
+  const text=await field.inputValue();assert.match(text,/ref:[a-f0-9]{64}/);assert.ok(await field.evaluate(x=>x.selectionEnd===x.value.length));
+  await page.evaluate(()=>window.deny=false);await button('关联已有对话').click();await page.waitForFunction(()=>window.payload);
+  assert.equal(await page.evaluate(()=>payload),text);assert.doesNotMatch(await page.innerText('body'),/ref:/);
+  assert.equal((await f.claim(text)).result.outcome,'bound_session');
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));await button('继续原对话').waitFor();
+  assert.match(await page.textContent('.claim-status'),/合成对话 A/);
+  await button('继续原对话').click();assert.equal(preparations,4);
+  await page.locator('.writeback-box summary').click();await button('查看已有运行').click();
+  await page.locator('.writeback-box select').selectOption(f.run.id);
+  assert.equal(await page.locator('.writeback-box :is(textarea,input,[contenteditable=true]),.agent-relay-box textarea').count(),0);
+  await button('AI 生成并预览回写').click();await page.getByText(/等待确认/).first().waitFor();
+  assert.equal(await page.textContent('.writeback-box pre'),f.run.result.output);assert.equal(f.writes.length,0);
+  await page.screenshot({path:path.join(out,theme+'-preview.png')});
+  await button('确认 AI 回写').evaluate(b=>{b.click();b.click();});await page.getByText(/已读回/).waitFor();
+  assert.equal(f.writes.length,1);assert.equal(f.prompts.length,1);assert.equal(f.sends.length,0);
+  await page.screenshot({path:path.join(out,theme+'-verified.png')});assert.deepEqual(errors,[]);
+  await page.close();console.log(theme,'3 failures / 1 retry, clipboard denial, external binding, AI preview / 1 confirmation / 1 verified comment');
+}
+(async()=>{const browser=await chromium.launch({channel:'msedge',headless:true});try{for(const theme of ['dark','light'])await run(browser,theme);}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

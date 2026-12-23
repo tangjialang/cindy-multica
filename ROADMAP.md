@@ -1,6 +1,6 @@
 # Cindy 与 Multica 桌面端协作路线图
 
-本文记录 0.16.37 候选的智能体中转、回写边界及后续计划。各阶段以实际代码和宿主验收为准。
+本文记录 0.16.39 候选的智能体中转、回写边界及后续计划。各阶段以实际代码和宿主验收为准。
 
 ## 四种后续阶段
 
@@ -41,13 +41,13 @@
 
 ## 版本状态
 
-0.16.37 是开发候选。安装验收、GitHub 稳定标签、市场提审和上架各自需要核对。ROADMAP 中的阶段也不改变用户现有账号、配置、workspace、草稿或业务记录。
+0.16.39 是开发候选。安装验收、GitHub 稳定标签、市场提审和上架各自需要核对。ROADMAP 中的阶段也不改变用户现有账号、配置、workspace、草稿或业务记录。
 
 ## 0.16.29 官方 @智能体中转
 
 官方文档[在评论中 @智能体](https://multica.ai/docs/zh/mentioning-agents)规定，评论中的 [名称](mention://agent/<agent-id>) 会在发布后触发对应智能体运行。@提及适合临时处理当前评论，负责人和任务状态保持不变。Access、归档状态和运行时可用性由 Multica 服务复核，插件不绕过这些限制。
 
-看板详情读取当前账号和工作区的智能体目录，显示完整名称、状态、运行方式和重复名称提示。用户填写不含额外 @ 提及的 bounded 指令，插件生成唯一的 requestKey，预览目标、评论和预期动作。确认后优先用官方 MCP add_comment，端点明确不存在时沿用带幂等键的 CLI 回退。写后读取原评论和 issue runs，关联 trigger_comment_id、comment_id 或 source_comment_id。运行未出现、排队、失败、取消、未知、部分、迟到和权限变化均保留人工核对。
+看板详情读取当前账号和工作区的智能体目录，显示完整名称、状态、运行方式和重复名称提示。用户选择预设复核目的，插件生成唯一的 requestKey，预览目标、评论和预期动作。确认后优先用官方 MCP add_comment，端点明确不存在时沿用带幂等键的 CLI 回退。写后读取原评论和 issue runs，关联 trigger_comment_id、comment_id 或 source_comment_id。运行未出现、排队、失败、取消、未知、部分、迟到和权限变化均保留人工核对。
 
 只有运行状态为明确成功且读取到非空最终消息时，才允许预览状态更新。状态更新需要第二次 Cindy 原生确认，写前重新核对账号、workspace、工单、智能体、运行、评论和状态目录，写后用 MCP get_issue 读回。MCP update_issue 可能触发上游行为，本候选不改变负责人，也不自动重试不确定写入。routineEvents 和 schedule 继续低频读取状态，不创建守护进程。
 
@@ -85,10 +85,10 @@ The proposed entry is a board issue detail action or a Cindy conversation previe
 
 看板使用工作区短名锁定官方 stdio 通道，复用已登录的桌面配置。仅在 MCP 初始化明确返回端点缺失时，才选用带幂等键的 CLI 评论命令。只读授权、认证错误、超时和未核实的写入转人工核对。远程 OAuth 连接可由支持 OAuth 的 MCP 客户端授权。若后续接入 Cindy 插件，需用宿主管理的 OAuth 授权和账号绑定。
 
-用户在原生 Multica 中发起执行。Cindy 中可从原工单读取已有运行，选择明确成功的运行，粘贴自己核对过的最终正文并确认写回。插件将原工单、运行、智能体、来源评论（若有）、账户和工作区绑定到预览，写后读回核对。运行记录只提供状态证据。自动化继续低频只读核对并提示人工处理。既有 Cindy 承接回执的回写条件沿用原规则。
+用户在原生 Multica 中发起执行。Cindy 中可从原工单读取已有运行，选择明确成功的运行，核对智能体生成的只读结果并确认写回。插件将原工单、运行、智能体、来源评论（若有）、账户和工作区绑定到预览，写后读回核对。运行记录只提供状态证据。自动化继续低频只读核对并提示人工处理。既有 Cindy 承接回执的回写条件沿用原规则。
 
 ## 0.16.29 reference association
-The picker and board copy path carry an opaque reference hash. Draft metadata is bounded and host-scoped. Plain-text fallback uses host-library association records with hashed instance, workspace, issue, profile revision and session values. Current-board confirmation is required before a handoff. The hash participates in requestKey and task/execution receipt binding.
+The picker and board copy path carry an opaque reference hash. Draft metadata is bounded and host-scoped. Plain-text fallback uses host-library association records with hashed instance, workspace, issue, profile revision and session values. First association requires explicit consent in the destination conversation. The hash participates in requestKey and task/execution receipt binding.
 
 ## 0.16.29 automatic conversation handoff
 A confirmed conversation preview may target a Multica agent. The plugin validates the workspace agent directory, stores the handoff template and visibility scope, and binds the agent ID into the Cindy request key. When the bound Cindy task has a verified final result, one dedicated mention comment is sent through the existing MCP/CLI relay. Ordinary comments keep their notification protection. Unknown, cancelled, stale, concurrent or permission-changed receipts never trigger a resend.
@@ -123,3 +123,7 @@ Explicit first takeover accepts a trusted short citation without requiring the u
 ## 0.16.36 compact browser evidence
 
 The browser scripts now verify complete clipboard payloads separately from success feedback, compact popup short-screen dimensions, and current board action labels without exposing raw refs in the success area.
+
+## 0.16.39 结果核验
+
+面板只接受运行选择。后台按账号、实例、工作区、工单和智能体读取成功运行的 result.output。没有最终结果或来源冲突时停止。确认时重新读取并检查快照，写入前保留幂等记录，未知结果要求人工核对。复核评论、运行归因、最终输出和状态更新分别显示。旧预览不能跨承接修订使用。运行记录本身不会替用户确认联调或父验收。

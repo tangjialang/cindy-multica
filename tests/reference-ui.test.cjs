@@ -15,6 +15,8 @@ test('reference picker persists session-bound instance and workspace selections'
   assert.match(source,/clearSpaceSelection()/);
   assert.match(source,/data.stale==='space'/);
   assert.ok(!source.includes('前 20 条'));
+  assert.ok(!source.includes('选择一种草稿操作'));
+  assert.match(source,/当前仅可浏览和复制引用/);
   assert.match(source,/localStorage/);
   assert.match(source,/multica-reference:v2:/);
   assert.match(source,/function stores()/);
@@ -43,12 +45,15 @@ test('claim display offers a non-dispatch conversation handoff with a copy fallb
   const bridge=fs.readFileSync('plugin/board/bridge.js','utf8');
   const main=fs.readFileSync('plugin/main.js','utf8');
   assert.match(actions,/prepareConversationTransfer/);
-  assert.match(actions,/已复制，在新对话粘贴并发送即可接手/);
+  assert.match(actions,/已复制切换指令，请在新对话发送/);
+  assert.match(actions,/intent:'associate'/);
+  assert.match(actions,/关联已有对话/);
+  assert.match(actions,/派发新任务/);
   assert.match(actions,/原关联未改变/);
-  assert.match(actions,/重新复制交接内容/);
+  assert.match(actions,/完整交接指令/);
   assert.match(bridge,/prepareConversationTransfer/);
-  assert.match(main,/Do not create a second task/);
-  assert.match(main,/Do not create a second task/);
+  assert.match(main,/不要重复创建任务/);
+  assert.match(main,/expectedAccount:guard.accountId/);
 });
 test('reference picker waits for late task context and gives a bounded no-session message',()=>{
   assert.match(source,/正在等待当前对话就绪/);

@@ -4,11 +4,11 @@
 
 这是独立开发的 Cindy 第三方插件，适用于 Windows 和 Cindy 0.1.180 及以上版本。通过本机 Multica CLI 连接团队。使用者可查看自己负责和创建的任务，管理者可查看团队进度与负载。插件不包含 CLI、账号或预设团队。
 
-从已选工作区的工单详情展开「回写 Multica」，可选择已有成功运行或写普通结果评论。核对正文和目标，再在 Cindy 弹窗确认。展开「选择智能体并触发评论」可读取可用智能体，预览 [名称](mention://agent/<id>) 评论，经确认后由官方 MCP 触发。插件读取运行和评论结果，只有明确完成证据才提供二次状态更新确认。插件优先探测官方工作区 MCP，若服务明确返回端点缺失，才使用当前登录配置的兼容 CLI。结果不明请人工检查。详情见[派单手册](plugin/manual/dispatch/MANUAL.md)及[路线图](ROADMAP.md)。
+在工单详情打开「请智能体复核」发起复核。已有成功运行时，打开「AI 生成并回写」，选择运行、核对只读预览并在 Cindy 确认。正文取自智能体最终输出，按当前成员身份发布，读回后才报告成功。状态变更另行确认。详见[派单手册](plugin/manual/dispatch/MANUAL.md)。
 
 ## 参与开发
 
-当前开发版为 0.16.37。项目派单取消后仅有部分输出时，直接点「核对部分结果」。无需在原对话输入命令。核对通过后，确认没有待处理工作，再放弃未完成结果并重新选择。派单异常时可打开「诊断信息」核对状态并复制脱敏摘要。若最终回复标识迟到，可重新核对并手动回写。可在 Cindy 对话中查询派单、预览目标并通过宿主确认发送。详情见[任务树与评论](READER.md)和[重新选择承接目标](DISPATCH_RECOVERY.md)。工单详情可显示 Markdown 标题、加粗和列表，支持[文档阅读器](READER.md)。多实例派单和后续回写会核对原团队及账号。市场安装包的功能以实际发布说明为准。欢迎通过 Issues 提交脱敏复现，或发起 PR 改进兼容性、阅读体验和回归测试。
+当前开发版为 0.16.39。项目派单取消后仅有部分输出时，直接点「核对部分结果」。无需在原对话输入命令。核对通过后，确认没有待处理工作，再放弃未完成结果并重新选择。派单异常时可打开「诊断信息」核对状态并复制脱敏摘要。若最终回复标识迟到，可重新核对并手动回写。可在 Cindy 对话中查询派单、预览目标并通过宿主确认发送。详情见[任务树与评论](READER.md)和[重新选择承接目标](DISPATCH_RECOVERY.md)。工单详情可显示 Markdown 标题、加粗和列表，支持[文档阅读器](READER.md)。多实例派单和后续回写会核对原团队及账号。市场安装包的功能以实际发布说明为准。欢迎通过 Issues 提交脱敏复现，或发起 PR 改进兼容性、阅读体验和回归测试。
 
 后续 Cindy 与 Multica 桌面端协作计划见 [ROADMAP.md](ROADMAP.md)。路线图同时记录候选功能与后续计划。后续计划不代表当前版本已经实现这些能力。
 
@@ -22,9 +22,9 @@
 
 ## 在聊天中引用工单
 
-本机已有任务的输入框工具栏中，点「引用工单」，按看板顺序选择团队实例，再选工作区。按完整编号或关键词查找，点选后核对预览，点「追加到草稿」。例如 `[Multica · demo · EX-12]` 只有工作区短名和编号，标题仅供选择时核对。多个实例请与接收者确认团队。重名时看短名，短名不安全或冲突时不生成引用。可以另写「查这条工单的进度」。引用本身不发送消息、不创建任务、不派单、不写回。正式派单仍需另选承接目标并确认。
+在输入框点「引用工单」。有明确可写会话时选「引用到草稿」，新建页没有可写目标时选「复制引用」。普通复制不建立承接。要在当前对话处理，可发送「[Multica · demo · EX-12] 请接手这张工单」。短引用不需要手填校验标记。多个工作区或实例时先核对目标。
 
-原生入口使用任务绑定弹层和 Cindy 的 draft 能力，需获准。该能力也允许读写草稿，插件仅调用 append，不主动读取或保存草稿、选中文字、附件。查询经页面专用工具发给当前 Multica CLI，不订阅打字内容。切换会话、窗口隐藏或授权变化后请重新打开。追加结果不明时先检查原草稿，避免重复。
+已有开发成果时点「关联已有对话」，将复制的指令发到原对话。返回看板刷新关联。只有换到另一个对话时才用「切换对话」。插件不搜索私有历史，不会重新创建任务。Orca 分工与 Multica 智能体复核分别核验。
 
 常驻看板不绑定聊天。列表或详情点「复制引用」后粘贴，自动复制失败可手动选中复制。也可拖动「复制引用」到接受 text/plain 的输入框，落点由编辑器决定。伙伴私聊、有 @伙伴 后新建的会话等以宿主是否提供可写任务入口及插件授权为准。群聊、远程或无入口时请粘贴并自行 @、核对接收范围后再发送。伙伴能否查询由其实际授权决定。
 
@@ -139,7 +139,3 @@ Delivery reports follow the collaboration gate in [CONTRIBUTING.md](CONTRIBUTING
 Conversation handoff can target a selected Multica agent. In one confirmed preview say the issue, agent, review template and result visibility. Cindy sends one controlled agent mention after the bound task has a verified final result. Unknown or permission-changed results stop for manual review.
 
 Conversation relation tools can preview the parent chain, current issue, paginated children, evidence and blockers. A single approval updates children independently and updates the parent only after every required child reads back successfully.
-
-### Explicit conversation handoff
-
-Ordinary references are read-only. For a new unbound issue, explicitly ask to take over in the current Cindy conversation. For an existing binding, use the board Switch conversation action to copy a one-time CINDY-MULTICA-TRANSFER/v1 credential, then paste and send it in the destination conversation. The plugin rechecks trusted session, account, instance, workspace, issue, source revision and reference before atomically switching. Copying without sending, cancellation, expiry, replay, permission changes and late old receipts do not overwrite the new binding.

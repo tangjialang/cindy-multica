@@ -48,13 +48,34 @@ async function main(){
   const page=await browser.newPage({viewport:{width:420,height:760},colorScheme:'dark'});
   page.setDefaultTimeout(6000);
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
-  await page.exposeFunction('referenceBackend',async args=>{try{return {structuredContent:await reference(args)};}catch(error){backendErrors.push(error.stack);return {isError:true,content:[{type:'text',text:error.message}]};}});
+  await page.exposeFunction('referenceBackend',async args=>{try{return {structuredContent:await reference(Object.fromEntries(Object.entries(args).filter(([k])=>k!=='association')))};}catch(error){backendErrors.push(error.stack);return {isError:true,content:[{type:'text',text:error.message}]};}});
   await page.exposeFunction('setBackendMode',value=>{mode=value;stamp='synthetic-revision-'+value;});
   const html=fs.readFileSync(path.join(__dirname,'../plugin/ui/reference.html'),'utf8');
-  const sdk=`export class App{connect(){window.app=this}getHostContext(){return {theme:'dark',cindy:window.ctx}}getHostCapabilities(){return {serverTools:true}}async callServerTool({name,arguments:args}){if(name==='reference_picker')return window.referenceBackend(args);if(name==='cindy.ui.draft'){window.draftCalls.push(args);return {structuredContent:{revision:'draft-revision'}}}throw Error(name)}}`;
+  const sdk=`export class App{connect(){window.app=this}getHostContext(){return {theme:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light',cindy:window.ctx}}getHostCapabilities(){return {serverTools:true}}async callServerTool({name,arguments:args}){if(name==='reference_picker')return window.referenceBackend(args);if(name==='cindy.ui.draft'){window.draftCalls.push(args);return {structuredContent:{revision:'draft-revision'}}}throw Error(name)}}`;
   await page.route('**/*',route=>{const file=new URL(route.request().url()).pathname;if(file==='/sdk')return route.fulfill({contentType:'application/javascript',body:sdk});if(file==='/picker')return route.fulfill({contentType:'text/html',body:html.replace('@modelcontextprotocol/ext-apps','/sdk')});return route.abort();});
-  await page.addInitScript(()=>{window.ctx={source:{viewId:'reference',sessionId:'global-session'},window:{visible:true,focused:true},capabilities:['draft']};window.draftCalls=[];window.noteHistory=[];new MutationObserver(()=>{const note=document.querySelector('#note');if(note)window.noteHistory.push(note.textContent)}).observe(document,{subtree:true,childList:true,characterData:true});});
+  await page.addInitScript(()=>{document.execCommand=()=>false;Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{if(window.deny)throw Error();window.clip=text;}}});window.ctx={source:{viewId:'reference',sessionId:null},window:{visible:true,focused:true},capabilities:[]};window.draftCalls=[];window.noteHistory=[];new MutationObserver(()=>{const note=document.querySelector('#note');if(note)window.noteHistory.push(note.textContent)}).observe(document,{subtree:true,childList:true,characterData:true});});
   async function open(){await page.goto('https://panel.invalid/picker');await page.locator('#items button').first().waitFor();}
+  const dir=path.resolve(__dirname,'../artifacts/compact-synthetic');fs.mkdirSync(dir,{recursive:true});
+  for(const theme of ['light','dark'])for(const [width,height] of [[320,300],[420,300],[420,480]]){
+    await page.setViewportSize({width,height});await page.emulateMedia({colorScheme:theme});
+    await open();await page.evaluate(theme=>app.onhostcontextchanged({theme,cindy:ctx}),theme);
+    await page.locator('#items button').last().click();
+    const layout=()=>page.evaluate(()=>{
+      const rect=q=>document.querySelector(q).getBoundingClientRect();const box=document.querySelector('#items');
+      return {height:document.documentElement.scrollHeight,top:rect('#find').top,bottom:rect('#append').bottom,
+        scroll:box.scrollHeight>box.clientHeight,list:box.clientHeight,action:rect('#append').height};
+    });
+    const before=await layout();assert.ok(before.top>=0 && before.bottom<=height && before.action>10 && before.list>=26,JSON.stringify(before));
+    if(height===300)assert.equal(before.scroll,true);
+    assert.equal(await page.textContent('#append'),'复制引用');await page.click('#append');await page.getByText('已复制完整引用').waitFor();
+    const actual=await page.evaluate(()=>window.clip);
+    assert.equal(actual,'[Multica · synthetic · EX-121] · ref:'+require('../plugin/node/multica.cjs').referenceHash(workspaceId,rows[21].id,rows[21].identifier));
+    assert.doesNotMatch(await page.innerText('body'),/ref:|[a-f0-9]{64}/i);assert.deepEqual(await layout(),before);
+    await page.screenshot({path:path.join(dir,theme+'-'+width+'-'+height+'.png')});
+    await page.evaluate(()=>window.deny=true);await page.click('#append');
+    assert.equal(await page.inputValue('#manual'),actual);assert.ok(await page.evaluate(()=>document.activeElement.id==='manual'&&document.activeElement.selectionEnd===window.clip.length));
+    console.log(theme,width,height,before);
+  }
   await open();
   assert.equal(await page.locator('#items button').count(),4);
   const identifiers=await page.locator('#items button').evaluateAll(buttons=>buttons.map(button=>button.dataset.issueId));
@@ -62,7 +83,7 @@ async function main(){
   assert.deepEqual(counters.list,[0,20,40]);
   const normalRequests=counters.list.slice();
   const last=page.locator('#items button').last();await last.click();
-  const output=await page.textContent('output');assert.match(output,/EX-121/);
+  const output=await page.textContent('output');assert.equal(output,'');
   assert.equal((await page.locator('#items button[aria-pressed=true]').count()),1);
   assert.equal(await page.evaluate(()=>draftCalls.length),0);
   const beforeReload=counters.list.length;await page.reload();await page.locator('#items button').first().waitFor();
@@ -74,14 +95,19 @@ async function main(){
   await page.getByRole('button',{name:'我创建'}).click();await page.locator('#items button').first().waitFor();
   assert.equal(await page.locator('#items button').count(),2);
   await page.reload();await page.locator('#items button').first().waitFor();
-  await page.evaluate(()=>{ctx.source.sessionId=null;ctx.capabilities=[];ctx.window.focused=false;app.onhostcontextchanged();});
+  await page.evaluate(()=>{ctx.window.focused=true;app.onhostcontextchanged({cindy:ctx});});
   await page.locator('#items button').last().click();
-  assert.ok((await page.textContent('output')).includes('EX-121'));
+  assert.equal(await page.textContent('output'),'');
   await page.locator('#append').click();await page.getByText(/已复制完整引用|自动复制不可用/).waitFor();
   assert.equal(await page.evaluate(()=>draftCalls.length),0);
-  assert.deepEqual(errors,[]);
+  assert.match(await page.evaluate(()=>window.clip),/EX-121.*ref:[a-f0-9]{64}/);
+  await page.evaluate(()=>{ctx.source.sessionId='synthetic';ctx.capabilities=['draft'];app.onhostcontextchanged({cindy:ctx});});
+  await page.getByText('引用到草稿').waitFor({state:'attached'});
+  await page.locator('#items button').last().click();await page.click('#append');
+  await page.waitForFunction(()=>draftCalls.length===1);assert.equal(await page.evaluate(()=>draftCalls[0].text===window.clip),true);
+  assert.deepEqual(errors,[]);assert.deepEqual(backendErrors,[]);
   assert.equal(await page.evaluate(()=>noteHistory.some(value=>value.includes('未找到工单'))),false);
   console.log(JSON.stringify({items:4,createdItems:2,normalRequests,requests:counters.list,normalReloadRequests,workspaceRequests:counters.workspace,statusRequests:counters.status,draftCalls:await page.evaluate(()=>draftCalls.length),noteHistory:await page.evaluate(()=>noteHistory.slice(-8)),backendErrors}));
   await browser.close();
 }
-main().catch(error=>{console.error(error);process.exitCode=1;});
+main().catch(error=>{console.error(error);process.exit(1);});

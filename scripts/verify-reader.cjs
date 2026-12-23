@@ -135,7 +135,7 @@ async function run(browser,width,colorScheme) {
   await check();await shot('comments');
   await p.keyboard.press('Tab');assert.ok(await comments.first().evaluate(el=>document.activeElement!==el));
   assert.ok(!await p.evaluate(()=>window.calls.includes(3)||window.calls.includes(5)));
-  await p.click('.claim-box .claim-button');await p.waitForSelector('.claim-controls select');await check();
+  await p.locator('.claim-box .claim-button').nth(1).click();await p.waitForSelector('.claim-controls select');await check();
   await p.evaluate(()=>window.attack=true);await p.locator('button.reader-file').last().click();await p.waitForSelector('.reader-sheet');await check();await p.click('.reader-bar button');
   await p.evaluate(()=>window.hold=true);await p.locator('button.reader-file').first().click();await p.waitForFunction(()=>window.finish);await p.click('.reader-bar button');await p.click('#back');
   assert.ok(await source.evaluate(el=>document.activeElement===el));assert.equal(await p.inputValue('#search'),'DEMO');

@@ -10,10 +10,10 @@ const hostFixture = require('./fixtures/dispatch-host.cjs');
 
 function setup() {
   const [workspaceId,issueId,expectedAccount,agentId,runId,sourceCommentId,commentId] = Array.from({length:7},randomUUID);
-  const input = {workspaceId,issueId,expectedAccount,agentId,runId,text:'Reviewed synthetic result'};
+  const input = {workspaceId,issueId,expectedAccount,agentId,runId};
   const issue = {id:issueId,workspace_id:workspaceId,identifier:'EX-1',title:'Synthetic',updated_at:'revision'};
-  const run = {id:runId,agent_id:agentId,status:'completed',trigger_comment_id:sourceCommentId};
-  const source = {id:sourceCommentId,issue_id:issueId,author_id:expectedAccount,content:'Synthetic source'};
+  const run = {id:runId,agent_id:agentId,issue_id:issueId,workspace_id:workspaceId,completed_at:'2026-01-01T00:00:00Z',result:{output:'Reviewed synthetic result'},status:'completed',trigger_comment_id:sourceCommentId};
+  const source = {id:sourceCommentId,issue_id:issueId,author_id:expectedAccount,author_type:'member',content:'Synthetic source'};
   const f = {input,issue,run,source,profile:'one',role:'member',currentAccount:expectedAccount, writes:[], injected:null};
   const add = (transport,args,content) => {
     f.writes.push({transport,args,content});
@@ -59,8 +59,8 @@ test('existing successful run binds source, account, and one operation key acros
   const fallback=setup();
   fallback.injected='MULTICA_MCP_NOT_DEPLOYED';
   const q=await fallback.api.boardWritebackPreview(fallback.input);
-  const edited=await fallback.api.boardWritebackPreview({...fallback.input,text:'edited'});
-  assert.equal(q.key,edited.key);
+  await assert.rejects(fallback.api.boardWritebackPreview({...fallback.input,text:'edited'}));
+  assert.equal(q.target.text,fallback.run.result.output);
   assert.equal((await fallback.api.boardWritebackCommit(q)).outcome,'verified');
   assert.deepEqual(fallback.writes.map(x=>x.transport),['CLI']);
   assert.equal(fallback.writes[0].args[fallback.writes[0].args.indexOf('--idempotency-key')+1],q.key);

@@ -151,13 +151,13 @@ test('bound review accepts only the current host session and never submits a sec
   const result=await f.invoke('preview_bound_agent_review',{issue:f.issues[0].identifier,workspace:'A'},'conversation');
   assert.equal(result.ok,true);assert.equal(result.result.outcome,'bound_session');assert.equal(f.sends.length,0);
   const other=await f.invoke('preview_bound_agent_review',{issue:f.issues[0].identifier,workspace:'A'},'other-session');
-  assert.equal(other.result.outcome,'session_not_bound');assert.equal(f.sends.length,0);
+  assert.equal(other.result.outcome,'other_session');assert.equal(f.sends.length,0);
 });
 
 test('a first explicit transfer in a blank ordinary conversation binds without dispatching',async()=>{
   const f=await setup();
   const ref=f.referenceHash(0);
-  const text='????????[Multica ? demo ? A-1] ref:'+ref;
+  const text='[Multica · a · A-1] · ref:'+ref;
   const result=await f.invoke('consume_conversation_transfer',{issue:'A-1',workspace:'A',text,explicit:true},'new-session');
   assert.equal(result.ok,true,JSON.stringify(result));
   assert.equal(result.result.outcome,'bound_session');
@@ -187,7 +187,7 @@ test('short explicit takeover derives canonical ref, while structured/text confl
 test('ordinary copied references remain read-only and cannot create a binding',async()=>{
   const f=await setup();
   const ref=f.referenceHash(0);
-  const result=await f.invoke('consume_conversation_transfer',{issue:'A-1',workspace:'A',text:'[Multica ? demo ? A-1] ref:'+ref},'new-session');
+  const result=await f.invoke('consume_conversation_transfer',{issue:'A-1',workspace:'A',text:'[Multica · a · A-1] ref:'+ref},'new-session');
   assert.equal(result.ok,true);
   assert.equal(result.result.outcome,'reference_only');
   assert.equal(f.sends.length,0);
@@ -204,8 +204,8 @@ test('generated references reject tampering and cross-workspace replay before bi
 });
 
 test('bound conversation can preview and confirm one controlled agent relay',async()=>{
-  const f=await setup(); const ref=f.referenceHash(0); f.issues[0].referenceHash=ref;
-  const handoff='[Multica / demo / A-1] ref:'+ref;
+  const f=await setup(); const ref=f.referenceHash(0);
+  const handoff='[Multica · a · A-1] ref:'+ref;
   const take=await f.invoke('consume_conversation_transfer',{issue:'A-1',workspace:'A',text:handoff,explicit:true},'bound-session');
   assert.equal(take.result.outcome,'bound_session');
   const agentId=randomUUID();

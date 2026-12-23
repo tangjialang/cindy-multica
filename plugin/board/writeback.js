@@ -17,14 +17,7 @@ const MulticaWriteback = (() => {
     const form = node('div');
     const run = node('select');
     run.setAttribute('aria-label','Multica 已有运行');
-    run.append(node('option','选择已核实的智能体运行')); run.options[0].value = '';
-    const source = node('input');
-    source.setAttribute('aria-label','来源根评论 UUID（可选）');
-    source.placeholder = '来源根评论 UUID（可选）';
-    const text = node('textarea');
-    text.rows = 5; text.maxLength = 4000; text.placeholder = '粘贴已核对的结果';
-    text.readOnly = true;
-    text.setAttribute('aria-label','要写回的评论');
+    run.append(node('option','请选择已完成的运行')); run.options[0].value = '';
     const target = node('p');
     const body = node('pre');
     const preview = node('div');
@@ -40,10 +33,10 @@ const MulticaWriteback = (() => {
       BoardBridge.cancelWriteback?.(detailId);
     };
     const listRuns = button('查看已有运行',async () => {
-      listRuns.disabled = true;
+      cancel();const version=generation;listRuns.disabled = true;
       try {
         const rows = await BoardBridge.read('boardWritebackOptions',request);
-        if (!active || !section.open) return;
+        if (!active || version!==generation || !section.open) return;
         records = rows;
         for (const row of rows) {
           const opt = node('option',[row.agentName || '智能体', row.status, row.startedAt, row.id.slice(0,8)].filter(Boolean).join(' · '));
@@ -60,7 +53,7 @@ const MulticaWriteback = (() => {
       submit.disabled = true;
       const picked = records.find(row => row.id === run.value);
       if (!picked || picked.canWrite === false) { note.textContent='请先选择可用的智能体完成运行，无法人工拼接回写正文。'; submit.disabled=false; return; }
-      const params = {...request,text:text.value,sourceCommentId:source.value.trim(),runId:picked?.id,agentId:picked?.agentId};
+      const params = {...request,runId:picked.id,agentId:picked.agentId};
       try {
         const result = await BoardBridge.act('boardWritebackPreview',params);
         if (!active || version !== generation || !section.open) return;
@@ -74,12 +67,13 @@ const MulticaWriteback = (() => {
             const done = await BoardBridge.act('boardWritebackConfirm',{...request,token:result.token});
             if (active && version === generation) {
               preview.hidden=true;
-              note.textContent = done.outcome === 'verified' ? '评论已写回，并从原工单读回核对。' : done.message;
+              note.textContent = done.outcome === 'verified' ? '已读回 · 原单评论、作者与内容一致。' : done.message || '回写未确认，请核对原单。';
             }
           } catch (error) {
             if (active && version === generation) { preview.hidden=true; note.textContent = error.message; }
           } finally { confirm.disabled = false; }
         };
+        note.textContent='等待确认 · 以当前成员身份发布下方 AI 最终结果，不改变状态。';
         preview.hidden = false;
       } catch (error) { if (active && version === generation) note.textContent = error.message; }
       finally { if (active && version === generation) submit.disabled = false; }
@@ -87,14 +81,10 @@ const MulticaWriteback = (() => {
     const confirm = button('确认 AI 回写');
     const label = (title, input) => { const item=node('label'); item.append(node('span',title),input); return item; };
     preview.append(target,body,confirm);
-    form.append(listRuns,label('已有运行',run),label('来源根评论 UUID（可选）',source),label('评论正文',text),submit,preview);
-    section.append(node('summary','回写 Multica'),note,form);
+    form.append(listRuns,label('已有运行',run),submit,preview);
+    section.append(node('summary','AI 生成并回写'),note,form);
     container.append(section);
-    run.onchange = () => {
-      source.value = records.find(row => row.id === run.value)?.sourceCommentId || '';
-      cancel();
-    };
-    source.oninput = text.oninput = cancel;
+    run.onchange = () => {cancel();note.textContent='请预览该次运行的最终结果。';};
     section.ontoggle = () => { if (!section.open) cancel(); };
     const visibility = () => { if (document.hidden) cancel(); };
     document.addEventListener('visibilitychange',visibility);

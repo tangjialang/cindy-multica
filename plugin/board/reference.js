@@ -17,7 +17,7 @@ function issueReference(ws, spaces, identifier, referenceHash) {
   const displayText='[Multica · '+slug+' · '+identifier+']';
   button.draggable=true;
   button.title='点击复制引用或拖到支持纯文本的聊天输入框。不会发送。';
-  button.setAttribute('aria-label','复制引用 '+text);
+  button.setAttribute('aria-label','复制引用 '+displayText);
   const ready=()=>button.isConnected && !button.closest('[hidden]') && !document.hidden;
   button.ondragstart=e=>{
     if (!ready() || !e.dataTransfer) return e.preventDefault();
@@ -27,40 +27,38 @@ function issueReference(ws, spaces, identifier, referenceHash) {
   };
   button.onclick=async()=>{
     if (!ready() || button.disabled)return;
-    const box=document.createElement('div'),field=document.createElement('input');
-    const note=document.createElement('small'),close=document.createElement('button');
-    box.className='reference-note';
+    const box=document.createElement('div'),note=document.createElement('small');
+    box.className='reference-note reference-feedback';
     note.setAttribute('role','status');
-    field.readOnly=true;
-    field.value=displayText;
-    field.setAttribute('aria-label','引用预览');
-    close.type='button';
-    close.textContent='关闭';
-    close.onclick=()=>{box.remove();button.focus({preventScroll:true});};
-    box.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();close.click();}};
-    box.append(field,close,note);
+    box.append(note);
     const parent=button.closest('li,.detail-meta');
     parent.querySelector('.reference-note')?.remove();
     parent.append(box);
-    box.scrollIntoView({block:'nearest'});
-    field.focus({preventScroll:true});
-    field.select();
-    const manual=document.createElement('button');
-    manual.type='button';
-    manual.textContent='重新复制';
-    manual.onclick=()=>{field.focus({preventScroll:true});field.select();note.textContent='已选中引用，请按 Ctrl+C。';};
+    const removeFeedback=()=>{if(box.isConnected)box.remove();};
+    const temporaryField=()=>{
+      const field=document.createElement('textarea');
+      field.value=text;field.setAttribute('aria-hidden','true');
+      if(field.style){field.style.position='fixed';field.style.inset='-10000px auto auto -10000px';field.style.width='1px';field.style.height='1px';}
+      (document.body || parent).append(field);field.focus({preventScroll:true});field.select();return field;
+    };
     try {
       let copied=false;
+      const field=temporaryField();
       try { copied=document.execCommand?.('copy')===true; } catch {}
+      field.remove();
       if (!copied) {
         if (!navigator.clipboard?.writeText) throw Error();
         await navigator.clipboard.writeText(text);
         copied=true;
       }
-      if(copied) note.textContent='已复制，可粘贴到 Cindy 聊天框或直接拖动引用。';
+      if(copied) {note.textContent='已复制';setTimeout(removeFeedback,1800);}
     } catch {
-      note.textContent='自动复制不可用，已选中引用，请按 Ctrl+C。';
-      box.append(manual);
+      const field=document.createElement('textarea');
+      field.value=text;field.readOnly=true;field.rows=3;field.setAttribute('aria-label','完整引用载荷');
+      const manual=document.createElement('button');manual.type='button';manual.textContent='重新复制';
+      manual.onclick=()=>{field.focus({preventScroll:true});field.select();note.textContent='已选中完整引用，请按 Ctrl+C。';};
+      note.textContent='自动复制失败，已展开完整引用。';box.replaceChildren(field,manual,note);
+      box.scrollIntoView({block:'nearest'});field.focus({preventScroll:true});field.select();
     }
   };
   return button;

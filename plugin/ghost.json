@@ -7,14 +7,13 @@
   "readme": {"en": "INTRO.en.md", "zh-CN": "INTRO.zh-CN.md"},
   "network": {"hosts":["api.github.com","github.com","release-assets.githubusercontent.com","objects.githubusercontent.com"]},
   "description": "在 Cindy 侧栏查看 Multica 个人与团队工单、阅读文档、确认派单并跟踪结果。第三方 Windows 插件，支持云端和自建服务。欢迎通过介绍页的 GitHub 链接反馈问题、参与开发。",
-  "whenToUse": "Multica 工单查询、看板、负责人、Cindy 派单与回写状态、按名称预览并确认派到项目新任务、已有对话或伙伴、群聊与原话题回写、CLI 登录和更新。",
+  "whenToUse": "查询 Multica 看板与工单、当前对话接手、关联已有成果、切换承接、派发新任务、智能体复核、核验结果与状态。",
   "manual":{"items":[{"dir":"manual/dispatch","name":"dispatch","description":"从普通对话按工单编号和目标名称查询、预览、确认派单及核对结果。"}]},
   "sessionContext": true,
   "routineEvents": {"events":[{"type":"multica.status.changed","name":"Multica 状态变化","fields":["workspaceId","issueId","status","statusCategory","executionId","requestKey"]}]},
   "command": "multica-bridge",
-  "version": "0.16.37",
-  "releaseNotes": "对照 Magpie 弹窗资源补齐 initialHeight/prefersBorder，并增加静态首屏加载与失败诊断，保持 global 和 sessionContext。",
-  "whenToUse": "Multica 工单查询、看板、负责人、Cindy 派单与回写状态、按名称预览并确认派到项目新任务、已有对话或伙伴、CLI 登录和更新。群聊由 Cindy 原生对话管理。",
+  "version": "0.16.39",
+  "releaseNotes": "支持短引用接手、关联已有对话和一次性切换。修复承接账号复核及重复提示，优化短窗复制与分页。仅从智能体成功运行提取最终结果，确认后回写并核对评论。状态须另行确认。",
   "launch": "resident",
   "fs": true,
   "library": true,
@@ -43,7 +42,7 @@
       "description":"仅供工单选择器按需读取可引用的工单。不会发送、派单或写回。",
       "parameters":{"type":"object","additionalProperties":false,"properties":{
         "instance":{"type":"string","maxLength":64},"space":{"type":"string","maxLength":64},
-        "query":{"type":"string","maxLength":100},"category":{"type":"string","maxLength":64},"selected":{"type":"string","maxLength":64},
+        "offset":{"type":"integer","minimum":0},"scope":{"type":"string","enum":["assigned","created","team","all"]},"query":{"type":"string","maxLength":100},"category":{"type":"string","maxLength":64},"selected":{"type":"string","maxLength":64},
         "association":{"type":"object","additionalProperties":false,"properties":{"hash":{"type":"string","maxLength":64},"instance":{"type":"string","maxLength":64},"space":{"type":"string","maxLength":64},"revision":{"type":"string","maxLength":64},"session":{"type":"string","maxLength":64},"issue":{"type":"string","maxLength":64},"workspace":{"type":"string","maxLength":64},"requestKey":{"type":"string","maxLength":160},"taskId":{"type":"string","maxLength":160},"executionId":{"type":"string","maxLength":160},"selected":{"type":"string","maxLength":64}}}
       }}
     },
@@ -63,7 +62,7 @@
       "parameters":{"type":"object","additionalProperties":false,"required":["issue","targetKind","targetName"],"properties":{
         "issue":{"type":"string","description":"工单编号或 UUID。"},
         "workspace":{"type":"string","description":"工作区完整名称、短名或 UUID。"},
-        "instance":{"type":"string","description":"多实例时用户核对过的候选 instance。"},"referenceHash":{"type":"string","maxLength":64,"description":"看板或引用选择器生成的 opaque ref 标记。"},"handoffTemplate":{"type":"string","maxLength":600,"description":"交给 Multica 智能体的 bounded 复核模板。"},"teamVisible":{"type":"boolean","description":"明确确认结果评论可见于当前工作区成员。"},
+        "instance":{"type":"string","description":"多实例时用户核对过的候选 instance。"},"referenceHash":{"type":"string","maxLength":64,"description":"看板或引用选择器生成的 opaque ref 标记。"},"handoffTemplate":{"type":"string","maxLength":600,"description":"交给 Multica 智能体的复核要求。"},"teamVisible":{"type":"boolean","description":"明确确认结果评论可见于当前工作区成员。"},
         "targetKind":{"type":"string","enum":["project","task","partner","agent"],"description":"项目新任务、已有对话、伙伴或 Multica 智能体。"},
         "targetName":{"type":"string","description":"Cindy 本机目标的完整名称。"},
         "targetRef":{"type":"string","description":"重名时用户明确核对的候选引用。不确定请使用看板。"}
@@ -76,18 +75,18 @@
     },
     {
       "name":"consume_conversation_transfer",
-      "description":"Consumes a handoff only after the user explicitly asks to take over. For an unbound issue, explicit=true with an ordinary reference creates only the current trusted conversation binding. Existing bindings require a one-time CINDY-MULTICA-TRANSFER/v1 credential from the board. The tool rechecks session, account, instance, workspace, issue, source revision and ref before an atomic switch. Ordinary references and queries remain read-only.",
-      "parameters":{"type":"object","additionalProperties":false,"required":["text","issue","workspace"],"properties":{"text":{"type":"string","maxLength":4000},"issue":{"type":"string"},"workspace":{"type":"string"},"instance":{"type":"string"},"referenceHash":{"type":"string","maxLength":64,"description":"可选的结构化 canonical ref，必须与文本 ref 一致。首次明确接手时可省略，由权威工单读取生成。"},"explicit":{"type":"boolean","description":"仅当用户明确要求在当前可信 Cindy 对话接手时传 true。普通查询和复制引用不写入。"}}}
+      "description":"只有用户明确要求当前对话接手或关联已有成果才传 explicit=true。短引用或无 ref 时由登录实例核验工作区与工单，传入的标记必须匹配。仅其他对话已承接时才需看板切换凭据。只更新本机归属，不建任务、不发消息或评论、不改状态。",
+      "parameters":{"type":"object","additionalProperties":false,"required":["text","issue","workspace"],"properties":{"text":{"type":"string","maxLength":4000},"issue":{"type":"string"},"workspace":{"type":"string"},"instance":{"type":"string"},"referenceHash":{"type":"string","maxLength":64,"description":"可选的结构化引用标记，必须与文本 ref 一致。首次明确接手时可省略，由权威工单读取生成。"},"explicit":{"type":"boolean","description":"仅当用户明确要求在当前可信 Cindy 对话接手时传 true。普通查询和复制引用不写入。"}}}
     },
     {
       "name":"preview_bound_agent_review",
-      "description":"只读核对当前可信承接对话是否绑定指定工单。普通对话和开启协同的同一对话均按宿主 sessionId 与现行承接记录验证，不创建任务、不派单、不改工单状态。",
+      "description":"仅核验归属，区分未承接、当前对话、其他对话、仅派发和待核对。发起智能体复核请另用 preview_bound_agent_relay。普通对话和开启协同的同一对话均按宿主 sessionId 与现行承接记录验证，不创建任务、不派单、不改工单状态。",
       "parameters":{"type":"object","additionalProperties":false,"required":["issue","workspace"],"properties":{"issue":{"type":"string"},"workspace":{"type":"string"},"instance":{"type":"string"},"referenceHash":{"type":"string","maxLength":64}}}
     },
     {
       "name":"preview_bound_agent_relay",
-      "description":"仅在当前可信承接对话中预览一次指定 Multica 智能体复核。写入前重新核验账号、工作区、工单、智能体目录、当前绑定和指令，不创建新任务。确认后通过现有幂等 relay 发布一次正式 mention 评论，并读取运行归因。",
-      "parameters":{"type":"object","additionalProperties":false,"required":["issue","workspace","referenceHash","agentId","prompt"],"properties":{"issue":{"type":"string"},"workspace":{"type":"string"},"referenceHash":{"type":"string","maxLength":64},"instance":{"type":"string"},"agentId":{"type":"string"},"prompt":{"type":"string","maxLength":4000}}}
+      "description":"仅在当前可信承接对话中预览一次指定 Multica 智能体复核。prompt 仅作复核指令，不能代写 AI 结果。写入前重新核验账号、工作区、工单、智能体目录、当前绑定和指令，不创建新任务。确认后通过现有幂等 relay 发布一次正式 mention 评论，并读取运行归因。",
+      "parameters":{"type":"object","additionalProperties":false,"required":["issue","workspace","agentId","prompt"],"properties":{"issue":{"type":"string"},"workspace":{"type":"string"},"referenceHash":{"type":"string","maxLength":64},"instance":{"type":"string"},"agentId":{"type":"string"},"prompt":{"type":"string","maxLength":4000}}}
     },
     {
       "name":"confirm_bound_agent_relay",
@@ -394,42 +393,6 @@
         },
         "required": [
           "issue"
-        ]
-      }
-    },
-    {
-      "name": "add_issue_comment",
-      "description": "按用户明确要求发评论或回复，自动取消通知类提及并通过幂等键写入，随后读回确认。",
-      "parameters": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "workspaceId": {
-            "type": "string",
-            "description": "Multica 工作区 UUID。账号仅有一个工作区时可省略。"
-          },
-          "issue": {
-            "type": "string",
-            "description": "任务编号或完整 UUID。"
-          },
-          "text": {
-            "type": "string",
-            "description": "评论正文。",
-            "minLength": 1,
-            "maxLength": 8000
-          },
-          "parentId": {
-            "type": "string",
-            "description": "要回复的评论 UUID。发新根帖时省略。"
-          },
-          "requestId": {
-            "type": "string",
-            "description": "用于区分用户明确要求的独立评论。同一次操作重试沿用原值。"
-          }
-        },
-        "required": [
-          "issue",
-          "text"
         ]
       }
     },

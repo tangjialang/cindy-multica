@@ -2,8 +2,8 @@ const readline = require('node:readline');
 const { operations, MulticaError, withCliContext } = require('./multica.cjs');
 const dispatch = require('./dispatch.cjs');
 const dashboard = require('./dashboard.cjs');
-const issueWrites = new Set(['create_issue','update_issue','set_issue_status','assign_issue','add_issue_comment','writeDispatchResult','boardWritebackCommit','agentRelayHandoff']);
-const methods = { ...operations, ...require('./issue-editor.cjs'), ...require('./issue-comments.cjs'),
+const issueWrites = new Set(['create_issue','update_issue','set_issue_status','assign_issue','writeDispatchResult','boardWritebackCommit','boardAgentCommit','boardAgentFinalizeCommit','commitRelationUpdates','agentRelayHandoff']);
+const methods = { ...operations, ...require('./issue-editor.cjs'), list_issue_comments:require('./issue-comments.cjs').list_issue_comments,
   ...require('./confirmed-writeback.cjs').createWriteback(), ...require('./agent-relay.cjs').createAgentRelay(), ...require('./relation-tools.cjs').createRelationTools(),
   referencePicker:input=>require('./reference.cjs')(input),
   dispatchProfiles:()=>{

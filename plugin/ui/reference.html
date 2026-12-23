@@ -6,9 +6,9 @@
 <style>
 :root{color-scheme:light dark;--ink:var(--color-text-primary,CanvasText);--base:var(--color-background-primary,Canvas);--line:color-mix(in srgb,var(--ink) 17%,var(--base));--accent:color-mix(in srgb,#159578 56%,var(--ink))}
 *{box-sizing:border-box}
-body{margin:0;padding:14px;font:14px/1.55 var(--font-sans,system-ui);color:var(--ink);background:var(--base);overflow-wrap:anywhere}
-h1{font-size:16px;margin:0 0 3px}
-p{font-size:13px;color:color-mix(in srgb,var(--ink) 78%,var(--base));margin:2px 0 10px}
+body{margin:0;padding:10px;font:13px/1.4 var(--font-sans,system-ui);color:var(--ink);background:var(--base);overflow-wrap:anywhere;height:100dvh;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+h1{font-size:15px;margin:0 0 2px}
+p{font-size:12px;color:color-mix(in srgb,var(--ink) 78%,var(--base));margin:2px 0 6px}
 button,select,input{min-width:0;max-width:100%;border-radius:8px;padding:7px 10px;border:1px solid var(--line);background:var(--base);color:inherit;font:inherit}
 button{cursor:pointer;color:var(--accent);font-weight:600}
 button:hover,button[aria-pressed=true]{background:color-mix(in srgb,var(--accent) 9%,var(--base));border-color:var(--accent)}
@@ -16,22 +16,28 @@ button:hover,button[aria-pressed=true]{background:color-mix(in srgb,var(--accent
 :disabled{cursor:default;opacity:.65}
 select{width:100%;margin-bottom:7px}
 form:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;margin-bottom:8px}
-#items{max-height:220px;overflow:auto}
+#items{flex:1 1 auto;min-height:48px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:2px}
 #items button{width:100%;text-align:left;display:grid;grid-template-columns:auto 1fr;gap:9px;align-items:baseline;margin-bottom:4px;border-color:transparent}
 #items button[aria-pressed=true]{border-color:var(--accent)}
-#scopes{display:flex;gap:5px;margin:2px 0 8px;flex-wrap:wrap}
+#scopes{display:flex;gap:4px;margin:2px 0 5px;flex-wrap:wrap}
 #scopes button{padding:5px 8px}
 #range-note{font-size:12px;margin:4px 0 8px;color:color-mix(in srgb,var(--ink) 72%,var(--base));}
 span{font-weight:400;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 footer{border-top:1px solid var(--line);padding-top:9px;margin-top:8px}
 output{display:block;font-family:monospace;user-select:all;margin:5px 0 9px}
-#boot-status{display:block;padding:6px 8px;border:1px solid var(--line);border-radius:6px;margin:4px 0 9px;color:var(--ink);background:var(--base)}
+#boot-status{display:none}
 #append{width:100%;margin-top:6px}
 #append{background:var(--accent);color:var(--base)}
+[hidden],#agent-hint,output:empty,footer small:empty{display:none!important}
+body{gap:5px;padding:8px}
+body>*{flex-shrink:0;margin:0!important}
+#items{min-height:0;flex:1 1 0}
+#items button{grid-template-columns:auto minmax(0,1fr) minmax(0,24%);padding:6px;gap:6px}
+footer{padding-top:4px}#append{margin:0}#manual{width:100%;height:32px;resize:none;color:var(--ink);background:var(--base)}
+@media(max-height:380px){body{gap:3px;padding:5px;font-size:12px}button,input,select,#scopes button{padding:4px 6px}h1{font-size:13px}#note{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
 </style>
 <h1>引用 Multica 工单</h1>
-<p>只向本对话草稿追加工作区短名和编号，不发送、不派单。</p>
-<p id="boot-status" role="status">正在加载引用选择器…</p>
+
 <select id="instance" aria-label="选择团队实例" hidden></select>
 <select id="space" aria-label="选择工作区" hidden></select>
 <select id="status-category" aria-label="状态分类" hidden></select>
@@ -41,7 +47,7 @@ output{display:block;font-family:monospace;user-select:all;margin:5px 0 9px}
 <p id="agent-hint" hidden></p>
 <div id="scopes" role="tablist" aria-label="Scope" hidden><button type="button" data-scope="assigned" aria-selected="true">&#25105;&#36127;&#36131;</button><button type="button" data-scope="created" aria-selected="false">&#25105;&#21019;&#24314;</button><button type="button" data-scope="team" aria-selected="false">&#22242;&#38431;&#20840;&#37096;</button></div>
 <div id="items"></div>
-<footer hidden><small>选择工单后核对引用</small><output></output><button id="append">引用到草稿</button></footer>
+<footer hidden><small></small><output></output><button id="append">引用到草稿</button></footer>
 <script type="module">
 const $=s=>document.querySelector(s);
 const note=$('#note'),bootStatus=$('#boot-status'),agentHint=$('#agent-hint'),retry=$('#retry'),instance=$('#instance'),space=$('#space'),category=$('#status-category'),find=$('form'),query=$('input');
@@ -72,6 +78,7 @@ function reset() {
   selected=null;
   agentHint.hidden=true;
   footer.hidden=true;
+  document.querySelector('#manual')?.remove();
   preview.textContent='';
   items.replaceChildren();
   retry.hidden=true;
@@ -148,7 +155,7 @@ function appendItems(data, appendMode) {
     row.dataset.issueId=item.id; row.textContent=item.identifier; title.textContent=title.title=item.title;
     status.textContent=(item.statusName || item.status || '')+(item.statusDirectoryAvailable===false?' · 原始状态':'');
     row.append(title,status); row.setAttribute('aria-pressed','false');
-    row.onclick=()=>{if(closed||busy||!row.isConnected)return;for(const b of items.children)b.setAttribute('aria-pressed',String(b===row));selected=item;preview.textContent=(item.text||'').split(' · ref:')[0];footer.hidden=false;append.scrollIntoView({block:'nearest'});};
+    row.onclick=()=>{if(closed||busy||!row.isConnected)return;for(const b of items.children)b.setAttribute('aria-pressed',String(b===row));selected=item;document.querySelector('#manual')?.remove();preview.textContent='';footer.hidden=false;row.scrollIntoView({block:'nearest'});};
     items.append(row);
   }
   nextOffset=data.nextOffset??null;
@@ -176,7 +183,7 @@ async function refresh(appendMode=false) {
         if(next.nextOffset===null || !Number.isSafeInteger(next.nextOffset) || next.nextOffset<=cursor)break;
         cursor=next.nextOffset;
       }
-      const merged={...data,items:[],nextOffset:null,more:false,categories:data.categories||[]};
+      const merged={...data,items:[],nextOffset:null,more:pages.at(-1).nextOffset!=null,categories:data.categories||[]};
       const seen=new Set();
       for(const page of pages){for(const item of page.items||[]){if(!seen.has(item.id)){seen.add(item.id);merged.items.push(item);}}for(const category of page.categories||[])if(!merged.categories.some(row=>row.id===category.id))merged.categories.push(category);}
       data=merged;
@@ -197,9 +204,9 @@ async function refresh(appendMode=false) {
     else scopes.hidden=true;
     find.hidden=!data.space;
     category.hidden=!data.space || !(data.categories||[]).length;
-    note.textContent=!data.instance?'请按看板中的顺序选择实例。':!data.space?
+    note.textContent=!data.instance?'请选择团队实例。':!data.space?
       '请选择工作区。没有可用短名时请核对看板。':data.items.length?'选择工单预览引用，最多显示 20 条。':'未找到工单，请换个关键词。';
-    if(data.space){const range={assigned:'我负责',created:'我创建',team:'团队全部'}[scopeMode]||scopeMode;note.textContent=data.items.length?range+'：请选择工单引用。':'未找到工单，可搜索或切换范围。';}
+    if(data.space){const range={assigned:'我负责',created:'我创建',team:'团队全部'}[scopeMode]||scopeMode;note.textContent=data.items.length?range+' · '+(data.more?'已加载 ':'')+data.items.length+' 条':'未找到工单';}
     appendItems(data,appendMode);
   } catch(error) {
     if(closed || generation!==requestGeneration || error?.name==='AbortError')return;
@@ -219,12 +226,24 @@ query.oninput=()=>{
   if(busy || closed)return;
   note.textContent='按回车或点「查找」更新结果。';
 };
+let contextGeneration=0;
 append.onclick=async()=>{
+  const generationAtWrite=contextGeneration;
   if(!selected || busy || closed)return;
   if(!writeContext()){
-    const text=selected.text;let copied=false;try{copied=document.execCommand?.('copy')===true;}catch{};
-    if(!copied&&navigator.clipboard?.writeText){try{await navigator.clipboard.writeText(text);copied=true;}catch{}}
-    preview.textContent=text;note.textContent=copied?'已复制完整引用，可在新对话首条粘贴发送。':'自动复制不可用，引用已选中，请按 Ctrl+C。';return;
+    const item=selected;
+    if(!browseContext())return;
+    document.querySelector('#manual')?.remove();
+    const field=document.createElement('textarea');field.id='manual';field.readOnly=true;field.value=item.text;
+    field.setAttribute('aria-label','完整引用');field.style.cssText='position:fixed;left:-10000px;top:0';
+    document.body.append(field);field.focus({preventScroll:true});field.select();
+    let copied=false;
+    try{copied=document.execCommand?.('copy')===true;}catch{}
+    field.remove();
+    if(!copied&&navigator.clipboard?.writeText){try{await navigator.clipboard.writeText(item.text);copied=true;}catch{}}
+    if(!browseContext()||item!==selected)return;
+    if(!copied){field.style.cssText='';footer.prepend(field);field.focus({preventScroll:true});field.select();}
+    note.textContent=copied?'已复制完整引用':'自动复制不可用，已选中，请按 Ctrl+C。';return;
   }
   busyState(true);
   const item=selected;
@@ -237,6 +256,7 @@ append.onclick=async()=>{
        !/^\[Multica · [a-z0-9][a-z0-9_-]{0,62} · [a-z][a-z0-9]{0,31}-[0-9]{1,12}\] · ref:[a-f0-9]{64}$/i.test(item.text))throw Error();
     writing=true;
     const sessionHash=await digest(String(session));
+    if(!writeContext() || selected!==item || generationAtWrite!==contextGeneration)throw Error();
     const metadata={kind:'multica-reference',referenceHash:item.referenceHash,instance:item.instance||instance.value,space:item.space||space.value,
       revision:item.revisionHash,session:sessionHash,issue:item.issueHash,workspace:item.workspaceHash};
     const result=await app.callServerTool({name:'cindy.ui.draft',arguments:{mode:'append',text:item.text,metadata}},
@@ -246,13 +266,13 @@ append.onclick=async()=>{
     if(!receipt?.revision)throw Error();
     try {
       await app.callServerTool({name:'reference_picker',arguments:{...scope(),query:item.identifier,selected:item.id,
-        association:{...metadata,selected:item.id,requestKey:typeof receipt.requestKey==='string'?receipt.requestKey:undefined,
+        association:{hash:item.referenceHash,instance:metadata.instance,space:metadata.space,revision:metadata.revision,session:sessionHash,issue:metadata.issue,workspace:metadata.workspace,selected:item.id,requestKey:typeof receipt.requestKey==='string'?receipt.requestKey:undefined,
           taskId:typeof receipt.taskId==='string'?receipt.taskId:undefined,executionId:typeof receipt.executionId==='string'?receipt.executionId:undefined}}},
         {...short,signal:controller.signal});
     } catch {}
     if(!closed){
       note.textContent='已追加到草稿，尚未发送。请回到输入框核对。';
-      footer.querySelector('small').textContent='本次追加的内容';
+
     }
   } catch {
     if(!closed)note.textContent=writing?'追加未确认，请先核对原草稿。若未插入，可在看板复制引用。':'未追加。请检查账号和权限后重新打开。';
@@ -274,9 +294,11 @@ async function connect(){
     app=new App({name:'Multica 工单引用',version:'1.0.0'},{},{autoResize:true});
     controller=new AbortController();
     app.onhostcontextchanged=ctx=>{
+      contextGeneration++;
       localResult=null;
       const c=ctx?.cindy||ctx, nextSession=typeof c?.source?.sessionId==='string'?c.source.sessionId:null;
       theme(ctx);
+      if(ready && session && (session!==nextSession || !writeContext())){stop();return;}
       if(ready && nextSession && nextSession!==session && browseContext()){
         session=nextSession; retry.hidden=true; busyState(false); loadSelection(); refresh();
       }

@@ -111,7 +111,7 @@ const IssueActions = (() => {
     updateLinks(issue);
 
     const section = node('section', '', 'claim-box');
-    const title = node('h3', '交给 Cindy 处理');
+    const title = node('h3', 'Cindy 承接');
     const status = node('p', '正在查询承接状态…', 'claim-status');
     status.setAttribute('role', 'status');
     const actions = node('div', '', 'claim-controls');
@@ -153,32 +153,48 @@ const IssueActions = (() => {
       return button;
     }
 
+    let copying=false,retryButton,manualField,preparedCopy,feedbackTimer;
     async function copyConversationTransfer(result) {
-      const transfer = { ...route, referenceHash: result.referenceHash || issue.referenceHash,
-        requestKey: result.requestKey, taskId: result.taskId, executionId: result.executionId };
-      status.textContent = '正在准备可核验的交接内容…';
+      if(copying||!active||checking)return;
+      copying=true;clearTimeout(feedbackTimer);
+      const seq=revision, valid=()=>active && seq===revision;
+      const transfer=result.intent==='transfer';
+
       try {
-        const prepared = await BoardBridge.act('prepareConversationTransfer', transfer);
-        if (typeof prepared?.text !== 'string' || !prepared.text.trim()) throw Error('交接内容为空');
-        const field = node('textarea');
-        field.value = prepared.text;
-        field.readOnly = true;
-        field.rows = 4;
-        field.setAttribute('aria-label', '可发送的交接内容');
-        actions.append(field);
-        field.focus({preventScroll:true}); field.select();
-        let copied = false;
-        try { copied = document.execCommand?.('copy') === true; } catch {}
-        if (!copied && navigator.clipboard?.writeText) { await navigator.clipboard.writeText(prepared.text); copied = true; }
-        status.textContent = copied ? '已复制，在新对话粘贴并发送即可接手。原关联未改变。' : '复制失败，已选中交接内容，请按 Ctrl+C。未发送，原关联未改变。';
-        const again = addButton('重新复制交接内容', () => copyConversationTransfer(result));
-        again.focus({preventScroll:true});
-      } catch (error) {
-        status.textContent = error?.code === 'MULTICA_VIEW_CHANGED'
-          ? '看板已切换，请重新打开原工单后再试。原关联未改变。'
-          : '当前宿主暂不支持自动交接复制。请在新对话粘贴普通引用，原关联未改变。';
-        addButton('重新核对状态', () => load(true, result));
-      }
+        if(!preparedCopy || preparedCopy.expiresAt<=Date.now()){
+          preparedCopy=await BoardBridge.act('prepareConversationTransfer',{
+            ...route,referenceHash:result.referenceHash||issue.referenceHash,intent:result.intent,sourceVersion:result.handoffVersion});
+        }
+        if(!valid()){preparedCopy=null;return;}
+        const prepared=preparedCopy;
+        if(prepared?.mode!==(transfer?'transfer':'associate_existing')||!prepared?.text?.trim()){
+          preparedCopy=null;throw Object.assign(Error(),{code:'EMPTY'});
+        }
+        const field=node('textarea'); field.value=prepared.text;field.readOnly=true;field.rows=4;
+        field.setAttribute('aria-label','完整交接指令');
+        if(field.style)field.style.cssText='position:fixed;left:-10000px;top:0';
+        manualField?.remove();manualField=null;
+        document.body.append(field);field.focus({preventScroll:true});field.select();
+        let copied=false;
+        try{copied=document.execCommand?.('copy')===true;}catch{}
+        field.remove();
+        if(!copied&&navigator.clipboard?.writeText){try{await navigator.clipboard.writeText(prepared.text);copied=true;}catch{}}
+        if(!valid())return;
+        if(copied){
+          status.textContent=transfer?'已复制切换指令，请在新对话发送。原关联未改变。':'已复制关联说明，请到已有 Cindy 对话粘贴并发送。';
+          feedbackTimer=setTimeout(()=>{if(valid()&&!manualField)status.textContent=transfer?'已关联 Cindy 对话「'+(result.handoffSessionName||result.handoffSessionId)+'」':'未关联 Cindy 对话。';},2200);
+        }else{
+          if(field.style)field.style.cssText='width:100%';
+          actions.append(field);manualField=field;
+          status.textContent='复制权限受限，已选中完整指令，请按 Ctrl+C。原关联未改变。';
+          field.focus({preventScroll:true});field.select();
+        }
+      }catch(error){
+        if(!valid())return;
+        status.textContent=error.code==='EMPTY'?'未收到有效关联内容，请重新核对状态。':
+          reasons[error.code] || (error.code==='CINDY_TRANSFER_UNAVAILABLE'?'承接已变化，请重新核对状态。':'读取关联失败，请检查工单权限与连接。');
+        if(!retryButton)retryButton=addButton('重新核对状态',()=>load(true));
+      }finally{copying=false;}
     }
 
     function addDiagnostic(result) {
@@ -250,19 +266,26 @@ const IssueActions = (() => {
     }
 
     function show(result) {
+      preparedCopy=retryButton=manualField=null;
       clearTimeout(poll);
       actions.replaceChildren();
       if (result.outcome === 'available') {
-        status.textContent = '';
-        addButton('选择承接目标',()=>openPicker(null,fresh));
+        status.textContent = '未关联 Cindy 对话。';
+        addButton('关联已有对话',()=>copyConversationTransfer({referenceHash:result.referenceHash||issue.referenceHash,intent:'associate'}));
+        addButton('派发新任务',()=>openPicker(null,fresh));
+        addButton('刷新关联',()=>load(true));
         return;
       }
+      const boundSession=typeof result.handoffSessionId==='string'&&result.handoffSessionId.length>0;
+      const boundLabel=result.handoffSessionName||result.handoffSessionTitle||result.handoffSessionId;
       const who = result.mode === 'isolated' ? (result.taskId ? '独立任务「Multica · ' + issue.identifier + '」 · ' : '独立任务 · ')
         : result.targetName || result.teammateName ? (result.targetName || result.teammateName) + ' · ' : '';
       const queued = result.outcome === 'pending' && ['queued','pending'].includes(result.deliveryStatus);
       const binding=result.referenceHash?'来源工单已绑定 · ':'';
       const receiptSummary=[result.taskId?'task '+String(result.taskId).slice(0,12):'',result.executionId?'execution '+String(result.executionId).slice(0,12):''].filter(Boolean).join(' · ');
-      status.textContent = binding + who + (receiptSummary ? receiptSummary+' · ' : '') + (queued ? '已排队，等待执行。' : states[result.outcome] || '承接状态待核对。');
+      status.textContent = boundSession
+        ? '已关联 Cindy 对话「'+boundLabel+'」 · '+'已绑定'
+        : binding + who + (receiptSummary ? receiptSummary+' · ' : '') + (queued ? '已排队，等待执行。' : states[result.outcome] || '承接状态待核对。');
       if (result.executionOutcome) {
         const ended = { failed: '失败', cancelled: '已取消', interrupted: '已中断' };
         status.textContent += '（' + (ended[result.executionOutcome] || result.executionOutcome) + '）';
@@ -278,8 +301,13 @@ const IssueActions = (() => {
       if (result.errorCode === 'MULTICA_INVALID_EDIT_POLICY') status.textContent += ' 项目组字段授权无效。';
       const retry=()=>run('boardRetryClaim',{...route,expectedKey:result.requestKey});
       if (result.outcome === 'task_submit_unconfirmed') addButton('核对并继续原任务', retry);
-      if (result.taskId || result.executionId || result.referenceHash) addButton('切换对话', () => copyConversationTransfer(result));
-      if (result.canReassign) addButton('重新选择承接目标',()=>openPicker(result,true));
+      if (boundSession) {
+        addButton('继续原对话',()=>{status.textContent='在 Cindy 任务列表查找「'+boundLabel+'」，打开后继续。此操作不转移归属。';});
+        addButton('切换对话',()=>copyConversationTransfer({...result,intent:'transfer'}));
+        addButton('刷新关联',()=>load(true));
+        return;
+      }
+      if (!boundSession && result.canReassign) addButton('重新选择承接目标',()=>openPicker(result,true));
       if (['submitted','pending','delivery_uncertain'].includes(result.outcome)) {
         status.textContent+=' 如已停止，请在 Cindy 核对原对话后刷新。未收到结束回执前不能重派。';
       }
@@ -297,7 +325,7 @@ const IssueActions = (() => {
       }
       if(result.outcome==='writeback_unconfirmed' && result.resultEvidence==='final' && !result.writeStarted)
         status.textContent=who+'已找到最终回复。核对原工单评论后，可点「核对并回写」。';
-      if (['submitted','pending','delivery_uncertain','ended_without_result','reply_unavailable','writeback_unconfirmed'].includes(result.outcome)) {
+      if (['submitted','pending','delivery_uncertain','existing_receipt','ended_without_result','reply_unavailable','writeback_unconfirmed'].includes(result.outcome)) {
         addButton('重新核对状态',()=>load(true,result));
       }
       if (['delivery_uncertain', 'writeback_unconfirmed', 'existing_receipt'].includes(result.outcome)) {
@@ -335,9 +363,16 @@ const IssueActions = (() => {
         if(previous)status.textContent='已核对 '+new Date().toLocaleTimeString('zh-CN')+' · '+(previous.outcome===result.outcome?'状态未变。':'状态已更新。')+status.textContent;
       }
     }
+    const refreshOwnership=()=>{
+      if(active && !document.hidden && !copying && !closeGroup && !checking)load(true);
+    };
+    document.addEventListener?.('visibilitychange',refreshOwnership);
+    globalThis.addEventListener?.('focus',refreshOwnership);
     load();
     const dispose = () => {
-      active = false;
+      document.removeEventListener?.('visibilitychange',refreshOwnership);
+      globalThis.removeEventListener?.('focus',refreshOwnership);
+      clearTimeout(feedbackTimer);active = false;
       stateFlights.delete(route.workspaceId + ':' + route.issueId);
       clearTimeout(poll);
       closeGroup?.();

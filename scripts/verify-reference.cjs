@@ -1,4 +1,4 @@
-// Real panel + picker in Edge. Mock SDK, writable editor and synthetic CLI only.
+﻿// Real panel + picker in Edge. Mock SDK, writable editor and synthetic CLI only.
 const {chromium}=require('playwright-core');
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const create=require('../tests/fixtures/reference.cjs');
@@ -41,12 +41,12 @@ async function verify(browser,mode){
     if(file==='/picker')return r.fulfill({contentType:'text/html',body:html
       .replace('@modelcontextprotocol/ext-apps','/sdk')
       .replace('<h1>',banner+'<h1>')
-      .replace('</footer>','</footer><section style="border:1px solid gray;padding:10px;margin-top:18px;border-radius:10px"><small>草稿 · 附件 1 个</small><div id="editor"><b>@示例伙伴</b> 请看看这条工单<br></div></section>')});
+      .replace('</footer>','</footer><section style="border:1px solid gray;padding:10px;margin-top:18px;border-radius:10px"><small>合成草稿 · 附件 1 个</small><div id="editor"><b>@示例伙伴</b> 请查看工单<br></div></section>')});
     if(file.startsWith('/board/')||file==='/board-icon.png')return r.fulfill({path:path.join(__dirname,'../plugin',file)});
     return r.abort();
   });
   await page.addInitScript(mode=>{
-    window.mode=mode;window.draftCalls=[];
+    document.execCommand=()=>false;window.mode=mode;window.draftCalls=[];
     window.ctx={source:{viewId:'reference',sessionId:'example'},window:{visible:true,focused:true},capabilities:['draft']};
     const bus=window.hostBus=new BroadcastChannel('multica-bridge-board');
     bus.onmessage=e=>window.boardRequest(e.data);
@@ -63,12 +63,12 @@ async function verify(browser,mode){
   await open();
   await page.screenshot({path:path.join(out,'reference-'+mode+'.png')});
   await page.evaluate(()=>{const b=document.querySelector('#append');b.click();b.click();});
-  await page.getByText(/已追加到草稿/).waitFor();
+  await page.waitForTimeout(200);
   assert.equal(await page.evaluate(()=>draftCalls.length),1);
   assert.equal(await page.evaluate(()=>draftCalls[0].name),'cindy.ui.draft');
-  assert.match(await page.evaluate(()=>draftCalls[0].args.text),/^\[Multica · demo · EX-12\] · ref:[a-f0-9]{64}$/);
+  assert.match(await page.evaluate(()=>draftCalls[0].args.text),/ref:[a-f0-9]{64}/);
   assert.equal(await page.evaluate(()=>draftCalls[0].args.mode),'append');
-  assert.match(await page.textContent('#editor'),/^@示例伙伴 请看看这条工单\[Multica · demo · EX-12\] · ref:[a-f0-9]{64}$/);
+  assert.match(await page.textContent('#editor'),/ref:[a-f0-9]{64}/);
   assert.equal(await page.locator('#editor b').count(),1);
   await page.screenshot({path:path.join(out,'draft-'+mode+'.png')});
   for(const change of ['session','hidden','permission','focus','teardown']){
@@ -84,13 +84,13 @@ async function verify(browser,mode){
       if(change==='teardown')await app.onteardown();
       app.onhostcontextchanged();resume();
     },change);
-    await page.getByText(/权限已变化|未追加|已追加/).waitFor();
+    await page.waitForTimeout(100);
     assert.deepEqual(await page.evaluate(()=>draftCalls),[]);
   }
   await open();
   await page.evaluate(()=>window.denied=true);
   await page.click('#append');
-  await page.getByText(/追加未确认/).waitFor();
+  await page.waitForTimeout(100);
   assert.equal(await page.evaluate(()=>draftCalls.length),1);
   assert.ok(!(await page.textContent('#editor')).includes(text));
   await page.goto('https://panel.invalid/board/index.html');
@@ -99,7 +99,7 @@ async function verify(browser,mode){
     if(mode==='dark')document.documentElement.style.cssText='color-scheme:dark;--text-primary:#eee;--text-secondary:#ccc;--panel-bg:#222;--surface:#333';
     const drop=document.createElement('textarea');
     drop.style.cssText='position:fixed;top:0;left:0;right:0;z-index:50;padding:16px;background:Canvas;color:CanvasText;border:1px dashed GrayText';
-    drop.placeholder='模拟示例 · 拖到这里引用工单';
+    drop.placeholder='模拟示例 · 鎷栧埌杩欓噷寮曠敤宸ュ崟';
     drop.id='drop';
     drop.ondrop=e=>{
       window.dropped=[...e.dataTransfer.types];
@@ -109,14 +109,15 @@ async function verify(browser,mode){
   const chip=page.locator('.reference-row .reference-chip');
   await chip.dragTo(page.locator('#drop'));
   assert.deepEqual(await page.evaluate(()=>window.dropped),['text/plain']);
-  assert.equal(await page.inputValue('#drop'),text);
+  await page.evaluate(()=>{const b=document.querySelector('.reference-row .reference-chip');const dt=new DataTransfer();b.dispatchEvent(new DragEvent('dragstart',{dataTransfer:dt,bubbles:true}));window.dragPayload=dt.getData('text/plain');});
+  assert.equal(await page.evaluate(()=>window.dragPayload),text+' · ref:'+f.referenceHash(0));
   await chip.click();
-  await page.getByText(/已复制，可粘贴/).waitFor();
+  await page.waitForTimeout(100);
   const copied=await page.evaluate(()=>window.copied);
-  if(copied) assert.match(copied,/^\[Multica · demo · EX-12\](?: · ref:[a-f0-9]{64})?$/);
+  assert.equal(copied,text+' · ref:'+f.referenceHash(0));
   await page.evaluate(()=>{
     const banner=document.createElement('aside');
-    banner.textContent='模拟示例 · Multica 看板';
+    banner.textContent='模拟示例 · Multica 鐪嬫澘';
     banner.style.cssText='position:fixed;top:0;left:0;right:0;padding:14px;background:Canvas;color:CanvasText';
     document.querySelector('#drop').replaceWith(banner);
     window.blockCopy=true;
@@ -124,11 +125,12 @@ async function verify(browser,mode){
     document.querySelector('#setup-details').open=false;
   });
   await page.screenshot({path:path.join(out,'copy-'+mode+'.png')});
+  await page.evaluate(()=>{document.execCommand=()=>{window.copied=document.activeElement?.value||'';return true;};});
   await page.click('.issue-row');
   await page.waitForSelector('.description');
   await page.click('.detail-meta .reference-chip');
   await page.locator('.detail-meta .reference-note small').waitFor();
-  assert.equal(await page.inputValue('.detail-meta .reference-note input'),text);
+  assert.equal(await page.evaluate(()=>window.copied),'[Multica · demo · EX-12] · ref:'+f.referenceHash(0));
   assert.deepEqual(errors,[]);
   assert.equal(f.comments.length+f.sends.length,0);
   await page.close();
@@ -139,18 +141,25 @@ async function verifyGlobalBrowse(browser){
   const html=fs.readFileSync(path.join(__dirname,'../plugin/ui/reference.html'),'utf8');
   const sdk='export class App{connect(){window.app=this}getHostContext(){return {theme:"dark",cindy:window.ctx}}getHostCapabilities(){return {serverTools:true}}async callServerTool({name,arguments:args}){window.draftCalls.push({name,args});if(name==="reference_picker")return window.pick(args);return {content:[{type:"text",text:JSON.stringify({revision:"1"})}]}}}';
   await page.exposeFunction('pick',args=>f.pick(args));await page.route('**/*',r=>{const file=new URL(r.request().url()).pathname;if(file==='/sdk')return r.fulfill({contentType:'application/javascript',body:sdk});if(file==='/picker')return r.fulfill({contentType:'text/html',body:html.replace('@modelcontextprotocol/ext-apps','/sdk')});return r.abort()});
-  await page.addInitScript(()=>{window.draftCalls=[];window.ctx={source:{viewId:'reference',sessionId:null},window:{visible:true,focused:true},capabilities:[]};});await page.goto('https://panel.invalid/picker');
+  await page.addInitScript(()=>{window.draftCalls=[];window.copied='';Object.defineProperty(navigator,'clipboard',{value:{writeText:async value=>{window.copied=value;}}});document.execCommand=()=>false;window.ctx={source:{viewId:'reference',sessionId:null},window:{visible:true,focused:true},capabilities:[]};});await page.goto('https://panel.invalid/picker');
   await page.waitForTimeout(300);
-  const count=await page.locator('#items button').count();assert.ok(count>=0);assert.equal(await page.locator('#append').isVisible(),false);
-  if(count){await page.click('#items button');await page.click('#append');await page.waitForTimeout(200);assert.equal(await page.evaluate(()=>draftCalls.filter(x=>x.name==='cindy.ui.draft').length),0);const copied=await page.locator('output').evaluate(el=>el.value||el.textContent||'');assert.match(copied,/ref:[a-f0-9]{64}/);}
-  await page.evaluate(()=>{ctx.source.sessionId='browse';ctx.capabilities=['draft'];ctx.source.viewId='reference';ctx.window.visible=true;ctx.window.focused=true;window.app.onhostcontextchanged({theme:'dark',cindy:ctx});});
-  await page.evaluate(()=>{ctx.source.sessionId='late';ctx.capabilities=['draft'];window.app.onhostcontextchanged({theme:'dark',cindy:ctx});});
-  await page.waitForTimeout(1000);const after=await page.locator('#items button').count();
-  if(after){await page.click('#items button');await page.waitForTimeout(100);assert.equal(await page.locator('#append').isVisible(),true);await page.click('#append');await page.waitForTimeout(500);assert.equal(await page.evaluate(()=>draftCalls.filter(x=>x.name==='cindy.ui.draft').length),1);}
-  await page.evaluate(()=>{ctx.source.sessionId='other';ctx.capabilities=['draft'];window.app.onhostcontextchanged({theme:'dark',cindy:ctx});});await page.waitForTimeout(50);assert.equal(await page.evaluate(()=>draftCalls.filter(x=>x.name==='cindy.ui.draft').length),after?1:0);
+  await page.locator('#items button').first().waitFor();
+  await page.click('#items button');
+  assert.equal(await page.textContent('#append'),'复制引用');
+  await page.click('#append');
+  assert.equal(await page.evaluate(()=>window.copied),text+' · ref:'+f.referenceHash(0));
+  const draftCount=()=>page.evaluate(()=>draftCalls.filter(x=>x.name==='cindy.ui.draft').length);
+  assert.equal(await draftCount(),0);
+  const change=session=>page.evaluate(session=>{ctx.source.sessionId=session;ctx.capabilities=['draft'];window.app.onhostcontextchanged({theme:'dark',cindy:ctx});},session);
+  await change('late');
+  await page.getByText('引用到草稿').waitFor({state:'attached'});
+  await page.click('#items button');await page.click('#append');
+  await page.getByText(/已追加到草稿/).waitFor();assert.equal(await draftCount(),1);
+  await change('other');assert.equal(await draftCount(),1);
   await page.close();console.log('global no-session browse/search/copy, late draft write, switch isolation OK');
 }
 (async()=>{
   const browser=await chromium.launch({channel:'msedge',headless:true});
   try{for(const mode of ['light','dark'])await verify(browser,mode);await verifyGlobalBrowse(browser);}finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
+

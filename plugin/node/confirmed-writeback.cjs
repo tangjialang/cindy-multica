@@ -10,6 +10,18 @@ const changed = () => fail('MULTICA_WRITEBACK_CHANGED', '原工单、账号、�
 const role = member => ['owner','admin','member'].includes(member?.role);
 const completed = status => ['completed','succeeded','success'].includes(status);
 
+// Multica CompleteTask persists the terminal result. Transcript rows include
+// user and tool messages and must never be used as the final answer.
+function finalOutput(run, {workspaceId,issueId,agentId,runId}) {
+  if(!completed(run?.status) || !Number.isFinite(Date.parse(run.completed_at)) || run.error || run.restricted || run.result?.truncated ||
+     run.result?.output_truncated || uuid(run.issue_id)!==issueId || uuid(run.workspace_id)!==workspaceId ||
+     uuid(run.agent_id)!==agentId || uuid(run.id)!==runId || !runId || !agentId ||
+     run.coalesced_comment_ids?.length || run.supplement_comment_ids?.length)return null;
+  const value=run.result?.output;
+  if(typeof value!=='string'||!value.trim()||value.length>4000||/[\u0000-\u0008\u000b-\u001f\u202a-\u202e\u2066-\u2069]/.test(value))return null;
+  return value.trim();
+}
+
 function createWriteback({cli=command, help=commandText, read=readIssueRecord, revision=profileRevision,
     profile=currentProfile, mcp=withWorkspaceMcp} = {}) {
   async function scope({ workspaceId, issueId, expectedAccount }) {
@@ -48,65 +60,49 @@ function createWriteback({cli=command, help=commandText, read=readIssueRecord, r
 
   async function options(input) {
     await scope(input);
-    const [records, agents] = await Promise.all([runs(input), cli(['agent','list'], input.workspaceId)]);
-    const names = new Map((Array.isArray(agents) ? agents : []).filter(a=>uuid(a?.id)).map(a=>[uuid(a.id),String(a.name||'').slice(0,120)]));
-    return records.slice(0,30).map(row=>({id:uuid(row.id), agentId:uuid(row.agent_id),
-      agentName:names.get(uuid(row.agent_id)) || '', status:String(row.status||'unknown').slice(0,32),
-      startedAt:typeof row.started_at === 'string' ? row.started_at.slice(0,40) : null,
-      sourceCommentId:uuid(row.trigger_comment_id), canWrite:completed(row.status)}));
-  }
-
-  function normalize(input) {
-    const {workspaceId,issueId,expectedAccount} = input;
-    const runId = input.runId ? uuid(input.runId) : null;
-    const agentId = input.agentId ? uuid(input.agentId) : null;
-    const source = input.sourceCommentId ? uuid(input.sourceCommentId) : null;
-    const text = typeof input.text === 'string' ? input.text.replace(/\r\n?/g,'\n').trim() : '';
-    if ((input.runId && !runId) || (input.sourceCommentId && !source) || (!!runId !== !!agentId) || !text ||
-        text.length > 4000 || /[\u0000-\u0008\u000b-\u001f\u202a-\u202e\u2066-\u2069]/.test(text) || /[@＠]|mention\s*[:：]|&(?:#\d+|#x[0-9a-f]+|[a-z]+);/i.test(text)) {
-      invalid('请填写 1 至 4000 字的评论，省略 @ 提及，并选择有效的运行或来源评论。');
-    }
-    return {workspaceId,issueId,expectedAccount,runId,agentId,sourceCommentId:source,text};
-  }
-
-  async function inspect(input) {
-    const context = await scope(input);
-    let run;
-    let source = input.sourceCommentId;
-    if (input.runId) {
-      const matches = (await runs(input)).filter(row => uuid(row.id) === input.runId && uuid(row.agent_id) === input.agentId);
-      run = matches[0];
-      if (matches.length !== 1 || !completed(run.status)) {
-        fail('MULTICA_WRITEBACK_RUN', '所选运行未核实为成功结束，请在 Multica 核对后再继续。');
-      }
-      if (run.trigger_comment_id) {
-        const original = uuid(run.trigger_comment_id);
-        if (!original || (source && source !== original)) changed();
-        source = original;
-      }
-    }
-    let origin;
-    if (source) {
-      const rows = await thread(input,source,0);
-      origin = rows.find(row => uuid(row.id) === source && !row.parent_id);
-      if (!origin || origin.content_truncated || typeof origin.content !== 'string' || !uuid(origin.author_id)) {
-        fail('MULTICA_WRITEBACK_SOURCE', '无法核对来源根评论。请在原工单讨论串核对。');
-      }
-    }
-    if (await revision() !== context.config || profile() !== context.profile) changed();
-    const fingerprint = hash([context.config,context.slug,context.workspaceName,context.memberRole,
-      context.issue.identifier,context.issue.title,context.issue.status,context.issue.updated_at,
-      run?.id,run?.agent_id,run?.status,run?.completed_at,source,origin?.author_id,origin?.updated_at,origin?.content]);
-    return {context, source, fingerprint};
+    const records=await runs(input);
+    const agents=await cli(['agent','list'],input.workspaceId);
+    return records.slice(0,30).map(row=>{
+      const id=uuid(row.id),agentId=uuid(row.agent_id),agent=agents.find(a=>uuid(a.id)===agentId);
+      const canWrite=!!agent && !agent.archived_at && !/disabled|archived/i.test(agent.status||'') &&
+        !!finalOutput(row,{...input,agentId,runId:id});
+      return {id,agentId,agentName:String(agent?.name||'').slice(0,100),status:row.status,
+        startedAt:row.started_at,sourceCommentId:uuid(row.trigger_comment_id),canWrite};
+    });
   }
 
   async function preview(raw) {
-    const input = normalize(raw);
-    const {context, source, fingerprint} = await inspect(input);
-    const key = 'cindy-result-' + hash([input.expectedAccount,input.workspaceId,input.issueId,
-      input.runId ? ['run',input.runId] : ['manual',source,input.text]]);
-    return {input, source, fingerprint, key, target:{workspace:context.workspaceName, issue:context.issue.identifier,
-      title:String(context.issue.title || '').slice(0,120), text:input.text, runId:input.runId, sourceCommentId:source}};
+    if(['text','content','sourceCommentId','comment'].some(k=>Object.hasOwn(raw,k)) || !uuid(raw.runId) || !uuid(raw.agentId))
+      invalid('仅支持从指定智能体运行读取最终结果。');
+    const {workspaceId,issueId,expectedAccount}=raw;
+    const input={workspaceId,issueId,expectedAccount,runId:uuid(raw.runId),agentId:uuid(raw.agentId)};
+    const context=await scope(input);
+    const [records,agents]=await Promise.all([runs(input),cli(['agent','list'],workspaceId)]);
+    const matches=records.filter(row=>uuid(row.id)===input.runId),run=matches[0];
+    const candidates=agents.filter(a=>uuid(a.id)===input.agentId),agent=candidates[0];
+    const text=finalOutput(run,input);
+    if(matches.length!==1||candidates.length!==1||agent.archived_at||/disabled|archived/i.test(agent.status||'')||!text ||
+       /[@＠]|mention\s*[:：]|&(?:#\d+|#x[0-9a-f]+|[a-z]+);/i.test(text))
+      fail('MULTICA_WRITEBACK_RUN','缺少唯一、完整且无额外提及的智能体完成结果。');
+    const source=uuid(run.trigger_comment_id);
+    if(run.trigger_comment_id!=null && !source)changed();
+    let origin;
+    if(source){
+      const roots=(await thread(input,source,0)).filter(row=>uuid(row.id)===source && !row.parent_id);
+      origin=roots[0];
+      if(roots.length!==1 || origin.content_truncated || typeof origin.content!=='string' || !uuid(origin.author_id) ||
+        !['member','agent'].includes(origin.author_type) || (run.trigger_author_id && uuid(run.trigger_author_id)!==uuid(origin.author_id)) ||
+        (run.trigger_author_type && run.trigger_author_type!==origin.author_type) ||
+        (run.trigger_comment_content && run.trigger_comment_content!==origin.content))changed();
+    }
+    if(await revision()!==context.config || profile()!==context.profile)changed();
+    const key='cindy-result-'+hash([expectedAccount,workspaceId,issueId,['run',input.runId]]);
+    const fingerprint=hash([context.config,context.profile,context.slug,context.workspaceName,context.memberRole,
+      context.issue.identifier,context.issue.title,context.issue.status,context.issue.updated_at,input,agent.name,
+      run.status,run.completed_at,text,source,origin?.author_id,origin?.author_type,origin?.updated_at,origin?.content]);
+    return {input,source,fingerprint,key,target:{workspace:context.workspaceName,issue:context.issue.identifier,
+      title:String(context.issue.title||'').slice(0,120),agentName:String(agent.name||'').slice(0,100),
+      text,runId:input.runId,sourceCommentId:source}};
   }
 
   async function commit(prepared) {
@@ -114,13 +110,15 @@ function createWriteback({cli=command, help=commandText, read=readIssueRecord, r
     let started = false;
     let postedId;
     try {
-      const input = normalize(prepared.input);
-      const {context,source,fingerprint} = await inspect(input);
-      if (fingerprint !== prepared.fingerprint || source !== prepared.source) changed();
-      if (!/^cindy-result-[0-9a-f]{64}$/.test(prepared.key)) changed();
-      const {issueId,workspaceId,expectedAccount,text} = input;
+      const latest=await preview(prepared.input);
+      const {input,source,target:{text}}=latest;
+      if(latest.fingerprint!==prepared.fingerprint || latest.key!==prepared.key || source!==prepared.source ||
+        text!==prepared.target.text)changed();
+      const {issueId,workspaceId,expectedAccount}=input;
+      const context=await scope(input);
       async function beforeWrite() {
-        if (await revision() !== context.config || Date.now() >= expires) changed();
+        const check=await preview(input);
+        if (check.fingerprint!==prepared.fingerprint || await revision() !== context.config || Date.now() >= expires) changed();
       }
       try {
         postedId = await mcp(context.slug, async client => {
@@ -147,10 +145,10 @@ function createWriteback({cli=command, help=commandText, read=readIssueRecord, r
         started = true;
         postedId = uuid((await cli(args,workspaceId,text))?.id);
       }
-      if (!postedId || await revision() !== context.config) changed();
+      if (!postedId || await revision() !== context.config || uuid((await cli(['user','profile','get'])).id)!==expectedAccount) changed();
       const rows = await thread(input,source || postedId,source ? 25 : 0);
       if (!rows.some(row => uuid(row.id) === postedId && uuid(row.author_id) === expectedAccount &&
-          row.author_type === 'member' && (uuid(row.parent_id) || null) === source && row.content === text && !row.content_truncated) ||
+          row.author_type === 'member' && (source ? uuid(row.parent_id)===source : row.parent_id==null) && row.content === text && !row.content_truncated) ||
           await revision() !== context.config) changed();
       return {outcome:'verified',commentId:postedId};
     } catch (error) {
@@ -162,4 +160,4 @@ function createWriteback({cli=command, help=commandText, read=readIssueRecord, r
   return {boardWritebackOptions:options,boardWritebackPreview:preview,boardWritebackCommit:commit};
 }
 
-module.exports = {createWriteback};
+module.exports = {createWriteback,finalOutput};

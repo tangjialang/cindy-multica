@@ -176,3 +176,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 
 #profile-choice select {display:block;width:100%;min-width:0;margin:6px 0;padding:7px;color:var(--ink);background:var(--base);border:1px solid var(--line);border-radius:6px}
 #account-result:empty{display:none}
+
+#detail .claim-box summary {cursor:pointer;font-weight:600}
+#detail .claim-box :is(pre,textarea) {max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+#detail .claim-box pre {padding:10px;line-height:1.55;border:1px solid var(--line);border-radius:8px}
+#detail .claim-box [hidden] {display:none!important}

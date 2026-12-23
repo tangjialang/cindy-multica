@@ -34,10 +34,12 @@ function createAgentDispatch({host,worker,loadClaims}) {
     const space=matches[0];
     const {issue,workspaceId}=await worker('get_issue',{...scoped(profile),workspaceId:space.id,issue:query.issue},callId);
     if (workspaceId!==space.id || !issue?.id || !accountId || await account()!==accountId) stale();
-    if (query.referenceHash && issue.referenceHash!==query.referenceHash) invalid('TRANSFER_INVALID','Reference marker does not match the current issue.');
-    const route={...scoped(profile),workspaceId:space.id,issueId:issue.id,...(query.referenceHash?{referenceHash:query.referenceHash}: {})};
-    const identity={instance:selected.instance,workspace:label(space.name),slug:label(space.slug),account:await ref(accountId),referenceHash:query.referenceHash};
-    const snapshot=await digest([profile,accountId,space.id,space.name,space.slug,issue,query.referenceHash||'']);
+    const canonicalReference=typeof issue.referenceHash==='string'&&/^[a-f0-9]{64}$/i.test(issue.referenceHash)?issue.referenceHash.toLowerCase():null;
+    if(!canonicalReference) invalid('TRANSFER_INVALID','当前工单无法生成可核验引用。');
+    if(query.referenceHash!==undefined && (typeof query.referenceHash!=='string'||canonicalReference!==query.referenceHash.toLowerCase()))invalid('TRANSFER_INVALID','引用与当前工单不符。');
+    const route={...scoped(profile),workspaceId:space.id,issueId:issue.id,referenceHash:canonicalReference};
+    const identity={instance:selected.instance,workspace:label(space.name),slug:label(space.slug),account:await ref(accountId),referenceHash:canonicalReference};
+    const snapshot=await digest([profile,accountId,space.id,space.name,space.slug,issue,canonicalReference]);
     const signal={identifier:issue.identifier,title:issue.title,description:(issue.description||'').slice(0,6000)};
     return {route,accountId,identity,snapshot,signal,callId,issue:{identifier:issue.identifier,title:issue.title,status:issue.status,statusName:issue.statusName,referenceHash:issue.referenceHash}};
   }
@@ -68,7 +70,7 @@ function createAgentDispatch({host,worker,loadClaims}) {
   function projectState(record) {
     const {mode,outcome,executionOutcome,deliveryStatus,canReassign}=record;
     const done=['written_and_verified','group_result_written'].includes(outcome);
-    return {mode,outcome,target:label(record.targetName||record.teammateName||record.groupName),
+    return {mode,outcome,handoffSessionId:record.handoffSessionId,handoffSessionName:record.handoffSessionName,handoffVersion:record.handoffVersion,requestKey:record.requestKey,taskId:record.taskId,executionId:record.executionId,target:label(record.targetName||record.teammateName||record.groupName),
       delivery:deliveryStatus || (done?'accepted':outcome==='available'?'none':'unknown'),
       execution:executionOutcome || (done || record.outputPending?'completed':outcome==='available'?'none':'unknown'),
       writeback:done?'verified':outcome==='writeback_unconfirmed'?'unconfirmed':'none_confirmed',
@@ -111,44 +113,53 @@ function createAgentDispatch({host,worker,loadClaims}) {
       throw error;
     }
   }
-  async function consumeTransfer(args,context,callId,service){
-    const session=context?.session_id;if(typeof session!=='string'||!session)invalid('SESSION_REQUIRED','请在新的 Cindy 对话中发送交接内容。');
-    if(typeof args.text!=='string'||args.text.length>4000)invalid('INVALID_PARAMS','交接内容无效。');
-    const transfer=args.text.match(/CINDY-MULTICA-TRANSFER\/v1\/([A-Za-z0-9_-]{16,160})/i);
-    const textRef=args.text.match(/(?:ref:)([a-f0-9]{64})/i);
-    const explicitRef=args.referenceHash===undefined?null:(typeof args.referenceHash==='string'&&/^[a-f0-9]{64}$/i.test(args.referenceHash)?args.referenceHash.toLowerCase():null);
-    if(args.referenceHash!==undefined&&!explicitRef)invalid('TRANSFER_INVALID','引用标记格式无效。');
-    if(/(?:ref:)/i.test(args.text)&&!textRef)invalid('TRANSFER_INVALID','交接内容中的引用标记不完整。');
-    if(textRef&&explicitRef&&textRef[1].toLowerCase()!==explicitRef)invalid('TRANSFER_INVALID','文本与结构化引用不一致。');
-    const suppliedRef=explicitRef||(textRef&&textRef[1].toLowerCase())||null;
-    if(args.explicit!==true)return {outcome:'reference_only',message:'Ordinary reference only. Ask explicitly to take over this issue in the current trusted conversation.'};
-    const scope=await locate({issue:args.issue,workspace:args.workspace,instance:args.instance,...(suppliedRef?{referenceHash:suppliedRef}: {})},callId);
-    if(scope.choice)return scope.choice;
-    const canonicalRef=scope.issue.referenceHash;
-    if(typeof canonicalRef!=='string'||!/^[a-f0-9]{64}$/i.test(canonicalRef))invalid('TRANSFER_INVALID','当前工单无法生成可核验引用。');
-    if(suppliedRef&&suppliedRef!==canonicalRef.toLowerCase())invalid('TRANSFER_INVALID','引用标记与当前工单不匹配。');
-    const route={...scope.route,referenceHash:canonicalRef.toLowerCase()};
-    const record=await service.inspectAgent(route,scope.accountId);
-    if(record.mode==='conversation'&&record.handoffSessionId===session)
-      return {outcome:'bound_session',issue:scope.issue,identity:scope.identity,cindy:record,next:'Already bound to this conversation.'};
-    if(record.outcome==='available'){
-      const bound=await service.bindConversation(route,{sessionId:session,referenceHash:canonicalRef.toLowerCase(),explicit:true,accountId:scope.accountId});
-      return {outcome:'bound_session',issue:scope.issue,identity:scope.identity,cindy:bound,next:'Bound to the current conversation without creating a task.'};
-    }
-    if(!transfer)return {outcome:'transfer_required',issue:scope.issue,identity:scope.identity,cindy:record,next:'This issue already has a binding. Use the board Switch conversation action to create a one-time credential before continuing.'};
-    let bound;
-    try { bound=await service.bindConversation(route,{sessionId:session,referenceHash:canonicalRef.toLowerCase(),transferToken:transfer[1]}); }
-    catch(error) { if(error.code==='CINDY_TRANSFER_CONFLICT') error.safeCode=error.code; throw error; }
-    return {outcome:'existing_binding',issue:scope.issue,identity:scope.identity,cindy:bound,next:['submitted','pending','delivery_uncertain'].includes(bound.outcome)?'Original execution continues under the new conversation.':'Review the existing binding; do not dispatch again.'};
+  function classification(record,session){
+    if(record.outcome==='outside_workspace')invalid('MULTICA_WORKSPACE_DENIED','请核对当前工作区访问权限。');
+    if(record.handoffSessionId)return !session?'associated':record.handoffSessionId===session?'bound_session':'other_session';
+    if(record.outcome==='available')return 'unbound';
+    return ['delivery_uncertain','writeback_unconfirmed','task_submit_unconfirmed','existing_receipt'].includes(record.outcome)?'uncertain':'dispatch_only';
   }
+  const guidance={unbound:'未承接。可在当前对话明确说“请接手这张工单”。',bound_session:'已关联当前对话，可继续处理。',
+    other_session:'已关联其他对话。请返回原对话，确需转移时在看板选择“切换对话”。',
+    dispatch_only:'已有派发回执，请核对原任务，勿重复派发。',uncertain:'回执尚未核实，请在看板核对原执行和评论。'};
   async function verifyBoundSession(args,context,callId,service){
     const session=context?.session_id;
-    if(typeof session!=='string'||!session)invalid('SESSION_REQUIRED','请在当前 Cindy 对话中操作。');
-    const routeArgs={issue:args.issue,workspace:args.workspace,instance:args.instance,referenceHash:args.referenceHash};
-    const scope=await locate(routeArgs,callId);
+    if(typeof session!=='string'||!session.trim()||context.hidden||context.archived)invalid('SESSION_REQUIRED','请在当前 Cindy 对话中操作。');
+    const scope=await locate(args,callId);
     if(scope.choice)return scope.choice;
-    let record;try{record=await service.requireCurrentBinding(scope.route,{sessionId:session,accountId:scope.accountId});}catch(error){console.log('binding error',error.code,error.message);return {outcome:'session_not_bound',issue:scope.issue,identity:scope.identity,next:'当前对话不是该工单的承接对话，不能冒用原承接。'};}
-    return {outcome:'bound_session',issue:scope.issue,identity:scope.identity,cindy:record};
+    const record=await service.inspectAgent(scope.route,scope.accountId);
+    const outcome=classification(record,session);
+    return {outcome,issue:scope.issue,identity:scope.identity,cindy:record,next:guidance[outcome]};
+  }
+  async function consumeTransfer(args,context,callId,service){
+    const session=context?.session_id;
+    if(args.explicit!==true)return {outcome:'reference_only',message:'普通引用不建立承接。'};
+    if(!session?.trim()||context.workdir_is_read_only!==false||context.hidden||context.archived)invalid('SESSION_REQUIRED','需要可操作的当前对话。');
+    if(!args.workspace?.trim()||!args.issue?.trim()||typeof args.text!=='string'||args.text.length>4000)invalid('INVALID_PARAMS','请指定唯一工作区和工单编号。');
+    const reject=()=>invalid('TRANSFER_INVALID','引用不完整或目标不唯一，请核对工作区和编号后只发送一张工单。');
+    const refs=[...args.text.matchAll(/\bref\s*[:：]\s*([a-f0-9]{64})(?![a-z0-9_-])/gi)];
+    const transfers=[...args.text.matchAll(/CINDY-MULTICA-TRANSFER\/v1\/([a-f0-9]{32})(?![\w-])/gi)];
+    if(refs.length>1||refs.length!==(args.text.match(/\bref\s*[:：]/gi)||[]).length||transfers.length>1||
+      transfers.length!==(args.text.match(/CINDY-MULTICA-TRANSFER/gi)||[]).length || (transfers.length&&!refs.length))reject();
+    const supplied=refs[0]?.[1].toLowerCase();
+    if(args.referenceHash!==undefined && (typeof args.referenceHash!=='string'||!/^[a-f0-9]{64}$/i.test(args.referenceHash)||(supplied&&supplied!==args.referenceHash.toLowerCase())))reject();
+    const scope=await locate({...args,referenceHash:args.referenceHash??supplied},callId);
+    if(scope.choice)return scope.choice;
+    const {route,accountId,identity,issue}=scope;
+    const citations=[...args.text.matchAll(/\[Multica\s*[·/]\s*([^·/\]]+)\s*[·/]\s*([^\]]+)\]/gi)];
+    if(citations.length>1||citations.length!==(args.text.match(/\[Multica\b/gi)||[]).length)reject();
+    const spaceMatches=value=>[identity.slug,identity.workspace,route.workspaceId].some(v=>v.toLowerCase()===value.trim().toLowerCase());
+    if(citations.some(c=>!spaceMatches(c[1])||c[2].trim().toLowerCase()!==issue.identifier.toLowerCase()))reject();
+    for(const m of args.text.matchAll(/(?:工作区|workspace)\s*[:：]\s*([^\s·/，。\]]+)/gi))if(!spaceMatches(m[1]))reject();
+    const prose=args.text.replace(/\[Multica[^\]]+\]/gi,'').replace(/CINDY-MULTICA-TRANSFER\/v1\/\w+/gi,'');
+    for(const m of prose.matchAll(/\b[a-z][a-z0-9]{0,31}-\d{1,12}\b/gi))if(m[0].toLowerCase()!==issue.identifier.toLowerCase())reject();
+    const record=await service.inspectAgent(route,accountId);
+    const state=classification(record,session);
+    if(state==='bound_session')return {outcome:state,issue,identity,cindy:record,next:guidance[state]};
+    if(!transfers.length && state!=='unbound')return {outcome:state==='other_session'?'transfer_required':state,issue,identity,next:guidance[state]};
+    if(transfers.length && state!=='other_session')reject();
+    const bound=await service.bindConversation(route,{sessionId:session,referenceHash:route.referenceHash,explicit:true,accountId,transferToken:transfers[0]?.[1]});
+    return {outcome:'bound_session',issue,identity,cindy:bound,next:'已关联当前对话。可继续处理或分工，未派单、发评论或修改状态。'};
   }
   async function previewBoundAgentRelay(args,context,callId,service){
     const session=context?.session_id;
@@ -156,22 +167,48 @@ function createAgentDispatch({host,worker,loadClaims}) {
     if(typeof args.prompt!=='string'||!args.prompt.trim()||args.prompt.length>4000||/@|mention\s*[:：]|mention:\/\//i.test(args.prompt))invalid('INVALID_PARAMS','复核指令不能为空且不能包含额外提及。');
     const scope=await locate({issue:args.issue,workspace:args.workspace,instance:args.instance,referenceHash:args.referenceHash},callId);
     if(scope.choice)return scope.choice;
-    const bound=await service.requireCurrentBinding(scope.route,{sessionId:session,accountId:scope.accountId});
+    if(context.workdir_is_read_only!==false||context.hidden||context.archived)invalid('SESSION_REQUIRED','需要可操作的当前对话。');
+    const bound=await service.inspectAgent(scope.route,scope.accountId);
+    const state=classification(bound,session);
+    if(state!=='bound_session')return {outcome:state,next:guidance[state]};
     const agentId=String(args.agentId||'').toLowerCase();
     if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(agentId))invalid('INVALID_PARAMS','请提供有效的 Multica 智能体 ID。');
     const prepared=await worker('boardAgentPreview',{workspaceId:scope.route.workspaceId,issueId:scope.route.issueId,expectedAccount:scope.accountId,_boardProfile:scope.route._boardProfile,agentId,prompt:args.prompt});
-    const previewId=crypto.randomUUID();relayPreviews.set(previewId,{session,scope,prepared,until:Date.now()+180000,binding:bound});
+    service.requireCurrentBinding(scope.route,{sessionId:session,accountId:scope.accountId,handoffVersion:bound.handoffVersion});
+    for(const [id,row] of relayPreviews)if(row.until<=Date.now())relayPreviews.delete(id);
+    if(relayPreviews.size>=32)stale();
+    const previewId=crypto.randomUUID();relayPreviews.set(previewId,{session,scope,prepared,query:{workspace:args.workspace,issue:args.issue,instance:args.instance},until:Date.now()+180000,binding:bound});
     return {outcome:'preview',previewId,issue:scope.issue,identity:scope.identity,target:prepared.target,effect:'等待当前承接对话的原生确认。确认后仅发布一次受控 @智能体评论，不修改父项状态。'};
   }
   async function confirmBoundAgentRelay(args,context,callId){
     const session=context?.session_id; const preview=relayPreviews.get(args.previewId);
     if(typeof session!=='string'||!session||!preview||preview.session!==session||preview.until<=Date.now())invalid('DISPATCH_STALE','复核预览已过期或当前会话已变化。');
+    if(context.workdir_is_read_only!==false||context.hidden||context.archived)stale();
+    relayPreviews.delete(args.previewId);
+    const service=await loadClaims();
+    const expected={sessionId:session,version:preview.binding.handoffVersion,accountId:preview.scope.accountId};
+    const verify=async()=>{
+      const current=await locate(preview.query,callId);
+      if(current.snapshot!==preview.scope.snapshot||preview.until<=Date.now())stale();
+      service.requireCurrentBinding(current.route,{...expected,handoffVersion:expected.version});
+    };
+    await verify();
     if(!host.confirm)invalid('CONFIRM_UNAVAILABLE','当前宿主不提供原生确认。');
     const target=preview.prepared.target||{};
     const answer=await host.confirm({body:('向工单 '+String(target.issue||preview.scope.issue.identifier||'')+' 的智能体 '+String(target.agent?.name||'')+' 发布一次受控复核评论。\n'+String(target.comment||'')).slice(0,290),confirmText:'确认发送复核',cancelText:'取消'});
     if(answer?.ok!==true||answer.confirmed!==true){relayPreviews.delete(args.previewId);return {outcome:'cancelled'};}
-    const result=await worker('boardAgentCommit',{...preview.prepared,_boardProfile:preview.scope.route._boardProfile});
-    relayPreviews.delete(args.previewId); return result;
+    await verify();
+    return service.withBinding(preview.scope.route,expected,async()=>{
+      if(preview.until<=Date.now())stale();
+      const key=agentRelayJournal+target.requestKey;
+      if(localStorage.getItem(key)!==null)return {outcome:'already_requested',next:'已存在请求，请核对原评论与运行。'};
+      localStorage.setItem(key,'pending');
+      if(localStorage.getItem(key)!=='pending')stale();
+      const result=await worker('boardAgentCommit',{...preview.prepared,_boardProfile:preview.scope.route._boardProfile},callId);
+      if(result.outcome==='blocked')localStorage.removeItem(key);
+      else localStorage.setItem(key,result.outcome);
+      return result;
+    });
   }
   return async function handle(tool,args,context,callId) {
     if(tool==='consume_conversation_transfer'){
@@ -204,7 +241,8 @@ function createAgentDispatch({host,worker,loadClaims}) {
     const scope=await locate(args,callId);
     if (scope.choice) return scope.choice;
     const record=await service.inspectAgent(scope.route,scope.accountId);
-    const result={...scope.identity,issue:scope.issue,cindy:projectState(record)};
+    const binding=classification(record,session);
+    const result={...scope.identity,issue:scope.issue,binding,next:guidance[binding],cindy:projectState(record)};
     if (includeResult && record.commentId && result.cindy.writeback==='verified') {
       const {workspaceId,issueId}=scope.route;
       const thread=await worker('list_issue_comments',{...scoped(scope.route._boardProfile),workspaceId,

@@ -6,15 +6,15 @@ Choose the connected team and workspace, then open an issue to read its descript
 
 ## Reference an issue in a draft
 
-In a supported local task composer, open **引用工单**, select the workspace and find an issue by key or keyword. Preview the reference, then select **追加到草稿**. This requires the host draft capability. The plugin only appends text such as `[Multica · demo · EX-12]`. The task toolbar confirms only the local task picker. Host session binding cancels stale actions and draft append preserves existing content and attachments. Cross-window and group-chat inputs were not tested.
+In a supported local task composer, open **引用工单**, select the workspace and find an issue by key or keyword. Preview the reference, then select **引用到草稿**. This requires the host draft capability. The plugin only appends text such as `[Multica · demo · EX-12]`. The task toolbar confirms only the local task picker. Host session binding cancels stale actions and draft append preserves existing content and attachments. Cross-window and group-chat inputs were not tested.
 
 Alternatively, choose **复制引用** in the board list or details, or drag that button to a composer accepting plain text. If a group or partner chat has no picker, paste the reference, mention the partner yourself and review before sending. A reference grants no access.
 
 The plugin no longer lists groups, previews or sends group messages, or relays group threads. Paste the reference in a Cindy-managed group conversation and mention an authorized partner. Group notifications do not prove assignment, authorization or writeback. Legacy group batches remain read-only for manual review.
 
-In the issue details, open **回写 Multica** to preview and confirm a result comment. You can associate it with an existing successful run and provide the result you reviewed. Cindy verifies the comment by reading it back from the original issue.
+In the issue details, open **AI 生成并回写** and select a completed run. Verify the read-only final output before confirming. The plugin checks the published comment against the approved content and author.
 
-The issue details also provide **选择智能体并触发评论**. Choose an available workspace agent, review the bounded comment using mention://agent/<id>, and confirm before posting. The mention starts the selected agent without changing the issue assignee or status. A second confirmation is required before a verified completed run can update the issue status.
+The issue details also provide **请智能体复核**. Choose an available workspace agent, review the bounded comment using mention://agent/<id>, and confirm before posting. The mention starts the selected agent without changing the issue assignee or status. A second confirmation is required before a verified completed run can update the issue status.
 
 ## From a conversation
 
@@ -28,4 +28,4 @@ Help improve compatibility, document rendering and isolated tests. Use fictional
 
 This independent third-party plugin is unaffiliated with Cindy and Multica. The main branch can contain features beyond the installed release.
 
-References carry an opaque ref hash and host-persisted association metadata. Historical chats require explicit board confirmation.
+References carry an opaque ref hash and host-persisted association metadata. Send the association instruction in the original conversation to reuse existing work.

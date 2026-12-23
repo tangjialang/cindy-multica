@@ -81,9 +81,7 @@ test('panel confirmation through the real bridge finishes the original issue aft
   await new Promise(setImmediate);
   assert.equal(submitted.length,0);
   assert.equal(lists,0);
-  const walk=e=>[...(typeof e.children==='object'?e.children:[])].flatMap(c=>[c,...walk(c)]);
-  const actionButtons=walk(parent).filter(e=>typeof e.onclick==='function');
-  await actionButtons[actionButtons.length-1].onclick();
+  await parent.find(e=>e.textContent==='派发新任务').onclick();
   assert.ok(lists>0);
   const mode=parent.find((e)=>e['aria-label']==='选择 Cindy 承接目标');
   assert.equal(mode.value,'');

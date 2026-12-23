@@ -17,8 +17,8 @@ function setup() {
     if (args[0] === 'issue' && args[1] === 'comment' && args[2] === 'add') {
       const existing=state.comments.find(row=>row.idempotency_key===args[args.indexOf('--idempotency-key')+1]);
       if(existing)return existing;
-      const row={id:commentId,issue_id:issueId,author_id:accountId,content:input,idempotency_key:args[args.indexOf('--idempotency-key')+1]};
-      state.comments.push(row); state.run={id:runId,agent_id:agentId,trigger_comment_id:commentId,status:'queued'}; return row;
+      const row={id:commentId,issue_id:issueId,author_id:accountId,author_type:'member',content:input,idempotency_key:args[args.indexOf('--idempotency-key')+1]};
+      state.comments.push(row); state.run={id:runId,workspace_id:workspaceId,issue_id:issueId,agent_id:agentId,trigger_comment_id:commentId,status:'queued'}; return row;
     }
     if (args[0] === 'issue' && args[1] === 'runs') return state.run ? [state.run] : [];
     if (args[0] === 'issue' && args[1] === 'run-messages') return state.run?.status==='completed' ? [{content:'Final synthetic result'}] : [];
@@ -29,7 +29,7 @@ function setup() {
     if(name==='list_members')return {workspace:'demo',current_user_id:accountId};
     if(name==='list_agents_and_squads')return {workspace:'demo',agents:[agent],squads:[]};
     if(name==='get_issue')return {workspace:'demo',issue:state.issue};
-    if(name==='add_comment') { beforeSend(); const existing=state.comments.find(row=>row.idempotency_key===args.idempotency_key); if(existing)return {workspace:'demo',comment:existing}; const row={id:commentId,issue_id:issueId,author_id:accountId,content:args.content,idempotency_key:args.idempotency_key}; state.comments.push(row); state.run={id:runId,agent_id:agentId,trigger_comment_id:commentId,status:'queued'}; state.writes.push(name); return {workspace:'demo',comment:row}; }
+    if(name==='add_comment') { beforeSend(); const existing=state.comments.find(row=>row.idempotency_key===args.idempotency_key); if(existing)return {workspace:'demo',comment:existing}; const row={id:commentId,issue_id:issueId,author_id:accountId,author_type:'member',content:args.content,idempotency_key:args.idempotency_key}; state.comments.push(row); state.run={id:runId,workspace_id:workspaceId,issue_id:issueId,agent_id:agentId,trigger_comment_id:commentId,status:'queued'}; state.writes.push(name); return {workspace:'demo',comment:row}; }
     if(name==='update_issue') { beforeSend(); state.issue.status=args.status; state.writes.push(name); return {workspace:'demo',issue:state.issue}; }
     throw new Error(name);
   }});
@@ -42,11 +42,11 @@ test('agent relay publishes one bounded mention comment and verifies a completed
   const options=await f.api.boardAgentOptions(f.base);
   assert.equal(options[0].name,'Build Agent');
   const preview=await f.api.boardAgentPreview({...f.base,prompt:'Inspect the synthetic issue and report the result.'});
-  assert.match(preview.target.comment,/\[Build Agent\]\(mention:\/\/agent\/[0-9a-f-]+\)/);
+  assert.match(preview.target.comment,/\[@Build Agent\]\(mention:\/\/agent\/[0-9a-f-]+\)/);
   const posted=await f.api.boardAgentCommit(preview);
   assert.ok(['queued','comment_verified'].includes(posted.outcome));
   assert.equal(f.state.comments.length,1);
-  f.state.run.status='completed';
+  Object.assign(f.state.run,{status:'completed',completed_at:'2026-01-01T00:00:00Z',result:{output:'Final synthetic result'}});
   const result=await f.api.boardAgentStatus({...f.base,commentId:posted.commentId,comment:preview.target.comment,requestKey:posted.requestKey});
   assert.equal(result.outcome,'completed');
   assert.equal(result.finalOutput,'Final synthetic result');

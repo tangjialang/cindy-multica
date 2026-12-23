@@ -1,5 +1,5 @@
 const tools = new Set(['list_issues', 'get_issue', 'search_issues', 'set_issue_status',
-  'create_issue', 'update_issue', 'assign_issue', 'list_issue_comments', 'add_issue_comment',
+  'create_issue', 'update_issue', 'assign_issue', 'list_issue_comments',
   'list_multica_catalog', 'list_issue_runs', 'get_inbox_count', 'get_multica_version',
   'get_multica_daemon_status', 'get_multica_user_profile', 'multica_cli_account', 'get_multica_cli_onboarding',
   'get_multica_chat_history', 'list_multica_environments']);
@@ -133,6 +133,22 @@ const agentRelayKey = ({viewId,detailId}, phase='relay') => viewId + ':' + detai
 const agentRelayTTL = 180000;
 const agentRelayJournal = 'multica-bridge.agent-relay.v1.';
 
+async function captureBinding(route,guard) {
+  const service=await loadClaims();
+  const state=await service.inspectAgent(route,guard.accountId);
+  guard.current();
+  if(['outside_workspace','existing_receipt','delivery_uncertain','writeback_unconfirmed','task_submit_unconfirmed'].includes(state.outcome))
+    throw dispatchError('CINDY_BINDING_MISMATCH','承接或回写尚未核实，请先核对原工单。');
+  return {accountId:guard.accountId,version:state.handoffVersion||null,requestKey:state.requestKey||null};
+}
+async function guardedCommit(binding,expected,guard,check,action){
+  await guard.verify();
+  return (await loadClaims()).withBinding(binding,expected,job=>{
+    guard.current();check();
+    if((job?.requestKey||null)!==expected.requestKey)throw dispatchError('CINDY_BINDING_MISMATCH','承接已变化。');
+    return action();
+  });
+}
 async function handleWriteback(method, params, guard) {
   if (typeof params.detailId !== 'string' || !/^\d{1,10}(?:-\d{1,10}){3}$/.test(params.detailId)) {
     throw dispatchError('MULTICA_VIEW_CHANGED', '请重新打开当前工单。');
@@ -147,8 +163,9 @@ async function handleWriteback(method, params, guard) {
     const preview = {until:Date.now()+writebackTTL};
     writebackPreviews.set(key,preview);
     try {
-      const prepared = await worker(method,{...binding, text:params.text, runId:params.runId,
-        agentId:params.agentId, sourceCommentId:params.sourceCommentId});
+      if(['text','content','comment','sourceCommentId'].some(k=>Object.hasOwn(params,k)))throw dispatchError('MULTICA_INVALID_ARGUMENT','只接受运行标识，不能提交自填正文。');
+      preview.binding=await captureBinding(binding,guard);
+      const prepared = await worker(method,{...binding,runId:params.runId,agentId:params.agentId});
       guard.current();
       if (writebackPreviews.get(key) !== preview) throw dispatchError('MULTICA_VIEW_CHANGED','请重新预览评论。');
       const saved = localStorage.getItem(writebackJournal + prepared.key);
@@ -176,13 +193,16 @@ async function handleWriteback(method, params, guard) {
   try {
     const snippet = prepared.target.text.replace(/\s+/g,' ').slice(0,95);
     const answer = await cindy.confirm({body:('将评论写回「'+prepared.target.workspace.slice(0,65)+'」的 '+
-      prepared.target.issue+'？\n'+snippet+(snippet.length < prepared.target.text.length ? '…' : '')).slice(0,290),
+      prepared.target.issue+' · '+String(prepared.target.agentName||'').slice(0,40)+' · '+String(prepared.target.runId||'').slice(0,12)+'？\n'+snippet+(snippet.length < prepared.target.text.length ? '…' : '')).slice(0,290),
       confirmText:'写回评论',cancelText:'取消'});
     if (answer?.ok !== true || answer.confirmed !== true) return {outcome:'cancelled',message:'本次回写未获确认。'};
     guard.current();
     if (writebackPreviews.get(key) !== preview || preview.until <= Date.now()) {
       throw dispatchError('MULTICA_WRITEBACK_EXPIRED','当前工单或评论已变化，请重新预览。');
     }
+    return await guardedCommit(binding,preview.binding,guard,()=>{
+      if(writebackPreviews.get(key)!==preview||preview.until<=Date.now())throw dispatchError('MULTICA_WRITEBACK_EXPIRED','预览已失效。');
+    },async()=>{
     if (localStorage.getItem(journalKey) !== null) return {outcome:'unknown',message:'已有该结果的回写记录，请到原工单核对。'};
     localStorage.setItem(journalKey, 'pending');
     if (localStorage.getItem(journalKey) !== 'pending') throw dispatchError('MULTICA_WRITEBACK_STORAGE','无法保存防重记录，请稍后重试。');
@@ -190,6 +210,7 @@ async function handleWriteback(method, params, guard) {
     if (result.outcome === 'verified') localStorage.setItem(journalKey,'verified');
     if (result.outcome === 'blocked') localStorage.removeItem(journalKey);
     return result;
+    });
   } finally {
     if (writebackPreviews.get(key) === preview) writebackPreviews.delete(key);
   }
@@ -211,8 +232,9 @@ async function handleAgentRelay(method, params, guard) {
     const preview={until:Date.now()+agentRelayTTL};
     agentRelayPreviews.set(key,preview);
     try {
+      preview.binding=await captureBinding(binding,guard);
       const prepared = method === 'boardAgentPreview'
-        ? await worker(method,{...binding,agentId:params.agentId,prompt:params.prompt})
+        ? await worker(method,{...binding,agentId:params.agentId,preset:params.preset})
         : await worker(method,{...binding,agentId:params.agentId,commentId:params.commentId,comment:params.comment,
             requestKey:params.requestKey,status:params.status});
       guard.current();
@@ -241,6 +263,9 @@ async function handleAgentRelay(method, params, guard) {
     if (answer?.ok!==true || answer.confirmed!==true) return {outcome:'cancelled',message:'本次操作未获确认。'};
     guard.current();
     if (agentRelayPreviews.get(key)!==preview || preview.until<=Date.now()) throw dispatchError('MULTICA_AGENT_EXPIRED','预览已过期，请重新核对。');
+    return await guardedCommit(binding,preview.binding,guard,()=>{
+      if(agentRelayPreviews.get(key)!==preview || preview.until<=Date.now() || prepared.input.issueId!==params.issueId)throw dispatchError('MULTICA_AGENT_EXPIRED','预览已失效。');
+    },async()=>{
     if (localStorage.getItem(journalKey)!==null) return {outcome:'unknown',message:'已有该操作记录，请到原工单核对。'};
     localStorage.setItem(journalKey,'pending');
     if (localStorage.getItem(journalKey)!=='pending') throw dispatchError('MULTICA_AGENT_STORAGE','无法保存防重记录。');
@@ -249,6 +274,7 @@ async function handleAgentRelay(method, params, guard) {
     if (result.outcome==='verified') localStorage.setItem(journalKey,'verified');
     if (result.outcome==='blocked') localStorage.removeItem(journalKey);
     return result;
+    });
   } finally {
     if (agentRelayPreviews.get(key)===preview) agentRelayPreviews.delete(key);
   }
@@ -266,13 +292,23 @@ function dispatchGuard(params, method) {
   current();
   if (['boardClaim','boardRetryClaim','boardBatchClaim'].includes(method) && params.confirmed !== true)
     throw dispatchError('MULTICA_CONFIRM_REQUIRED','请先确认本次操作。');
-  return {current, accountId:view.accountId, async verify() {
+  return {current,slug:view.slug, accountId:view.accountId, async verify() {
     current();
     if (!view.accountId || await worker('dispatchAccount', {_boardProfile:view.profile}) !== view.accountId)
       throw dispatchError('MULTICA_ACCOUNT_CHANGED', '无法核对看板账号，请刷新后重新选择。');
     await requireDispatchWorkspace(view.workspaceId, true, view.profile);
     current();
   }};
+}
+async function verifiedRoute(params,guard){
+  guard.current();
+  const {workspaceId,issueId,viewId,_boardProfile}=params;
+  const issue=await worker('boardDetail',{workspaceId,issueId,viewId,_boardProfile,expectedAccount:guard.accountId,fresh:params.fresh===true});
+  guard.current();
+  const referenceHash=opaqueHash(issue?.referenceHash);
+  if(!referenceHash||issue.id!==issueId||(params.referenceHash!==undefined && opaqueHash(params.referenceHash)!==referenceHash))
+    throw dispatchError('MULTICA_INVALID_REFERENCE','缺少可核验的工单引用或工单已变化，请刷新。');
+  return {issue,route:{...params,referenceHash}};
 }
 boardChannel.onmessage = async ({ data }) => {
   if (data?.type === 'releaseView') {
@@ -309,42 +345,38 @@ boardChannel.onmessage = async ({ data }) => {
     else if (readerMethods.has(method)) result = await worker(method, {...params, expectedAccount:guard.accountId});
     else if (method === 'boardClaimState') {
       const claims=await loadClaims();
-      const detail=params.referenceHash?null:await worker('boardDetail',{workspaceId:params.workspaceId,issueId:params.issueId,expectedAccount:guard.accountId,_boardProfile:params._boardProfile},id);
-      const route=params.referenceHash?params:{...params,referenceHash:detail?.referenceHash};
+      const {route}=await verifiedRoute(params,guard);
       const state=route.reviewPartial===true?await claims.reviewPartial(route,guard):await claims.inspect(route);
-      result={...state,pluginVersion:bridgeAgent.split('/')[1]};
+      result={...state,referenceHash:route.referenceHash,pluginVersion:bridgeAgent.split('/')[1]};
     }
-    else if (method === 'boardClaim') {
-      const route=params.referenceHash?params:{...params,referenceHash:(await worker('boardDetail',{workspaceId:params.workspaceId,issueId:params.issueId,expectedAccount:guard.accountId,_boardProfile:params._boardProfile},id)).referenceHash};
-      result = await (await loadClaims()).accept(route,{guard});
+    else if (method==='boardClaim'||method==='boardRetryClaim') {
+      const {route}=await verifiedRoute(params,guard);
+      const service=await loadClaims();
+      result=method==='boardClaim'?await service.accept(route,{guard}):await service.retry(route,guard);
     }
-    else if (method === 'boardRetryClaim') result = await (await loadClaims()).retry(params,guard);
     else if (method === 'boardDestinations') result = await (await loadClaims()).destinations(params.workspaceId,params.fresh===true,params.progressive===true,params._boardProfile);
     else if (method === 'boardBatchClaim') result = await (await loadClaims()).batchAccept(params,guard);
     else if (method === 'boardBatchProgress') result = await (await loadClaims()).batchProgress(params);
     else if (method === 'prepareConversationTransfer') {
-      if (!params?.workspaceId || !params?.issueId || typeof params.referenceHash !== 'string')
-        throw dispatchError('MULTICA_INVALID_REFERENCE', '缺少可核验的工单引用。');
-      await requireDispatchWorkspace(params.workspaceId, true, params._boardProfile);
-      const issue=await worker('boardDetail',{workspaceId:params.workspaceId,issueId:params.issueId,expectedAccount:guard.accountId,_boardProfile:params._boardProfile});
-      if (issue.referenceHash !== params.referenceHash) throw dispatchError('MULTICA_INVALID_REFERENCE','工单引用已变化，请刷新后重试。');
-      const claims=await loadClaims();
-      const state=await claims.inspect({...params,fresh:true});
-      if(state.outcome==='available') {
-        const reference='[Multica / workspace:'+params.workspaceId+' / '+String(issue.identifier)+'] ref:'+params.referenceHash;
-        if(params.intent==='associate') {
-          result={text:'请关联已有 Cindy 对话中的成果，不要重新派发、重跑、发评论或修改工单状态。\n工作区：'+params.workspaceId+'\n工单：'+issue.identifier+'\n完整引用：'+reference+'\n请把这段内容粘贴到目标承接对话并发送，明确说“请关联这份已有成果”。插件会复核当前账号、实例、工作区、工单和 ref 后建立当前会话绑定。',referenceHash:params.referenceHash,mode:'associate_existing'};
-        } else result={text:reference,referenceHash:params.referenceHash,mode:'reference_only'};
-      } else {
-        const prepared=await claims.prepareConversationTransfer(params,{accountId:guard.accountId,referenceHash:params.referenceHash});
-        const parts=['Take over Multica issue '+issue.identifier+'.','One-time handoff credential: CINDY-MULTICA-'+'TRANSFER/v1/'+prepared.token+'.','Source binding revision: '+prepared.sourceVersion+'.','Reference [Multica / workspace:'+params.workspaceId+' / '+String(issue.identifier)+' / ref:'+params.referenceHash+'].','Paste and send this in the destination Cindy conversation. Recheck account, instance, workspace, issue and reference before switching. Do not create a second task.'];
-        result={text:parts.join('\n'),referenceHash:params.referenceHash,transferToken:prepared.token,expiresAt:prepared.expiresAt,sourceVersion:prepared.sourceVersion};
-      }
+      const {issue,route}=await verifiedRoute(params,guard);
+      const service=await loadClaims();
+      const state=await service.inspectAgent(route,guard.accountId);
+      guard.current();
+      if(!/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(guard.slug)||!/^[a-z][a-z0-9]*-\d+$/i.test(issue.identifier))
+        throw dispatchError('MULTICA_INVALID_REFERENCE','无法确认工作区短名或编号。');
+      const reference='[Multica · '+guard.slug+' · '+issue.identifier+'] · ref:'+route.referenceHash;
+      if(params.intent==='associate' && state.outcome==='available'){
+        result={mode:'associate_existing',text:reference+'\n请将这张工单关联到当前 Cindy 对话，复用已有成果。不要重新派发、重跑、发评论或修改状态。确认关联后报告当前进度。'};
+      }else if(params.intent==='transfer' && state.handoffSessionId && state.handoffVersion===params.sourceVersion){
+        const prepared=await service.prepareConversationTransfer(route,{accountId:guard.accountId,referenceHash:route.referenceHash,
+          sourceVersion:params.sourceVersion,current:guard.current});
+        result={mode:'transfer',expiresAt:prepared.expiresAt,text:reference+'\n请将这张工单切换到当前对话并接续已有成果。不要重复创建任务、评论或更改状态。\nCINDY-MULTICA-TRANSFER/v1/'+prepared.token};
+      }else throw dispatchError('CINDY_TRANSFER_UNAVAILABLE','承接已变化或无法核对，请刷新承接状态。');
     }
     else result = await worker(method, params ?? {});
     if (method === 'boardOverview' && result.workspace) {
       const accountId = result.context?.self?.split('/')[1];
-      views.set(id, {workspaceId:result.workspace.id, profile:params._boardProfile, accountId});
+      views.set(id, {workspaceId:result.workspace.id, profile:params._boardProfile,slug:result.workspace.slug,accountId});
       result = {...result, viewId:id};
     }
     guard?.current();
@@ -435,7 +467,7 @@ function loadClaims() {
 loadClaims().catch(() => {});
 
 const releases = 'https://github.com/multica-ai/multica/releases';
-const bridgeAgent='Cindy-Multica-Bridge/0.16.37';
+const bridgeAgent='Cindy-Multica-Bridge/0.16.39';
 function compareRelease(local, tag) {
   const version = /^v?(\d+)\.(\d+)\.(\d+)(-[\w.-]+)?(?:\+[\w.-]+)?$/;
   const a = version.exec(local), b = version.exec(tag);
@@ -584,6 +616,10 @@ cindy.onHostMessage(async (msg) => {
       const result=await handler(msg.tool,args,context,msg.callId);
       reply={ok:true,result};
     } catch(error) {
+      if(['MULTICA_ACCOUNT_CHANGED','MULTICA_WORKSPACE_DENIED','CINDY_CLAIM_STORAGE_FAILED','CINDY_BINDING_MISMATCH','CINDY_TRANSFER_TOKEN_INVALID','CINDY_TRANSFER_TOKEN_EXPIRED','CINDY_TRANSFER_CONFLICT'].includes(error.code))
+        error.safeCode=error.code;
+      if(!error.safeCode && ['consume_conversation_transfer','get_dispatch_status','preview_bound_agent_review','preview_bound_agent_relay'].includes(msg.tool))
+        error=Object.assign(Error('无法核对承接归属，请核对账号、工作区权限和连接。无法据此判断是否已承接。'),{safeCode:'BINDING_UNVERIFIED'});
       reply={ok:false,errorCode:error.safeCode || 'DISPATCH_UNCONFIRMED',
         message:error.safeCode ? error.message : '请核对实例、工单和 Cindy 权限。提交未确认时，请先查询原工单派单状态，勿重复提交。'};
     }
@@ -594,7 +630,7 @@ cindy.onHostMessage(async (msg) => {
     let reply;
     try {
       if(!msg.callId||typeof args?.issue!=='string'||typeof args?.workspace!=='string')throw dispatchError('INVALID_PARAMS','请提供工作区和工单。');
-      const spaces=await worker('boardWorkspaces',{fresh:true},msg.callId);const match=spaces.find(row=>row.name===args.workspace||row.slug===args.workspace||row.id===args.workspace);if(!match)throw dispatchError('MULTICA_WORKSPACE_REQUIRED','请核对工作区名称。');
+      const spaces=await worker('boardWorkspaces',{fresh:true},msg.callId);const matches=spaces.filter(row=>row.name===args.workspace||row.slug===args.workspace||row.id===args.workspace);const match=matches[0];if(matches.length!==1)throw dispatchError('MULTICA_WORKSPACE_REQUIRED','请核对工作区名称。');
       const issueRead=await worker('get_issue',{workspaceId:match.id,issue:args.issue,_boardProfile:context?._boardProfile},msg.callId);const issue=issueRead.issue||issueRead;
       if(!issue?.id)throw dispatchError('MULTICA_ISSUE_NOT_FOUND','找不到当前工单。');
       const params={...args,workspaceId:match.id,issueId:issue.id,_boardProfile:context?._boardProfile};
@@ -608,7 +644,8 @@ cindy.onHostMessage(async (msg) => {
         const parentChange=params.parentStatus
           ? '父项 '+prepared.relation.scopeParent.identifier+' → '+params.parentStatus+'（已绑定父验收确认）'
           : '不更新父项';
-        const body=('将按当前关系快照更新子工单：'+changes+'。\n'+parentChange+'。只有全部子项读回匹配后才会更新父项。').slice(0,290);
+        const body='工作区 '+match.slug+'，确认所列子单已逐项验收并更新状态 '+changes+'。\n'+parentChange+'。涉及父项时同时确认联调与父验收通过。';
+        if(body.length>290)throw dispatchError('INVALID_PARAMS','变更清单过长，请分批预览。');
         const answer=await cindy.confirm({body,confirmText:'批准关系更新',cancelText:'取消'});
         if(answer?.ok!==true||answer.confirmed!==true){reply={ok:true,result:{outcome:'cancelled'}};await cindy.send({type:'tool-result',callId:msg.callId,...reply});return;}
         params.snapshot=prepared.snapshot;params.accountHash=prepared.relation.accountHash;
@@ -683,7 +720,7 @@ cindy.onHostMessage(async (msg) => {
     reply = {
       ok: false,
       errorCode: 'MULTICA_WORKER_FAILED',
-      message: ['set_issue_status', 'create_issue', 'update_issue', 'assign_issue', 'add_issue_comment'].includes(msg.tool)
+      message: ['set_issue_status', 'create_issue', 'update_issue', 'assign_issue'].includes(msg.tool)
         ? 'Multica 插件连接中断，写入结果未确认。请先读取任务或评论核对。'
         : '无法调用 Multica 插件，请检查插件是否已启用。'
     };

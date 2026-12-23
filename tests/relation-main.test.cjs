@@ -13,7 +13,7 @@ function fixture(readMismatch=false){
   rows.set(parentId,row(parentId,'SYN-1'));rows.set(childId,row(childId,'SYN-2','todo',parentId));rows.set(siblingId,row(siblingId,'SYN-3','done',parentId));
   const writes=[];let confirmAnswer={ok:true,confirmed:true},confirmationBody='';
   const cli=async(args)=>{
-    if(args[0]==='user')return {id:accountId};
+    if(args[0]==='workspace')return [{user_id:accountId,role:'member'}];if(args[0]==='user')return {id:accountId};
     if(args[0]==='issue'&&args[1]==='children')return {stages:[{issues:[rows.get(childId),rows.get(siblingId)]}],unstaged:[],total:2};
     if(args[0]==='issue'&&args[1]==='status'){writes.push(args);rows.get(args[2]).status=args[3];rows.get(args[2]).status_category=args[3]==='done'?'done':'started';return {}; }
     throw Error(args.join(' '));

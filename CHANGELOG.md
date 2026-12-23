@@ -1,3 +1,13 @@
+## 0.16.39 candidate
+
+- 修复关联已有对话时的账号核验，统一短引用、完整引用和承接查询。刷新后可区分原对话、转移和新任务。
+- 紧凑弹窗保留完整复制内容和手动回退，成功提示隐藏长标记。
+- AI 回写只取成功运行的最终输出。移除通用手填评论工具，保留独立的智能体复核和状态确认。
+
+## 0.16.38 candidate
+
+- Finalized AI-only writeback labels and guard checks after CI verification.
+
 ## 0.16.37 candidate
 
 - Made the issue writeback panel AI-only with readback confirmation and clear pending/verified copy.

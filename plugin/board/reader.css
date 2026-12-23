@@ -1,16 +1,20 @@
 #detail { padding-inline:clamp(14px,3.5vw,24px); overscroll-behavior:contain; }
 #detail-body { --soft:color-mix(in srgb,var(--base) 94%,var(--ink)); --link:color-mix(in srgb,var(--accent-ink) 75%,var(--ink)); }
-#detail .detail-meta {gap:12px; color:var(--muted); margin:5px 0 10px;}
+#detail .detail-meta {position:relative;gap:12px; color:var(--muted); margin:5px 0 10px;}
 #detail .issue-key {font:600 12px ui-monospace,Consolas,monospace;letter-spacing:.04em;}
 #detail .status {color:var(--ink);font-weight:550; border-radius:20px; background:var(--soft);padding:3px 10px;}
 #detail .status[data-tone=active] {background:var(--accent-bg); color:var(--link);}
 #detail .detail-title {font-size:clamp(20px,5vw,24px);line-height:1.4;letter-spacing:-.02em;margin:0 0 12px;}
 #detail .open-issue {font-size:13px;gap:6px 16px;}
 #detail .open-issue .muted:empty, #detail .claim-status:empty {display:none;}
-#detail .claim-box {margin:18px 0; padding:14px; border:1px solid color-mix(in srgb,var(--accent-ink) 33%,var(--base)); border-radius:12px;}
+#detail .claim-box {margin:12px 0; padding:12px 14px; border:1px solid color-mix(in srgb,var(--accent-ink) 33%,var(--base)); border-radius:12px;}
 #detail .claim-box:has(.claim-status:empty + .claim-controls > .claim-button:only-child) {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;}
 #detail .claim-status:empty + .claim-controls {margin:0;}
 #detail .claim-box h3 {font-size:15px;}
+#detail .claim-box h3 {margin:0 0 5px;}
+#detail .reference-note.reference-feedback {position:absolute;inset-inline-end:0;top:100%;z-index:2;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--base);color:var(--link);font-size:12px;}
+#detail .reference-note:not(.reference-feedback) {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:center;margin-top:7px;}
+#detail .reference-note textarea {grid-column:1 / -1;width:100%;min-height:60px;resize:vertical;color:var(--ink);background:var(--base);border:1px solid var(--line);border-radius:6px;padding:6px;font:12px/1.4 ui-monospace,Consolas,monospace;}
 #detail .claim-button {color:white;background:#176a57;font-weight:600; padding:8px 14px;border-radius:8px;min-height:36px;max-width:100%;}
 #detail .claim-button:hover {filter:brightness(1.12);}
 @media(prefers-color-scheme:dark){#detail .claim-button {background:#87d6bb;color:#0d342a;}}
