@@ -51,6 +51,7 @@ test('panel confirmation through the real bridge finishes the original issue aft
   ]}})}, node:{request:async({method,params})=>{
     let result;
     if(method==='boardClaimIssue')result={title:'测试',identifier:'EX-1',description:'测试描述'};
+    else if(method==='boardDetail')result={...issue,referenceHash:'a'.repeat(64)};
     else if(method==='boardWorkspaces')result=[workspace];
     else if(method==='boardOverview')result={workspace,context:{self:'member/same-account'}};
     else if(method==='boardAccount'||method==='dispatchAccount')result='same-account';
@@ -80,7 +81,9 @@ test('panel confirmation through the real bridge finishes the original issue aft
   await new Promise(setImmediate);
   assert.equal(submitted.length,0);
   assert.equal(lists,0);
-  await parent.find(e=>e.textContent==='选择承接目标').onclick();
+  const walk=e=>[...(typeof e.children==='object'?e.children:[])].flatMap(c=>[c,...walk(c)]);
+  const actionButtons=walk(parent).filter(e=>typeof e.onclick==='function');
+  await actionButtons[actionButtons.length-1].onclick();
   assert.ok(lists>0);
   const mode=parent.find((e)=>e['aria-label']==='选择 Cindy 承接目标');
   assert.equal(mode.value,'');
