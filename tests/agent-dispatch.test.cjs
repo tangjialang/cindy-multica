@@ -38,7 +38,7 @@ async function setup(){
     if (method==='get_issue') {
       const issue=f.issues.find(row=>row.workspace_id===p.workspaceId && row.identifier===p.issue);
       if (!issue) throw Error('sensitive_cli_diagnostic');
-      return reply({workspaceId:p.workspaceId,issue:{...multica.summarize(issue,p.workspaceId),...issue}});
+      return reply({workspaceId:p.workspaceId,issue:{...issue,...multica.summarize(issue,p.workspaceId)}});
     }
     if (method==='boardAgentPreview') return reply({target:{issue:'A-1',agent:{id:p.agentId,name:'Fixture agent'},comment:'[Fixture agent](mention://agent/'+p.agentId+')\\n\\n'+p.prompt,requestKey:'cindy-agent-'+('1'.repeat(64))},input:{workspaceId:p.workspaceId,issueId:p.issueId,expectedAccount:p.expectedAccount,agentId:p.agentId,prompt:p.prompt},fingerprint:'fixture'});
     if (method==='boardAgentCommit') return reply({outcome:'verified',commentId:randomUUID(),executionId:randomUUID(),requestKey:'cindy-agent-'+('1'.repeat(64)),status:'queued'});
@@ -172,6 +172,16 @@ test('a first explicit transfer in a blank ordinary conversation binds without d
   const other=await f.invoke('consume_conversation_transfer',{issue:'A-1',workspace:'A',text,explicit:true},'other-session');
   assert.equal(other.ok,true);
   assert.equal(other.result.outcome,'transfer_required');
+});
+
+test('short explicit takeover derives canonical ref, while structured/text conflicts fail closed',async()=>{
+  const f=await setup(); const ref=f.referenceHash(0);
+  const short=await f.invoke('consume_conversation_transfer',{issue:'A-1',workspace:'A',text:'请在当前对话承接这张工单。',explicit:true},'short-session');
+  assert.equal(short.result.outcome,'bound_session'); assert.equal(short.result.cindy.referenceHash,ref);
+  const g=await setup(); const mismatch=await g.invoke('consume_conversation_transfer',{issue:'A-1',workspace:'A',referenceHash:'a'.repeat(64),text:'请接手',explicit:true},'short-session');
+  assert.equal(mismatch.ok,false); assert.equal(mismatch.errorCode,'TRANSFER_INVALID');
+  const h=await setup(); const textRef=h.referenceHash(0); const conflict=await h.invoke('consume_conversation_transfer',{issue:'A-1',workspace:'A',referenceHash:textRef,text:'ref:'+'b'.repeat(64)+' 请接手',explicit:true},'short-session');
+  assert.equal(conflict.ok,false); assert.equal(conflict.errorCode,'TRANSFER_INVALID');
 });
 
 test('ordinary copied references remain read-only and cannot create a binding',async()=>{

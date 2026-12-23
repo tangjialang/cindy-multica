@@ -39,7 +39,7 @@ function createAgentDispatch({host,worker,loadClaims}) {
     const identity={instance:selected.instance,workspace:label(space.name),slug:label(space.slug),account:await ref(accountId),referenceHash:query.referenceHash};
     const snapshot=await digest([profile,accountId,space.id,space.name,space.slug,issue,query.referenceHash||'']);
     const signal={identifier:issue.identifier,title:issue.title,description:(issue.description||'').slice(0,6000)};
-    return {route,accountId,identity,snapshot,signal,callId,issue:{identifier:issue.identifier,title:issue.title,status:issue.status,statusName:issue.statusName}};
+    return {route,accountId,identity,snapshot,signal,callId,issue:{identifier:issue.identifier,title:issue.title,status:issue.status,statusName:issue.statusName,referenceHash:issue.referenceHash}};
   }
   async function destination(service,query,scope) {
     if(query.targetKind==='agent'){
@@ -115,21 +115,29 @@ function createAgentDispatch({host,worker,loadClaims}) {
     const session=context?.session_id;if(typeof session!=='string'||!session)invalid('SESSION_REQUIRED','请在新的 Cindy 对话中发送交接内容。');
     if(typeof args.text!=='string'||args.text.length>4000)invalid('INVALID_PARAMS','交接内容无效。');
     const transfer=args.text.match(/CINDY-MULTICA-TRANSFER\/v1\/([A-Za-z0-9_-]{16,160})/i);
-    const match=args.text.match(/(?:ref:)([a-f0-9]{64})/i);
+    const textRef=args.text.match(/(?:ref:)([a-f0-9]{64})/i);
+    const explicitRef=args.referenceHash===undefined?null:(typeof args.referenceHash==='string'&&/^[a-f0-9]{64}$/i.test(args.referenceHash)?args.referenceHash.toLowerCase():null);
+    if(args.referenceHash!==undefined&&!explicitRef)invalid('TRANSFER_INVALID','引用标记格式无效。');
+    if(/(?:ref:)/i.test(args.text)&&!textRef)invalid('TRANSFER_INVALID','交接内容中的引用标记不完整。');
+    if(textRef&&explicitRef&&textRef[1].toLowerCase()!==explicitRef)invalid('TRANSFER_INVALID','文本与结构化引用不一致。');
+    const suppliedRef=explicitRef||(textRef&&textRef[1].toLowerCase())||null;
     if(args.explicit!==true)return {outcome:'reference_only',message:'Ordinary reference only. Ask explicitly to take over this issue in the current trusted conversation.'};
-    if(!match)invalid('TRANSFER_INVALID','Reference marker is missing or invalid.');
-    const scope=await locate({issue:args.issue,workspace:args.workspace,instance:args.instance,referenceHash:match[1].toLowerCase()},callId);
+    const scope=await locate({issue:args.issue,workspace:args.workspace,instance:args.instance,...(suppliedRef?{referenceHash:suppliedRef}: {})},callId);
     if(scope.choice)return scope.choice;
-    const record=await service.inspectAgent(scope.route,scope.accountId);
+    const canonicalRef=scope.issue.referenceHash;
+    if(typeof canonicalRef!=='string'||!/^[a-f0-9]{64}$/i.test(canonicalRef))invalid('TRANSFER_INVALID','当前工单无法生成可核验引用。');
+    if(suppliedRef&&suppliedRef!==canonicalRef.toLowerCase())invalid('TRANSFER_INVALID','引用标记与当前工单不匹配。');
+    const route={...scope.route,referenceHash:canonicalRef.toLowerCase()};
+    const record=await service.inspectAgent(route,scope.accountId);
     if(record.mode==='conversation'&&record.handoffSessionId===session)
       return {outcome:'bound_session',issue:scope.issue,identity:scope.identity,cindy:record,next:'Already bound to this conversation.'};
     if(record.outcome==='available'){
-      const bound=await service.bindConversation(scope.route,{sessionId:session,referenceHash:match[1].toLowerCase(),explicit:true,accountId:scope.accountId});
+      const bound=await service.bindConversation(route,{sessionId:session,referenceHash:canonicalRef.toLowerCase(),explicit:true,accountId:scope.accountId});
       return {outcome:'bound_session',issue:scope.issue,identity:scope.identity,cindy:bound,next:'Bound to the current conversation without creating a task.'};
     }
     if(!transfer)return {outcome:'transfer_required',issue:scope.issue,identity:scope.identity,cindy:record,next:'This issue already has a binding. Use the board Switch conversation action to create a one-time credential before continuing.'};
     let bound;
-    try { bound=await service.bindConversation(scope.route,{sessionId:session,referenceHash:match[1].toLowerCase(),transferToken:transfer[1]}); }
+    try { bound=await service.bindConversation(route,{sessionId:session,referenceHash:canonicalRef.toLowerCase(),transferToken:transfer[1]}); }
     catch(error) { if(error.code==='CINDY_TRANSFER_CONFLICT') error.safeCode=error.code; throw error; }
     return {outcome:'existing_binding',issue:scope.issue,identity:scope.identity,cindy:bound,next:['submitted','pending','delivery_uncertain'].includes(bound.outcome)?'Original execution continues under the new conversation.':'Review the existing binding; do not dispatch again.'};
   }

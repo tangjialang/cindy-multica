@@ -57,7 +57,7 @@ async function verify(browser,mode){
   const open=async()=>{
     await page.goto('https://panel.invalid/picker');
     await page.click('#items button');
-    assert.equal(await page.textContent('output'),text);
+    assert.equal(await page.textContent('output'),'');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),320);
   };
   await open();

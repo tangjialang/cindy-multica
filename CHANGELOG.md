@@ -1,3 +1,7 @@
+## 0.16.35 candidate
+
+- Allow explicit first takeover from a verified short reference while retaining strict canonical ref checks.
+
 ## 0.16.34 candidate
 
 - Added current-conversation preview and native confirmation for one idempotent Multica agent relay.

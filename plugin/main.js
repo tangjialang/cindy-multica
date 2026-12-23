@@ -326,7 +326,10 @@ boardChannel.onmessage = async ({ data }) => {
       const claims=await loadClaims();
       const state=await claims.inspect({...params,fresh:true});
       if(state.outcome==='available') {
-        result={text:'[Multica / '+String(issue.workspaceSlug||issue.workspace||params.workspaceId)+' / '+String(issue.identifier)+'] ref:'+params.referenceHash,referenceHash:params.referenceHash,mode:'reference_only'};
+        const reference='[Multica / workspace:'+params.workspaceId+' / '+String(issue.identifier)+'] ref:'+params.referenceHash;
+        if(params.intent==='associate') {
+          result={text:'请关联已有 Cindy 对话中的成果，不要重新派发、重跑、发评论或修改工单状态。\n工作区：'+params.workspaceId+'\n工单：'+issue.identifier+'\n完整引用：'+reference+'\n请把这段内容粘贴到目标承接对话并发送，明确说“请关联这份已有成果”。插件会复核当前账号、实例、工作区、工单和 ref 后建立当前会话绑定。',referenceHash:params.referenceHash,mode:'associate_existing'};
+        } else result={text:reference,referenceHash:params.referenceHash,mode:'reference_only'};
       } else {
         const prepared=await claims.prepareConversationTransfer(params,{accountId:guard.accountId,referenceHash:params.referenceHash});
         const parts=['Take over Multica issue '+issue.identifier+'.','One-time handoff credential: CINDY-MULTICA-'+'TRANSFER/v1/'+prepared.token+'.','Source binding revision: '+prepared.sourceVersion+'.','Reference [Multica / workspace:'+params.workspaceId+' / '+String(issue.identifier)+' / ref:'+params.referenceHash+'].','Paste and send this in the destination Cindy conversation. Recheck account, instance, workspace, issue and reference before switching. Do not create a second task.'];
@@ -427,7 +430,7 @@ function loadClaims() {
 loadClaims().catch(() => {});
 
 const releases = 'https://github.com/multica-ai/multica/releases';
-const bridgeAgent='Cindy-Multica-Bridge/0.16.34';
+const bridgeAgent='Cindy-Multica-Bridge/0.16.35';
 function compareRelease(local, tag) {
   const version = /^v?(\d+)\.(\d+)\.(\d+)(-[\w.-]+)?(?:\+[\w.-]+)?$/;
   const a = version.exec(local), b = version.exec(tag);

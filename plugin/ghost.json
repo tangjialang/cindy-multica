@@ -12,7 +12,7 @@
   "sessionContext": true,
   "routineEvents": {"events":[{"type":"multica.status.changed","name":"Multica 状态变化","fields":["workspaceId","issueId","status","statusCategory","executionId","requestKey"]}]},
   "command": "multica-bridge",
-  "version": "0.16.34",
+  "version": "0.16.35",
   "releaseNotes": "对照 Magpie 弹窗资源补齐 initialHeight/prefersBorder，并增加静态首屏加载与失败诊断，保持 global 和 sessionContext。",
   "whenToUse": "Multica 工单查询、看板、负责人、Cindy 派单与回写状态、按名称预览并确认派到项目新任务、已有对话或伙伴、CLI 登录和更新。群聊由 Cindy 原生对话管理。",
   "launch": "resident",
@@ -77,7 +77,7 @@
     {
       "name":"consume_conversation_transfer",
       "description":"Consumes a handoff only after the user explicitly asks to take over. For an unbound issue, explicit=true with an ordinary reference creates only the current trusted conversation binding. Existing bindings require a one-time CINDY-MULTICA-TRANSFER/v1 credential from the board. The tool rechecks session, account, instance, workspace, issue, source revision and ref before an atomic switch. Ordinary references and queries remain read-only.",
-      "parameters":{"type":"object","additionalProperties":false,"required":["text","issue","workspace"],"properties":{"text":{"type":"string","maxLength":4000},"issue":{"type":"string"},"workspace":{"type":"string"},"instance":{"type":"string"},"explicit":{"type":"boolean","description":"Set true only when the user explicitly asks to take over in this trusted Cindy conversation."}}}
+      "parameters":{"type":"object","additionalProperties":false,"required":["text","issue","workspace"],"properties":{"text":{"type":"string","maxLength":4000},"issue":{"type":"string"},"workspace":{"type":"string"},"instance":{"type":"string"},"referenceHash":{"type":"string","maxLength":64,"description":"可选的结构化 canonical ref，必须与文本 ref 一致。首次明确接手时可省略，由权威工单读取生成。"},"explicit":{"type":"boolean","description":"仅当用户明确要求在当前可信 Cindy 对话接手时传 true。普通查询和复制引用不写入。"}}}
     },
     {
       "name":"preview_bound_agent_review",
