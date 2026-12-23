@@ -107,7 +107,7 @@ function createAgentRelay({ cli = command, help = commandText, read = readIssueR
     return { input: { ...input, agent: undefined }, target: { workspace: context.workspaceName,
       issue: context.issue.identifier, title: String(context.issue.title || '').slice(0, 120),
       agent: { id: agent.id, name: agent.name, status: agent.status, runtimeMode: agent.runtimeMode },
-      comment: input.comment, requestKey: input.requestKey }, fingerprint: hash([context.config, context.profile, context.issue.updated_at, input.requestKey]) };
+      comment: input.comment, requestKey: input.requestKey }, fingerprint: hash([context.config, context.profile, context.issue.identifier,context.issue.status,context.issue.updated_at, input.requestKey]) };
   }
 
   async function comments(context) {
@@ -159,18 +159,19 @@ function createAgentRelay({ cli = command, help = commandText, read = readIssueR
       const context = await scope(raw);
       const agent = await selected(raw, context,true);
       const input = normalize(raw, agent);
-      if (input.comment!==prepared.target.comment || input.requestKey !== prepared.target.requestKey || prepared.fingerprint !== hash([context.config, context.profile, context.issue.updated_at, input.requestKey])) fail('MULTICA_AGENT_CHANGED', '预览已失效，请重新选择智能体。');
+      if (input.comment!==prepared.target.comment || input.requestKey !== prepared.target.requestKey || prepared.fingerprint !== hash([context.config, context.profile, context.issue.identifier,context.issue.status,context.issue.updated_at, input.requestKey])) fail('MULTICA_AGENT_CHANGED', '预览已失效，请重新选择智能体。');
       let commentId;
       try {
         commentId = await mcp(context.slug, async client => {
           const member = await client.call('list_members', {});
           if (member?.workspace !== context.slug || uuid(member?.current_user_id) !== context.expectedAccount) fail('MULTICA_ACCOUNT_CHANGED', 'MCP 账号与看板账号不一致。');
           const issue = await client.call('get_issue', { issue: context.issueId, include_comments: false });
-          if (issue?.workspace !== context.slug || uuid(issue?.issue?.workspace_id)!==context.workspaceId || uuid(issue?.issue?.id) !== context.issueId || issue.issue.updated_at !== context.issue.updated_at) fail('MULTICA_AGENT_CHANGED', '工单已变化，请重新预览。');
+          if (issue?.workspace !== context.slug || uuid(issue?.issue?.workspace_id)!==context.workspaceId || uuid(issue?.issue?.id) !== context.issueId || issue.issue.identifier!==context.issue.identifier || issue.issue.updated_at !== context.issue.updated_at) fail('MULTICA_AGENT_CHANGED', '工单已变化，请重新预览。');
           const directory = await client.call('list_agents_and_squads', {});
           if (directory?.workspace!==context.slug || !Array.isArray(directory?.agents) || !directory.agents.some(row => uuid(row.id) === agent.id && cleanAgent(row)?.available && cleanAgent(row).name===agent.name)) fail('MULTICA_AGENT_UNAVAILABLE', '智能体已不可用。');
           const posted = await client.call('add_comment', { issue: context.issueId, content: input.comment, idempotency_key: input.requestKey }, () => { started = true; });
           if(posted?.workspace!==context.slug)fail('MULTICA_AGENT_READBACK','评论工作区未确认。');
+          if(uuid(posted?.comment?.issue_id)!==context.issueId)fail('MULTICA_AGENT_READBACK','评论回执目标不一致。');
           return uuid(posted?.comment?.id);
         });
       } catch (error) {
@@ -185,7 +186,7 @@ function createAgentRelay({ cli = command, help = commandText, read = readIssueR
       if (!rows.some(row => verifiedComment(row,context,commentId,input.comment))) return { outcome: 'unknown', commentId, requestKey: input.requestKey, message: '评论未能读回确认。' };
       const run = matchRun(await runRows(context), commentId, agent.id,context);
     if(await revision()!==context.config || profile()!==context.profile || uuid((await cli(['user','profile','get'])).id)!==context.expectedAccount)fail('MULTICA_ACCOUNT_CHANGED','请核对原账号。');
-      return { outcome: run ? 'queued' : 'comment_verified', commentId, requestKey: input.requestKey,
+      return {workspaceId:context.workspaceId,issueId:context.issueId,identifier:context.issue.identifier,outcome:run?'queued':'comment_verified',commentId,requestKey:input.requestKey,
         executionId: uuid(run?.id), status: String(run?.status || 'unknown'), agent };
     } catch (error) {
       return started ? { outcome: 'unknown', message: '写入结果未确认，请到原工单核对。' } : { outcome: 'blocked', message: error instanceof MulticaError ? error.message : '无法提交智能体评论。' };
@@ -200,7 +201,7 @@ function createAgentRelay({ cli = command, help = commandText, read = readIssueR
     if (!Array.isArray(directory) || !directory.some(row => row.key === raw.status)) fail('MULTICA_UNKNOWN_STATUS', '状态键不在当前工作区目录中。');
     const key = 'cindy-agent-final-' + hash([raw.requestKey, result.executionId, raw.status, result.finalOutput]);
     return { input: { ...raw, issueId: context.issueId, workspaceId: context.workspaceId, expectedAccount: context.expectedAccount },
-      key, fingerprint: hash([context.config, context.profile, context.issue.updated_at, key]), target: { issue: context.issue.identifier,
+      key, fingerprint: hash([context.config, context.profile, context.issue.identifier,context.issue.status,context.issue.updated_at, key]), target: { issue: context.issue.identifier,
         title: context.issue.title, status: raw.status, executionId: result.executionId, output: result.finalOutput } };
   }
 
@@ -213,19 +214,21 @@ function createAgentRelay({ cli = command, help = commandText, read = readIssueR
       try {
         await mcp(context.slug, async client => {
           const issue = await client.call('get_issue', { issue: context.issueId, include_comments: false });
-          if (issue?.workspace!==context.slug || uuid(issue?.issue?.workspace_id)!==context.workspaceId || uuid(issue?.issue?.id) !== context.issueId || issue.issue.updated_at !== context.issue.updated_at) fail('MULTICA_AGENT_CHANGED', '工单已变化，请重新核对。');
+          if (issue?.workspace!==context.slug || uuid(issue?.issue?.workspace_id)!==context.workspaceId || uuid(issue?.issue?.id) !== context.issueId || issue.issue.identifier!==context.issue.identifier || issue.issue.updated_at !== context.issue.updated_at) fail('MULTICA_AGENT_CHANGED', '工单已变化，请重新核对。');
           const member=await client.call('list_members',{});
           if(uuid(member?.current_user_id)!==context.expectedAccount||member.workspace!==context.slug)fail('MULTICA_ACCOUNT_CHANGED','MCP 账号已变化。');
-          await client.call('update_issue', { issue: context.issueId, status: prepared.input.status }, () => { started = true; });
+          const ack=await client.call('update_issue', { issue: context.issueId, status: prepared.input.status }, () => { started = true; });
+          if(ack?.workspace!==context.slug||uuid(ack.issue?.id)!==context.issueId||uuid(ack.issue.workspace_id)!==context.workspaceId||ack.issue.identifier!==context.issue.identifier||(ack.issue.status_key??ack.issue.status)!==prepared.input.status)fail('MULTICA_AGENT_READBACK','状态回执目标不一致。');
           const after = await client.call('get_issue', { issue: context.issueId, include_comments: false });
-          if (uuid(after?.issue?.id)!==context.issueId || uuid(after.issue.workspace_id)!==context.workspaceId || (after.issue.status !== prepared.input.status && after.issue.status_key !== prepared.input.status)) fail('MULTICA_AGENT_READBACK', '状态更新未读回确认。');
+          if (after?.workspace!==context.slug || after?.issue?.identifier!==context.issue.identifier || uuid(after?.issue?.id)!==context.issueId || uuid(after.issue.workspace_id)!==context.workspaceId || (after.issue.status !== prepared.input.status && after.issue.status_key !== prepared.input.status)) fail('MULTICA_AGENT_READBACK', '状态更新未读回确认。');
         });
       } catch (error) {
         if (started || error.code !== 'MULTICA_MCP_NOT_DEPLOYED') throw error;
         started = true;
-        await cli(['issue', 'status', context.issueId, prepared.input.status, '--no-start'], context.workspaceId);
+        const ack=await cli(['issue', 'status', context.issueId, prepared.input.status, '--no-start'], context.workspaceId);
+        if(uuid(ack?.id)!==context.issueId||uuid(ack.workspace_id)!==context.workspaceId||ack.identifier!==context.issue.identifier||(ack.status_key??ack.status)!==prepared.input.status)fail('MULTICA_AGENT_READBACK','状态回执目标不一致。');
         const after = await read(context.issueId, context.workspaceId);
-        if (after.status !== prepared.input.status && after.status_key !== prepared.input.status) fail('MULTICA_AGENT_READBACK', '状态更新未读回确认。');
+        if (after.id!==context.issueId || after.workspace_id!==context.workspaceId || after.identifier!==context.issue.identifier || (after.status !== prepared.input.status && after.status_key !== prepared.input.status)) fail('MULTICA_AGENT_READBACK', '状态更新未读回确认。');
       }
       return { outcome: 'verified', status: prepared.input.status, executionId: prepared.target.executionId };
     } catch (error) {
@@ -254,6 +257,7 @@ function createAgentRelay({ cli = command, help = commandText, read = readIssueR
           if(directory?.workspace!==context.slug||!Array.isArray(directory?.agents)||!directory.agents.some(row=>uuid(row.id)===agent.id&&cleanAgent(row)?.available && cleanAgent(row).name===agent.name))fail('MULTICA_AGENT_UNAVAILABLE','智能体已不可用。');
           const posted=await client.call('add_comment',{issue:context.issueId,content:comment,idempotency_key:raw.requestKey},()=>{started=true;});
           if(posted?.workspace!==context.slug)fail('MULTICA_AGENT_READBACK','评论工作区未确认。');
+          if(uuid(posted?.comment?.issue_id)!==context.issueId)fail('MULTICA_AGENT_READBACK','评论回执目标不一致。');
           return uuid(posted?.comment?.id);
         });
       }catch(error){

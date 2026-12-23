@@ -126,13 +126,13 @@ function createWriteback({cli=command, help=commandText, read=readIssueRecord, r
           if (member?.workspace !== context.slug || uuid(member.current_user_id) !== expectedAccount) changed();
           const found = await client.call('get_issue', {issue:issueId,include_comments:false});
           if (found?.workspace !== context.slug || uuid(found.issue?.id) !== issueId || uuid(found.issue?.workspace_id) !== workspaceId ||
-              found.issue.updated_at !== context.issue.updated_at) changed();
+              found.issue.identifier!==context.issue.identifier || found.issue.updated_at !== context.issue.updated_at) changed();
           const args = {issue:issueId,content:text,idempotency_key:prepared.key};
           if (source) args.parent_comment_id = source;
           await beforeWrite();
           const attested = () => { started = true; };
           const posted = await client.call('add_comment', args, attested);
-          if (posted?.workspace !== context.slug) changed();
+          if (posted?.workspace !== context.slug || uuid(posted.comment?.issue_id)!==issueId) changed();
           return uuid(posted.comment?.id);
         });
       } catch (error) {
@@ -143,14 +143,16 @@ function createWriteback({cli=command, help=commandText, read=readIssueRecord, r
         if (source) args.push('--parent',source);
         await beforeWrite();
         started = true;
-        postedId = uuid((await cli(args,workspaceId,text))?.id);
+        const receipt=await cli(args,workspaceId,text);
+        if(uuid(receipt?.issue_id)!==issueId)changed();
+        postedId=uuid(receipt.id);
       }
       if (!postedId || await revision() !== context.config || uuid((await cli(['user','profile','get'])).id)!==expectedAccount) changed();
       const rows = await thread(input,source || postedId,source ? 25 : 0);
       if (!rows.some(row => uuid(row.id) === postedId && uuid(row.author_id) === expectedAccount &&
           row.author_type === 'member' && (source ? uuid(row.parent_id)===source : row.parent_id==null) && row.content === text && !row.content_truncated) ||
           await revision() !== context.config) changed();
-      return {outcome:'verified',commentId:postedId};
+      return {outcome:'verified',commentId:postedId,workspaceId,issueId,identifier:context.issue.identifier,runId:input.runId};
     } catch (error) {
       if (started) return {outcome:'unknown', commentId:postedId, message:'写入结果未确认。请到 Multica 原工单核对评论。'};
       return {outcome:'blocked', message:error instanceof MulticaError ? error.message : '无法核对回写条件，请刷新后重试。'};

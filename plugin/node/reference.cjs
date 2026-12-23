@@ -39,20 +39,22 @@ function cachedResult(cacheKey, ttl, read) {
   const flight = resultFlights.get(cacheKey);
   if (flight) return flight;
   const next = Promise.resolve().then(read).then(value => {
+    if(resultFlights.get(cacheKey)!==next)throw Error('Superseded');
     resultCache.set(cacheKey, {value, until: Date.now() + ttl});
     while (resultCache.size > 64) resultCache.delete(resultCache.keys().next().value);
     return value;
   }).catch(error => {
-    resultCache.delete(cacheKey);
+    if(resultFlights.get(cacheKey)===next)resultCache.delete(cacheKey);
     throw error;
-  }).finally(() => resultFlights.delete(cacheKey));
+  }).finally(() => {if(resultFlights.get(cacheKey)===next)resultFlights.delete(cacheKey);});
   resultFlights.set(cacheKey, next);
   return next;
 }
 
 module.exports = async function referencePicker(input) {
-  const { instance, space, query='', selected, scope='assigned', category, offset=0 } = input;
-  check(Object.keys(input).every(k=>['instance','space','query','selected','scope','category','offset'].includes(k)));
+  const { instance, space, query='', selected, scope='assigned', category, offset=0, fresh=false, sessionKey='' } = input;
+  check(Object.keys(input).every(k=>['instance','space','query','selected','scope','category','offset','fresh','sessionKey'].includes(k)));
+  check(typeof fresh==='boolean' && typeof sessionKey==='string' && (!sessionKey || /^[a-f0-9]{64}$/.test(sessionKey)));
   check(['assigned','created','team','all'].includes(scope));
   for (const k of [instance,space,selected]) check(k===undefined || (typeof k==='string' && /^[a-f0-9]{64}$/.test(k)));
   check(typeof query==='string' && query.length<=100 && !/[\p{Cc}\p{Cf}]/u.test(query));
@@ -72,6 +74,11 @@ module.exports = async function referencePicker(input) {
     if (currentProfile()!==profile) return {instances,spaces:[],items:[],stale:'instance'};
     const owner = await dispatchAccount();
     const stamp = await profileRevision();
+    if(fresh){
+      workspaceCache.delete(JSON.stringify([profile,owner,stamp]));
+      resultCache.clear();resultFlights.clear();
+      require('./multica.cjs').clearStatusCache?.();
+    }
     const rows = await cachedWorkspaces(profile,owner,stamp);
     check(Array.isArray(rows) && UUID.test(owner));
     const spaces = rows.map(w=>{
@@ -89,13 +96,11 @@ module.exports = async function referencePicker(input) {
       result.space = spaces[pos].id;
       const term = query.trim();
       const normalizedTerm = term.toLocaleLowerCase();
-      const resultKey = JSON.stringify([stamp, instances[index].id, result.space, scope, requestedCategory || '', normalizedTerm, offset]);
+      const resultKey = JSON.stringify([stamp,sessionKey, instances[index].id, result.space, scope, requestedCategory || '', normalizedTerm, offset]);
       const ttl = term ? searchTtlMs : listTtlMs;
-      const fetched = await cachedResult(resultKey, ttl, async () => {
+      const load=async()=>{
         let more=false;
         let issues;
-        if(validIssue(term)) issues=[await readIssue(term,workspaceId)];
-        else if(term) issues=(await operations.search_issues({workspaceId,query:term,category:requestedCategory,includeClosed:true,limit:20})).issues;
         let serverNextOffset=null;
         if(validIssue(term)) issues=[await readIssue(term,workspaceId)];
         else if(term) issues=(await operations.search_issues({workspaceId,query:term,category:requestedCategory,includeClosed:true,limit:20})).issues;
@@ -114,7 +119,8 @@ module.exports = async function referencePicker(input) {
           if (typeof value==='string' && value) categories.set(value.toLowerCase(),{id:value,label:value});
         }
         return {more,nextOffset:more ? serverNextOffset : null,issues,categories:[...categories.values()],directoryAvailable};
-      });
+      };
+      const fetched=selected||!stamp?await load():await cachedResult(resultKey,ttl,load);
       const {more,nextOffset,issues,categories,directoryAvailable}=fetched;
       const identity = (id,type,legacy) => (id === owner && (!type || type === 'member')) || legacy === 'member/'+owner;
       const inScope = row => {

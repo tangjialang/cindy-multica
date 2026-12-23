@@ -25,6 +25,7 @@ async function setup(){
   f.targets.list=async({targetKind})=>({targets:f.directory.filter(item=>item.kind===targetKind)});
   f.targets.resolve=async({target})=>f.directory.find(t=>t.id===target.id && t.kind===target.kind);
   f.targets.capabilities=async()=>({delegation:{execution:true,receiptQuery:true,settled:true}});
+  f.host.taskView=async()=>({ok:true,sessionId:f.focus});
   f.host.confirm=async input=>{f.prompts.push(input);await f.onPrompt?.();return f.answer || {ok:true,confirmed:true};};
   f.request=async req=>{
     const {method,params:p}=req;f.requests.push(req);
@@ -47,7 +48,7 @@ async function setup(){
   await f.start();
   const responses=new Map();f.host.send=async msg=>responses.set(msg.callId,msg);
   f.invoke=async(tool,args,session='example-session',readOnly=false)=>{
-    const callId=randomUUID();
+    f.focus=session;const callId=randomUUID();
     await f.tool({type:'tool-call',tool,callId,args:{...args,session_context:{session_id:session,workdir:'private-directory',workdir_is_read_only:readOnly}}});
     const response=responses.get(callId);assert.equal(response.type,'tool-result');return response;
   };
@@ -145,9 +146,8 @@ test('bound review accepts only the current host session and never submits a sec
   const f=await setup();
   f.host.targets.list=async()=>({targets:[{kind:'bot',id:'bot_fixture',label:'Fixture agent'}]});
   f.host.targets.resolve=async({target})=>({...target,label:'Fixture agent'});
-  const key='multica-'+f.spaces[0].id+'-'+f.issues[0].id;
-  f.receipts[0]={taskId:'conversation',executionId:'plugin-target:bound',requestKey:key,status:'accepted',settled:true,target:{kind:'bot',id:'bot_fixture'}};
-  f.journal.set('multica-bridge.claim.'+key,JSON.stringify({workspaceId:f.spaces[0].id,issueId:f.issues[0].id,mode:'partner',teammateId:'bot_fixture',accountId:f.account,taskId:'conversation',executionId:'plugin-target:bound',handoffSessionId:'conversation',handoffVersion:'v1',outcome:'submitted',requestKey:key,watch:false}));
+  const take=await f.invoke('consume_conversation_transfer',{...query,text:'请接手',explicit:true},'conversation');
+  assert.equal(take.result.outcome,'bound_session');
   const result=await f.invoke('preview_bound_agent_review',{issue:f.issues[0].identifier,workspace:'A'},'conversation');
   assert.equal(result.ok,true);assert.equal(result.result.outcome,'bound_session');assert.equal(f.sends.length,0);
   const other=await f.invoke('preview_bound_agent_review',{issue:f.issues[0].identifier,workspace:'A'},'other-session');
@@ -203,18 +203,12 @@ test('generated references reject tampering and cross-workspace replay before bi
   assert.equal(other.ok,false); assert.equal(f.journal.size,0); assert.equal(f.sends.length,0);
 });
 
-test('bound conversation can preview and confirm one controlled agent relay',async()=>{
-  const f=await setup(); const ref=f.referenceHash(0);
-  const handoff='[Multica · a · A-1] ref:'+ref;
-  const take=await f.invoke('consume_conversation_transfer',{issue:'A-1',workspace:'A',text:handoff,explicit:true},'bound-session');
+test('bound conversation without a verifiable instance cannot authorize a relay',async()=>{
+  const f=await setup();
+  const take=await f.invoke('consume_conversation_transfer',{...query,text:'请接手这张工单',explicit:true},'bound-session');
   assert.equal(take.result.outcome,'bound_session');
-  const agentId=randomUUID();
-  const preview=await f.invoke('preview_bound_agent_relay',{issue:'A-1',workspace:'A',referenceHash:ref,agentId,prompt:'请复核合成工单结果'},'bound-session');
-  assert.equal(preview.result.outcome,'preview'); assert.ok(preview.result.previewId);
-  const confirmed=await f.invoke('confirm_bound_agent_relay',{previewId:preview.result.previewId},'bound-session');
-  assert.equal(confirmed.result.outcome,'verified'); assert.equal(f.sends.length,0); assert.equal(f.comments.length,0);
-  const other=await f.invoke('confirm_bound_agent_relay',{previewId:preview.result.previewId},'other-session');
-  assert.equal(other.ok,false);
+  const p=await f.invoke('preview_bound_agent_relay',{...query,agentId:randomUUID(),prompt:'复核'},'bound-session');
+  assert.equal(p.ok,false);assert.equal(f.sends.length+f.comments.length,0);
 });
 
 test('existing conversation and host-listed imported partner dispatch require confirmed matching target',async()=>{

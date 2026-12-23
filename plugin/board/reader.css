@@ -114,3 +114,19 @@ button.reader-file:hover {border-color:var(--accent-ink);}
 .full-image {display:block;flex:none;width:100%;height:auto;max-height:100%;cursor:zoom-in;object-fit:contain;}
 .full-image.actual-size {max-height:none;min-width:200%;width:auto;cursor:zoom-out;}
 @media(max-width:380px){#detail .claim-status:empty + .claim-controls,#detail .claim-controls>.claim-button:only-child {width:100%;} #detail .claim-box {padding:12px;} .reader-file{gap:7px;padding:9px;}}
+
+#detail .ownership-card {padding:14px 16px;background:var(--tile);border:1px solid var(--line)}
+.ownership-card .claim-heading {display:flex;align-items:center;justify-content:space-between;gap:8px}
+#detail .ownership-card h3 {margin:0;font-weight:600}
+.claim-badge {font-size:12px;font-weight:600;border-radius:12px;padding:2px 9px;color:var(--accent-ink);background:var(--accent-bg)}
+.claim-identity,.claim-destination,.claim-feedback {display:block;overflow-wrap:anywhere;margin-top:6px}
+.claim-identity,.claim-feedback {color:var(--muted);font-size:12px}
+.claim-destination {font-size:15px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.claim-destination:empty,.claim-feedback:empty {display:none}
+#detail .ownership-card .claim-status {margin:6px 0;color:var(--muted);font-size:13px}
+#detail .ownership-card .claim-controls {display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+#detail .ownership-card .claim-button {margin:0;min-height:34px;padding:6px 10px;line-height:20px;white-space:normal}
+#detail .ownership-card .claim-button[data-tone=secondary] {background:var(--base);border:1px solid var(--line);padding-block:5px;color:var(--ink)}
+#detail .ownership-card .claim-button[data-tone=quiet] {color:var(--muted);background:transparent;font-weight:500}
+#detail .ownership-card .claim-button[data-tone=quiet]:hover {background:var(--accent-bg);color:var(--accent-ink)}
+#detail .ownership-card .claim-button:disabled {cursor:default;opacity:.72}

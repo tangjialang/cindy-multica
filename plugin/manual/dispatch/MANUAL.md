@@ -9,7 +9,7 @@
 - 首次接手可说「[Multica · demo · EX-12] 请在当前对话承接这张工单，确认后再分工」。只有明确接手才调用 consume_conversation_transfer，传 workspace、issue、原文 text、explicit=true。短引用可省略 referenceHash。提供时，结构化标记、正文标记和原工单必须一致。多个目标、账号或权限变化均停止核对。
 - 已在某个对话做过开发，点「关联已有对话」，将复制的指令发到该对话一次即可。插件只记录宿主会话归属，不读取历史、不新建任务、不重做、不发评论、不改状态。普通引用、查询和 Orca 分工都不建立或转移归属。
 - 用 get_dispatch_status 查询归属，preview_bound_agent_review 仅核对当前对话。unbound 表示未承接，bound_session 是当前对话，other_session 表示另一对话。dispatch_only 是仅派发，uncertain 或读取失败时核对原回执，勿重新派单。
-- 在看板点「刷新关联」或回到看板查看。点「继续原对话」查看定位提示，在 Cindy 的任务列表按名称查找。若宿主未提供名称，仅显示会话标识。只有主动换绑才点「切换对话」，两分钟内在目标对话粘贴并发送。复制未发送不改变原关联。切换只转移插件归属，不迁移历史、取消宿主任务或授予写权限。
+- 在看板点「刷新关联」或回到看板查看。点「打开已关联对话」请求宿主导航。已经在目标对话时直接继续。宿主无法导航时只能复制继续指令。只有主动换绑才点「转移到其他对话」，两分钟内在目标对话粘贴并发送。复制未发送不改变原关联。切换只转移插件归属，不迁移历史、取消宿主任务或授予写权限。
 
 ## 请智能体复核
 
@@ -21,7 +21,9 @@ Orca 内部分工不会通知 Multica 智能体。评论读回只证明已发布
 
 在工单详情点「AI 生成并回写」→「查看已有运行」，选择已完成的智能体运行并预览。正文只取该次运行的最终输出。运行来源、账号、工作区、成员权限、工单或原评论无法核验时不提交。检查只读预览和可见范围，在 Cindy 原生确认框批准。账号以成员身份发布 AI 生成的正文，原评论、作者、线程、正文读回一致才显示「已读回」。相同运行不重复提交。只有 MCP 初始化明确返回端点未部署时才允许使用具备幂等键的 CLI。
 
-回写成功不修改状态。要更新状态须另行确认。可说「预览 EX-12 的父项与同级，列出状态和阻塞，暂不修改」。使用 preview_multica_relation，按各单验收依据准备 preview_multica_updates。确认逐项变更才调用 confirm_multica_updates，沿用原快照和账号。父项还要求 parentStatus、parentAcceptance=confirmed 以及用户确认联调和父验收通过。分页不完整、取消、未知、关系变化或读回不符时不关父项。
+回写成功不修改状态。可说「预览 EX-12 的父项和同级，只读核对状态、评论和阻塞」。状态修改只允许当前唯一承接对话中的本单。使用 set_issue_status 并提供明确的 workspaceId、issue、目标状态。确认框将列出当前对话、工作区、工单和状态变化。关系视图只授权本单，不能据此修改同级或父项。不要调用 update_issue 绕过状态确认。
+
+遇到归属错误请停止写入。分别用 get_issue、get_dispatch_status、list_issue_comments 核对两张工单与原始回执。不要猜测、自动纠正或清库。当前承接对话可用「解除关联」或 revoke_conversation_binding，在原生确认后撤销本机归属。该动作不改工单、不重派、不删除执行历史。若有未核实写入，须先人工核对。转移中的单据暂停写入，原对话可取消转移。只有新的对话接受一次性凭据并确认后才改变归属。
 
 ## 查工单和结果
 
@@ -29,7 +31,7 @@ Orca 内部分工不会通知 Multica 智能体。评论读回只证明已发布
 
 ## 按名称预览和确认
 
-“把设计组 EX-12 派到 Cindy 的产品设计项目”对应 preview_cindy_dispatch，传入 workspace、issue、targetKind=project、targetName=产品设计。已有对话使用 task，伙伴使用 partner。项目创建新任务，已有对话和伙伴会沿用原上下文。发送标题和前 6000 字描述，完成结果会自动回写团队可见的原工单评论。
+“把设计组 EX-12 派到 Cindy 的产品设计项目”对应 preview_cindy_dispatch，传入 workspace、issue、targetKind=project、targetName=产品设计。已有对话使用 task，伙伴使用 partner。项目创建新任务，已有对话和伙伴会沿用原上下文。发送标题和前 6000 字描述，完成结果会保留供核对，派发不授权自动评论。
 
 多实例时按候选 position 与看板中的实例列表核对，用户确认后使用对应 instance。多工作区用完整名称或唯一短名。目标重名时展示候选，只有用户能核对具体目标时才使用 targetRef。不能区分时转到看板选择，不按顺序猜测。
 
@@ -63,15 +65,3 @@ References carry a stable opaque hash. Host draft metadata is used when supporte
 ## 0.16.19 task tree
 
 The tree labels parent, current and child nodes separately. Collapsed nodes have no child status. Expanded branches show one loading, empty or unavailable state, and refresh keeps the saved expanded branches while discarding late responses.
-
-## Automatic Multica agent handoff from a conversation
-In one preview, say the workspace, issue, target agent, review template and whether the result comment may be visible to workspace members. Confirm once. The plugin creates the Cindy task and stores the agent binding. After the bound task reaches a verified final result, it publishes one controlled [@Name](mention://agent/<id>) review comment with the same idempotency key. You do not need to open the board or send a second reply.
-
-The result is separated into Cindy comment readback, attributable agent run, completion evidence and handoff status. Unknown, cancelled, duplicate, late or permission-changed states stop and remain visible for manual review. The plugin does not auto-retry an uncertain comment and ordinary unmentioned comments retain their notification suppression.
-
-## 0.16.22 control theme
-
-Agent relay controls inherit the board foreground, panel background and border variables. Native option rendering is covered by isolated Edge checks in light and dark modes.
-
-## Relation preview and parent approval
-Ask for a read-only relation preview to see the parent chain, current issue, all paginated children, status evidence and blockers. Approve a specific update set once. Each child is updated and read back independently. The parent changes only when every required child is verified against the same account and relation snapshot. Partial pages, loops, permission errors, timeouts or concurrent edits stop the batch for manual review.

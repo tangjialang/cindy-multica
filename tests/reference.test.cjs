@@ -155,7 +155,7 @@ test('picker result cache coalesces reopen and scope reads without repeating wor
   assert.equal(f.referenceCounters.workspace,1);
   assert.equal(f.referenceCounters.issues,2);
   await f.pick({...args,query:'导航'});
-   assert.equal(f.referenceCounters.search,2);
+   assert.equal(f.referenceCounters.search,1);
   f.revision='changed';
   const refreshed=(await f.pick({instance:args.instance})).structuredContent;
   assert.equal(refreshed.stale,'space');

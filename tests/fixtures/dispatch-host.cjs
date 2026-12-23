@@ -41,7 +41,7 @@ module.exports = function fixture() {
     else throw Error(method);
     return {ok:true,result:{ok:true,result}};
   }
-  const host={onHostMessage(fn){f.tool=fn;},send:async m=>{f.reply=m;},node:{request:p=>(f.request||request)(p)},fs:async()=>({ok:true,entries:[]}),
+  const host={confirm:async()=>({ok:true,confirmed:true}),onHostMessage(fn){f.tool=fn;},send:async m=>{f.reply=m;},node:{request:p=>(f.request||request)(p)},fs:async()=>({ok:true,entries:[]}),
     targets:{list:async({targetKind})=>({targets:targetKind==='project'?[{kind:'project',label:'Shared project',id:'shared'}]:[]}),
       get:async({requestKey})=>receipts.find(r=>r.requestKey===requestKey)||{found:false},
       resolve:async({target})=>{await f.resolveGate?.();return {...target,label:'Shared project'};},

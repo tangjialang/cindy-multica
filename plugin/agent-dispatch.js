@@ -35,6 +35,7 @@ function createAgentDispatch({host,worker,loadClaims}) {
     const {issue,workspaceId}=await worker('get_issue',{...scoped(profile),workspaceId:space.id,issue:query.issue},callId);
     if (workspaceId!==space.id || !issue?.id || !accountId || await account()!==accountId) stale();
     const canonicalReference=typeof issue.referenceHash==='string'&&/^[a-f0-9]{64}$/i.test(issue.referenceHash)?issue.referenceHash.toLowerCase():null;
+    if(typeof query.issue!=='string'||![issue.id,issue.identifier].some(value=>value?.toLowerCase()===query.issue.toLowerCase()) || await digest(['reference',space.id,issue.id,issue.identifier])!==canonicalReference)invalid('TRANSFER_INVALID','工单身份与读取结果不一致。');
     if(!canonicalReference) invalid('TRANSFER_INVALID','当前工单无法生成可核验引用。');
     if(query.referenceHash!==undefined && (typeof query.referenceHash!=='string'||canonicalReference!==query.referenceHash.toLowerCase()))invalid('TRANSFER_INVALID','引用与当前工单不符。');
     const route={...scoped(profile),workspaceId:space.id,issueId:issue.id,referenceHash:canonicalReference};
@@ -97,7 +98,7 @@ function createAgentDispatch({host,worker,loadClaims}) {
     const title=clean(scope.issue.title).slice(0,55);
     const body=['Multica · '+scope.identity.workspace+' / '+scope.identity.slug+' · 实例 '+scope.identity.instance+' · 账号 '+scope.identity.account,
       scope.issue.identifier+' '+title,'派到 '+(target.kind==='agent'?'Multica 智能体':'Cindy '+kinds[target.kind])+'「'+target.name+'」 · '+target.targetRef,
-      target.kind==='agent'?'Cindy 完成后自动发布一次受控复核评论，评论模板和可见范围按本次确认。不会修改负责人。':'发送标题及描述（最多 6000 字），完成结果会自动回写原工单的团队评论。不会修改负责人。'].join('\n');
+      '发送标题及描述（最多 6000 字）。执行与评论授权分离，不自动发评论或改状态。'].join('\n');
     if (body.length>300) invalid('CONFIRM_UNAVAILABLE','名称过长，无法在确认框中完整辨认，请在看板操作。');
     current();
     const answer=await host.confirm({body,confirmText:'确认派单',cancelText:'取消'});
@@ -133,7 +134,10 @@ function createAgentDispatch({host,worker,loadClaims}) {
   }
   async function consumeTransfer(args,context,callId,service){
     const session=context?.session_id;
-    if(args.explicit!==true)return {outcome:'reference_only',message:'普通引用不建立承接。'};
+    const text=String(args.text||'');
+    const natural=/(?:请(?:在当前对话)?(?:处理|接手|承接|关联)|在当前对话承接)/.test(text);
+    if(args.explicit===false || (!natural&&args.explicit!==true) || /看看|仅查|只读|查询|不要(?:接手|承接|绑定|关联)|暂不(?:承接|处理)/.test(text))
+      return {outcome:'reference_only',message:'只读引用。如需承接，请选择“在当前对话承接”并核对确认。'};
     if(!session?.trim()||context.workdir_is_read_only!==false||context.hidden||context.archived)invalid('SESSION_REQUIRED','需要可操作的当前对话。');
     if(!args.workspace?.trim()||!args.issue?.trim()||typeof args.text!=='string'||args.text.length>4000)invalid('INVALID_PARAMS','请指定唯一工作区和工单编号。');
     const reject=()=>invalid('TRANSFER_INVALID','引用不完整或目标不唯一，请核对工作区和编号后只发送一张工单。');
@@ -158,7 +162,15 @@ function createAgentDispatch({host,worker,loadClaims}) {
     if(state==='bound_session')return {outcome:state,issue,identity,cindy:record,next:guidance[state]};
     if(!transfers.length && state!=='unbound')return {outcome:state==='other_session'?'transfer_required':state,issue,identity,next:guidance[state]};
     if(transfers.length && state!=='other_session')reject();
-    const bound=await service.bindConversation(route,{sessionId:session,referenceHash:route.referenceHash,explicit:true,accountId,transferToken:transfers[0]?.[1]});
+    service.ensureUnique(route,session,accountId);
+    const body=['工作区 '+identity.slug+' · '+issue.identifier,'当前对话 '+session,'仅关联本机对话，不派单、不评论、不改状态。',
+      transfers.length?'将从原对话转移，旧对话失去写入权限。':''].join('\n');
+    if(!host.confirm||body.length>300)invalid('CONFIRM_UNAVAILABLE','无法展示完整承接确认。');
+    const answer=await host.confirm({body,confirmText:transfers.length?'确认转移':'在当前对话承接',cancelText:'取消'});
+    if(!answer?.ok||answer.confirmed!==true)return {outcome:'cancelled'};
+    const live=await locate({...args,referenceHash:route.referenceHash},callId);
+    if(live.snapshot!==scope.snapshot||context.session_id!==session)stale();
+    const bound=await service.bindConversation(route,{sessionId:session,referenceHash:route.referenceHash,explicit:true,accountId,identifier:issue.identifier,transferToken:transfers[0]?.[1]});
     return {outcome:'bound_session',issue,identity,cindy:bound,next:'已关联当前对话。可继续处理或分工，未派单、发评论或修改状态。'};
   }
   async function previewBoundAgentRelay(args,context,callId,service){
@@ -171,13 +183,17 @@ function createAgentDispatch({host,worker,loadClaims}) {
     const bound=await service.inspectAgent(scope.route,scope.accountId);
     const state=classification(bound,session);
     if(state!=='bound_session')return {outcome:state,next:guidance[state]};
+    service.requireCurrentBinding(scope.route,{sessionId:session,accountId:scope.accountId});
     const agentId=String(args.agentId||'').toLowerCase();
     if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(agentId))invalid('INVALID_PARAMS','请提供有效的 Multica 智能体 ID。');
+    if(await focusedSession()!==session)stale();
+    const checked=await liveBinding(scope.route,session,scope.accountId,callId);
     const prepared=await worker('boardAgentPreview',{workspaceId:scope.route.workspaceId,issueId:scope.route.issueId,expectedAccount:scope.accountId,_boardProfile:scope.route._boardProfile,agentId,prompt:args.prompt});
     service.requireCurrentBinding(scope.route,{sessionId:session,accountId:scope.accountId,handoffVersion:bound.handoffVersion});
     for(const [id,row] of relayPreviews)if(row.until<=Date.now())relayPreviews.delete(id);
     if(relayPreviews.size>=32)stale();
-    const previewId=crypto.randomUUID();relayPreviews.set(previewId,{session,scope,prepared,query:{workspace:args.workspace,issue:args.issue,instance:args.instance},until:Date.now()+180000,binding:bound});
+    if(prepared.input.issueId!==scope.route.issueId||prepared.input.workspaceId!==scope.route.workspaceId||prepared.target.issue!==scope.issue.identifier)stale();
+    const previewId=crypto.randomUUID();relayPreviews.set(previewId,{session,scope,prepared,checked,query:{workspace:args.workspace,issue:args.issue,instance:args.instance},until:Date.now()+180000,binding:bound});
     return {outcome:'preview',previewId,issue:scope.issue,identity:scope.identity,target:prepared.target,effect:'等待当前承接对话的原生确认。确认后仅发布一次受控 @智能体评论，不修改父项状态。'};
   }
   async function confirmBoundAgentRelay(args,context,callId){
@@ -189,28 +205,34 @@ function createAgentDispatch({host,worker,loadClaims}) {
     const expected={sessionId:session,version:preview.binding.handoffVersion,accountId:preview.scope.accountId};
     const verify=async()=>{
       const current=await locate(preview.query,callId);
-      if(current.snapshot!==preview.scope.snapshot||preview.until<=Date.now())stale();
+      if((await liveBinding(preview.scope.route,session,preview.scope.accountId,callId)).stamp!==preview.checked.stamp)stale();
+      if(current.snapshot!==preview.scope.snapshot||preview.until<=Date.now()||await focusedSession()!==session)stale();
       service.requireCurrentBinding(current.route,{...expected,handoffVersion:expected.version});
     };
     await verify();
     if(!host.confirm)invalid('CONFIRM_UNAVAILABLE','当前宿主不提供原生确认。');
     const target=preview.prepared.target||{};
-    const answer=await host.confirm({body:('向工单 '+String(target.issue||preview.scope.issue.identifier||'')+' 的智能体 '+String(target.agent?.name||'')+' 发布一次受控复核评论。\n'+String(target.comment||'')).slice(0,290),confirmText:'确认发送复核',cancelText:'取消'});
+    const answer=await host.confirm({body:(safeTarget(preview.checked.proof,session)+'\n向工单 '+String(target.issue||preview.scope.issue.identifier||'')+' 的智能体 '+String(target.agent?.name||'')+' 发布一次受控复核评论。\n'+String(target.comment||'')).slice(0,290),confirmText:'确认发送复核',cancelText:'取消'});
     if(answer?.ok!==true||answer.confirmed!==true){relayPreviews.delete(args.previewId);return {outcome:'cancelled'};}
     await verify();
-    return service.withBinding(preview.scope.route,expected,async()=>{
+    return service.withBinding(preview.scope.route,expected,async(_,reserve)=>{
       if(preview.until<=Date.now())stale();
       const key=agentRelayJournal+target.requestKey;
       if(localStorage.getItem(key)!==null)return {outcome:'already_requested',next:'已存在请求，请核对原评论与运行。'};
       localStorage.setItem(key,'pending');
       if(localStorage.getItem(key)!=='pending')stale();
+      reserve();
       const result=await worker('boardAgentCommit',{...preview.prepared,_boardProfile:preview.scope.route._boardProfile},callId);
+      if(await focusedSession()!==session)stale();
+      if(['queued','comment_verified'].includes(result.outcome) && (result.issueId!==preview.scope.route.issueId||result.workspaceId!==preview.scope.route.workspaceId||
+        result.identifier!==preview.scope.issue.identifier||result.requestKey!==target.requestKey||!result.commentId))stale();
       if(result.outcome==='blocked')localStorage.removeItem(key);
       else localStorage.setItem(key,result.outcome);
       return result;
     });
   }
   return async function handle(tool,args,context,callId) {
+    if(tool==='preview_cindy_dispatch'&&args.targetKind==='agent')invalid('TARGET_UNAVAILABLE','智能体复核必须在当前已核验的承接对话中单独预览并确认。');
     if(tool==='consume_conversation_transfer'){
       const service=await loadClaims();return consumeTransfer(args,context,callId,service);
     }
@@ -262,6 +284,6 @@ function createAgentDispatch({host,worker,loadClaims}) {
     const previewId=crypto.randomUUID();
     drafts.set(previewId,{session,query:args,scope,target,until:Date.now()+180000});
     return {...result,outcome:'preview',previewId,expiresInSeconds:180,target:{name:target.name,kind:target.kind,targetRef:target.targetRef},
-      descriptionChars:scope.signal.description.length,effect:'发送工单标题及描述，完成结果自动回写原工单评论。请核对后在 Cindy 确认。'};
+      descriptionChars:scope.signal.description.length,effect:'发送工单标题及描述，不自动发评论或改状态。请核对后在 Cindy 确认。'};
   };
 }

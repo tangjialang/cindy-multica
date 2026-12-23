@@ -6,7 +6,7 @@ const { PassThrough, Writable } = require('node:stream');
 const { MulticaError } = require('../plugin/node/multica.cjs');
 const { createWriteback } = require('../plugin/node/confirmed-writeback.cjs');
 const { withWorkspaceMcp } = require('../plugin/node/multica-mcp.cjs');
-const hostFixture = require('./fixtures/dispatch-host.cjs');
+const hostFixture = require('./fixtures/verified-flow.cjs');
 
 function setup() {
   const [workspaceId,issueId,expectedAccount,agentId,runId,sourceCommentId,commentId] = Array.from({length:7},randomUUID);
@@ -111,35 +111,22 @@ test('stdio discovery sends only allowlisted compatible calls and binds a worksp
 });
 
 test('host native confirmation is mandatory and an uncertain write stays reserved across restart',async()=>{
-  const f=hostFixture();
-  let confirmations=0, commits=0, dialog='cancel';
-  f.host.confirm=async()=>{
-    confirmations++;
-    if (dialog==='invalidate') await f.bus.onmessage({data:{type:'cancelWriteback',viewId:route.viewId,detailId:route.detailId}});
-    return {ok:true,confirmed:dialog!=='cancel'};
-  };
-  f.request=async req=>{
-    const {method,params}=req;
-    if (!['boardWritebackPreview','boardWritebackCommit'].includes(method)) return f.defaultRequest(req);
-    let result;
-    if (method==='boardWritebackPreview') result={key:'fixture-key',input:{issueId:params.issueId},target:{workspace:'Example',issue:'EX-1',text:'result'}};
-    else { commits++; result={outcome:'unknown'}; }
-    return {ok:true,result:{ok:true,result}};
-  };
-  await f.start();
-  let route={...await f.open(0),detailId:'1-2-3-4'};
+  const f=await hostFixture();await f.claim('请接手这张工单');f.prompts=[];
+  const open=async()=>({...await f.route(),detailId:'1-2-3-4',runId:f.run.id,agentId:f.run.agent_id});
+  let route=await open();
   const preview=()=>f.call('boardWritebackPreview',route,'action');
-  const confirm=token=>f.call('boardWritebackConfirm',{...route,token,confirmed:true},'action');
+  const confirm=token=>f.call('boardWritebackConfirm',{...route,token},'action');
   assert.equal((await confirm('fake')).code,'MULTICA_WRITEBACK_EXPIRED');
+  f.cancel=true;
   assert.equal((await confirm((await preview()).result.token)).result.outcome,'cancelled');
-  dialog='invalidate';
+  f.cancel=false;
+  f.during=()=>f.bus.onmessage({data:{type:'cancelWriteback',viewId:route.viewId,detailId:route.detailId}});
   assert.equal((await confirm((await preview()).result.token)).code,'MULTICA_WRITEBACK_EXPIRED');
-  assert.equal(commits,0);
-  dialog='accept';
+  assert.equal(f.writes.length,0);
+  f.during=null;f.author=randomUUID();
   assert.equal((await confirm((await preview()).result.token)).result.outcome,'unknown');
-  assert.equal(commits,1);
-  await f.start();
-  route={...await f.open(0),detailId:'1-2-3-4'};
-  assert.equal((await preview()).result.outcome,'unknown');
-  assert.equal(confirmations,3);
+  assert.equal(f.writes.length,1);
+  await f.start();route=await open();
+  assert.equal((await preview()).code,'CINDY_BINDING_MISMATCH');
+  assert.equal(f.prompts.length,3);
 });

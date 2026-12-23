@@ -17,7 +17,7 @@ async function run(browser,width,theme){
       if(method==='boardOverview')return {spaces:[workspace],workspace,viewId:'view',context:{self:'member/synthetic',names:{},projects:{},unavailable:[]},first:{issues:[issue],nextOffset:null}};
       if(method==='boardDetail')return {...issue};
       if(method==='boardDiscussion')return {comments:[]};
-      if(method==='boardClaimState')return window.bound?{outcome:'written_and_verified',mode:'conversation',handoffSessionId:'synthetic-existing-session',handoffStatus:'bound',referenceHash:issue.referenceHash}:{outcome:'available',referenceHash:issue.referenceHash};
+      if(method==='boardClaimState')return window.bound?{outcome:'written_and_verified',mode:'conversation',owner:'current',identityVerified:true,handoffSessionId:'synthetic-existing-session',handoffStatus:'bound',referenceHash:issue.referenceHash}:{outcome:'available',referenceHash:issue.referenceHash};
       if(method==='boardDestinations')return {options:[]};
       throw Error(method);
     },act:async(method,args)=>{if(method==='prepareConversationTransfer')return {mode:'associate_existing',text:'请关联已有成果'};return {outcome:'cancelled'};}};
@@ -28,14 +28,14 @@ async function run(browser,width,theme){
   await page.locator('.issue-row').first().waitFor();
   await page.locator('.issue-row').filter({hasText:'EX-15'}).click();
   await page.getByText('Cindy 承接').waitFor();
-  await page.getByText('未关联 Cindy 对话。').waitFor();
+  await page.getByText('已有成果可关联原对话，无需重派。').waitFor();
   assert.ok(await page.getByRole('button',{name:'关联已有对话'}).count());
   assert.ok(await page.getByRole('button',{name:'派发新任务'}).count());
   assert.equal(await page.locator('.reference-note').count(),0);
   await page.screenshot({path:path.join(__dirname,`../examples/board-reference-${width}-${theme}.png`)});
   await page.click('#back');await page.evaluate(()=>window.bound=true);await page.locator('.issue-row').filter({hasText:'EX-15'}).click();
-  await page.getByText(/已关联 Cindy 对话/).waitFor();
-  assert.ok(await page.getByRole('button',{name:'继续原对话'}).count());
+  await page.getByText(/仅当前对话可申请写入/).waitFor();
+  assert.ok(await page.getByRole('button',{name:'已在当前对话'}).count());
   assert.equal(await page.getByRole('button',{name:'关联已有对话'}).count(),0);
   assert.equal(errors.length,0);await page.close();
 }

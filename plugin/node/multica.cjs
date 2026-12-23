@@ -308,6 +308,7 @@ async function statusDirectory(workspaceId) {
   }
   if (statusFlights.has(key)) return statusFlights.get(key);
   const generation = statusGenerations.get(key) || 0;
+  statusGenerations.set(key,generation);
   const flight = command(['issue-status', 'list'], workspaceId).then(result => {
     const rows = Array.isArray(result) ? result : result?.statuses || result?.issue_statuses || result?.items;
     if (!Array.isArray(rows)) throw unexpected();
@@ -443,7 +444,7 @@ async function getIssue({ workspaceId, issue }) {
   if (workspace.choices) return workspaceChoices(workspace.choices);
   const row = (await enrichStatusRows([await readIssueRecord(issue, workspace.id)], workspace.id))[0];
   return { workspaceId: workspace.id, issue: { ...summarize(row, workspace.id),
-    priority: row.priority ?? null, description: row.description ?? '', descriptionRevision: row.description_revision,
+    updatedAt:row.updated_at, priority: row.priority ?? null, description: row.description ?? '', descriptionRevision: row.description_revision,
     assigneeId: row.assignee_id ?? null, assigneeType: row.assignee_type ?? null } };
 }
 
@@ -469,38 +470,42 @@ async function searchIssues({ workspaceId, query, category, limit = 20, includeC
   })) };
 }
 
-async function setIssueStatus({ workspaceId, issue, status }) {
-  validateIssue(issue);
+async function verifiedMutationScope(input) {
+  const {workspaceId,issueId,identifier,expectedAccount,referenceHash:ref,profile,revision}=input;
+  const changed=()=>{throw new MulticaError('MULTICA_ROUTE_CHANGED','身份、工单或状态已变化，请只读核对。');};
+  if(!UUID.test(workspaceId)||!UUID.test(issueId)||!UUID.test(expectedAccount)||!identifier||!ref||
+      !profile||profile!==currentProfile()||referenceHash(workspaceId,issueId,identifier)!==ref)changed();
+  const stamp=require('./board-cache.cjs').profileRevision;
+  const now=await stamp();if(!now||(revision!==undefined&&now!==revision))changed();
+  const [spaces,members,raw]=await Promise.all([command(['workspace','list']),command(['workspace','member','list'],workspaceId),readIssueRecord(issueId,workspaceId)]);
+  const match=spaces.filter(w=>w.id===workspaceId);
+  const roles=members.filter(m=>m.user_id===expectedAccount);
+  if(match.length!==1||!match[0].slug||roles.length!==1||!['admin','member','owner'].includes(roles[0].role)||
+      raw.id!==issueId||raw.workspace_id!==workspaceId||raw.identifier!==identifier||!raw.updated_at||
+      (await command(['user','profile','get'])).id!==expectedAccount||await stamp()!==now||currentProfile()!==profile)changed();
+  const issue=summarize(raw,workspaceId);
+  if(issue.referenceHash!==ref)changed();
+  return {workspaceId,issueId,identifier,referenceHash:ref,expectedAccount,profile,revision:now,
+    slug:match[0].slug,role:roles[0].role,status:issue.status,updatedAt:raw.updated_at};
+}
+
+async function setIssueStatus({proof,status}) {
   validateStatus(status);
-  const workspace = await selectWorkspace(workspaceId);
-  if (workspace.choices) return { ...workspaceChoices(workspace.choices), confirmed: false };
-  const previous = await readIssue(issue, workspace.id);
-  const result = { workspaceId: workspace.id, requestedStatus: status, previousStatus: previous.status };
-  if (previous.status === status) {
-    return { ...result, outcome: 'already_set', confirmed: true, issue: previous };
-  }
-
-  let writeError;
+  if(!proof?.revision || !proof.status || !proof.updatedAt)invalid('缺少已确认的工单身份。');
+  const before=await verifiedMutationScope(proof);
+  if(Object.keys(before).some(k=>before[k]!==proof[k]))invalid('原工单已变化。');
+  const {workspaceId,issueId,identifier,referenceHash:ref}=before;
+  const result={workspaceId,issueId,identifier,referenceHash:ref,previousStatus:before.status,requestedStatus:status};
+  if(before.status===status)return {...result,confirmed:true,outcome:'already_set',issue:before};
   try {
-    await command(['issue', 'status', previous.id, status, '--no-start'], workspace.id);
-  } catch (error) {
-    writeError = { code: error.code, message: error.message };
+    const ack=await command(['issue','status',issueId,status,'--no-start'],workspaceId);
+    const after=await verifiedMutationScope(before);
+    if(ack?.id!==issueId||ack.workspace_id!==workspaceId||ack.identifier!==identifier||statusFields(ack).key!==status ||
+       after.status!==status||after.role!==before.role||after.slug!==before.slug)throw unexpected();
+    return {...result,outcome:'verified',confirmed:true,issue:{id:issueId,identifier,status,referenceHash:ref}};
+  }catch{
+    return {...result,confirmed:false,outcome:'unknown',message:'状态写入未核实，可能涉及错误工单。请只读核对原单和目标单，不要重试或自动回滚。'};
   }
-
-  let current;
-  try {
-    current = await readIssue(previous.id, workspace.id);
-  } catch {
-    return { ...result, writeError, outcome: 'readback_failed', confirmed: false, issueId: previous.id,
-      message: '更新后未能读回任务，请先重新读取任务状态。' };
-  }
-  return {
-    ...result,
-    writeError,
-    outcome: current.status === status ? 'verified' : 'status_mismatch',
-    confirmed: current.status === status,
-    issue: current
-  };
 }
 
 module.exports = { profileState, selection, managedFile, MulticaError, command, commandText, desktopDirectory, discoverProfile, resolveCliExecutable, cliExecutable, currentProfile, withCliContext, loginHelp, loginCommands, UUID, readIssue, readIssueRecord, summarize, referenceHash, statusFields, enrichStatusRows, statusDirectory,
@@ -508,5 +513,5 @@ module.exports = { profileState, selection, managedFile, MulticaError, command, 
   list_issues: listIssues,
   get_issue: getIssue,
   search_issues: searchIssues,
-  set_issue_status: setIssueStatus
+  verifiedMutationScope, set_issue_status: setIssueStatus
 } };

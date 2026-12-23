@@ -33,7 +33,7 @@ test('actual dashboard + reader guard reject missing account; external associati
     assert.equal((await f.invoke(preflight,q,'A',collaboration)).result.cindy.handoffSessionId,'A');
   }
   assert.equal((await f.invoke(preflight,f.query,'member')).result.outcome,'other_session');
-  const transfer=await action(f,'prepareConversationTransfer',{...reopened,intent:'transfer',sourceVersion:take.handoffVersion});
+  f.focus='A';const transfer=await action(f,'prepareConversationTransfer',{...reopened,intent:'transfer',sourceVersion:take.handoffVersion});
   assert.equal((await board(reopened)).handoffSessionId,'A');
   const toB=()=>f.claim(transfer.result.text,'B');assert.equal((await toB()).result.outcome,'bound_session');
   assert.equal((await toB()).result.outcome,'bound_session');assert.equal((await f.claim(transfer.result.text,'C')).ok,false);
@@ -68,15 +68,17 @@ test('bound relay uses native confirmation, reads one member post and uniquely a
   const posted=await send(p);assert.equal(posted.result.outcome,'queued');assert.equal(posted.result.executionId,f.runs[1].id);
   assert.ok(f.writes[0].content.includes('mention://agent/'+agentId));assert.equal((await send(p)).ok,false);
   assert.equal((await send(await preview())).result.outcome,'already_requested');
+  const second=await preview('第二次复核');
   const tr=await action(f,'prepareConversationTransfer',{...route,intent:'transfer',sourceVersion:bound.handoffVersion});
-  f.during=async()=>{assert.equal((await f.claim(tr.result.text,'B')).result.outcome,'bound_session');};
-  assert.equal((await send(await preview('第二次复核'))).ok,false);
+  assert.equal((await f.claim(tr.result.text,'B')).result.outcome,'bound_session');
+  assert.equal((await send(second)).ok,false);
   f.during=null;assert.equal((await preview()).outcome,'other_session');assert.equal(f.sends.length,0);assert.equal(f.writes.length,1);
 });
 
 test('AI writeback never trusts supplied text; verifies native approval, output, identity, readback and replay',async()=>{
   for(const scenario of ['ok','cancel','changed','guest','author','missing','failed','switch']){
     const f=await fixture(),route={...await f.route(),detailId:'1-2-3-4',runId:f.run.id,agentId:f.run.agent_id};
+    const owner=await f.claim(short);assert.equal(owner.result.outcome,'bound_session');f.prompts=[];
     const preview=()=>action(f,'boardWritebackPreview',route);
     assert.equal((await action(f,'boardWritebackPreview',{...route,text:'forged'})).code,'MULTICA_INVALID_ARGUMENT');
     if(scenario==='missing')delete f.run.result.output;
@@ -89,16 +91,18 @@ test('AI writeback never trusts supplied text; verifies native approval, output,
       if(scenario==='changed')f.run.result.output='different';
       if(scenario==='guest')f.role='guest';
       if(scenario==='author')f.author=randomUUID();
-      if(scenario==='switch')await f.claim(short);
+      if(scenario==='switch')f.focus='B';
     };
     const confirm=()=>action(f,'boardWritebackConfirm',{...route,token:p.result.token});
     const done=await confirm();assert.equal(f.prompts.length,1);
     if(scenario==='switch')assert.equal(done.code,'CINDY_BINDING_MISMATCH');
+    else if(scenario==='guest')assert.equal(done.code,'MULTICA_ROUTE_CHANGED');
     else assert.equal(done.result.outcome,({ok:'verified',cancel:'cancelled',author:'unknown'})[scenario]||'blocked');
     assert.equal((await confirm()).code,'MULTICA_WRITEBACK_EXPIRED');
     if(['ok','author'].includes(scenario)){
       assert.equal(f.writes.length,1);assert.equal(f.writes[0].content,f.run.result.output);
-      assert.equal((await preview()).result.outcome,scenario==='ok'?'verified':'unknown');
+      if(scenario==='ok')assert.equal((await preview()).result.outcome,'verified');
+      else assert.equal((await preview()).code,'CINDY_BINDING_MISMATCH');
     }else assert.equal(f.writes.length,0);
     assert.equal(f.runs.length,1);assert.equal(f.issues[0].status,'todo');
   }
@@ -107,6 +111,7 @@ test('AI writeback never trusts supplied text; verifies native approval, output,
 test('no public free-text comment path, no mixed or partial run output, no stale board view',async()=>{
   assert.equal(require('../plugin/ghost.json').tools.some(t=>t.name==='add_issue_comment'),false);
   const f=await fixture(),route=await f.route();
+  await f.claim(short);const initial=f.journal.size;
   const params={...route,detailId:'3-2-1-0',runId:f.run.id,agentId:f.run.agent_id};
   for(const patch of [{agent_id:randomUUID()},{issue_id:randomUUID()},{workspace_id:randomUUID()},
     {result:{output:'@someone'}},{result:{output:'partial',truncated:true}},{completed_at:null}]){
@@ -119,7 +124,7 @@ test('no public free-text comment path, no mixed or partial run output, no stale
   f.pause=()=>new Promise(resolve=>{release=resolve;started();});
   const pending=action(f,'prepareConversationTransfer',{...route,intent:'associate'});
   await reading;await f.leave(route);release();assert.equal((await pending).code,'MULTICA_VIEW_CHANGED');
-  assert.equal(f.journal.size+f.writes.length+f.sends.length,0);
+  assert.equal(f.journal.size,initial);assert.equal(f.writes.length+f.sends.length,0);
 });
 
 test('run attribution requires unique matching issue, comment, member, workspace, agent and terminal output',async()=>{

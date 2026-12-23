@@ -74,7 +74,7 @@ async function updateIssue({ workspaceId, issue, title, description, description
   validateIssue(issue);
   if (title === undefined && description === undefined && status === undefined && priority === undefined) invalid('请提供 title、description、status 或 priority。');
   if (title !== undefined) title = titleValue(title);
-  if (status !== undefined) status = require('./multica.cjs').validateStatus(status);
+  if (status !== undefined) invalid('状态变更请使用专用确认入口。');
   if (priority !== undefined) priority = priorityValue(priority);
   const body = description === undefined ? undefined : descriptionValue(description);
   if (body !== undefined && (!Number.isSafeInteger(descriptionRevision) || descriptionRevision < 0)) {
@@ -88,7 +88,7 @@ async function updateIssue({ workspaceId, issue, title, description, description
   }
   const args = ['issue', 'update', row.id, '--no-start'];
   if (title !== undefined) args.push('--title=' + title);
-  if (status !== undefined) args.push('--status', status);
+
   if (priority !== undefined) args.push('--priority', priority);
   if (body !== undefined) args.push('--description-stdin', '--description-base-revision', String(descriptionRevision));
   const matches = (current) => (title === undefined || current.title === title) &&

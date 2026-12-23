@@ -2,9 +2,15 @@ const readline = require('node:readline');
 const { operations, MulticaError, withCliContext } = require('./multica.cjs');
 const dispatch = require('./dispatch.cjs');
 const dashboard = require('./dashboard.cjs');
-const issueWrites = new Set(['create_issue','update_issue','set_issue_status','assign_issue','writeDispatchResult','boardWritebackCommit','boardAgentCommit','boardAgentFinalizeCommit','commitRelationUpdates','agentRelayHandoff']);
+const issueWrites = new Set(['create_issue','update_issue','set_issue_status','assign_issue','boardWritebackCommit','boardAgentCommit','boardAgentFinalizeCommit']);
+const relation = require('./relation-tools.cjs').createRelationTools();
+const {agentRelayHandoff:unboundRelay,...relay}=require('./agent-relay.cjs').createAgentRelay();
+const {writeDispatchResult:unboundResult,...dispatchReads}=dispatch;
 const methods = { ...operations, ...require('./issue-editor.cjs'), list_issue_comments:require('./issue-comments.cjs').list_issue_comments,
-  ...require('./confirmed-writeback.cjs').createWriteback(), ...require('./agent-relay.cjs').createAgentRelay(), ...require('./relation-tools.cjs').createRelationTools(),
+  ...require('./confirmed-writeback.cjs').createWriteback(), ...relay, boardRelationOverview:relation.boardRelationOverview,previewRelationUpdates:relation.previewRelationUpdates,
+  // A background receipt cannot establish foreground ownership or consent.
+  writeDispatchResult:()=>({outcome:'confirmation_required'}),
+  agentRelayHandoff:()=>({outcome:'confirmation_required'}),
   referencePicker:input=>require('./reference.cjs')(input),
   dispatchProfiles:()=>{
     const {selection,currentProfile}=require('./multica.cjs');
@@ -22,7 +28,7 @@ const methods = { ...operations, ...require('./issue-editor.cjs'), list_issue_co
   installCli:require('./cli-install.cjs').installCli,
   boardBeginLogin:require('./cli-login.cjs').beginLogin,
   boardLoginStatus: () => require('./desktop-tools.cjs').get_multica_cli_onboarding(),
-  ...require('./catalog.cjs'), ...require('./desktop-tools.cjs'), ...dashboard.reads, ...dispatch,
+  ...require('./catalog.cjs'), ...require('./desktop-tools.cjs'), ...dashboard.reads, ...dispatchReads,
   };
 
 function reply(id, payload) {

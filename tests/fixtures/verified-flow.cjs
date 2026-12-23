@@ -4,27 +4,38 @@ const {randomUUID}=require('node:crypto');
 const hostFixture=require('./dispatch-host.cjs');
 module.exports=async function verifiedFlow(){
   const f=hostFixture(),w=f.spaces[0],row=f.issues[0];
-  f.allowed=[w];f.prompts=[];f.role='member';f.profile='desktop-demo';f.writes=[];
+  f.mutations=[];f.allowed=[w];f.prompts=[];f.role='member';f.profile='desktop-demo';f.writes=[];
   Object.assign(row,{updated_at:'revision',assignee_id:f.account,status_category:'started'});
   const agent={id:randomUUID(),name:'Synthetic QA',status:'online'};
   const run=f.run={id:randomUUID(),issue_id:row.id,workspace_id:w.id,agent_id:agent.id,status:'completed',
     completed_at:'2026-01-02T00:00:00Z',result:{output:'合成复核结果：检查通过'}};
   f.runs=[run];
+  f.counts={};
   const cli=async(args,ws)=>{
+    const key=args.slice(0,2).join(' ');f.counts[key]=(f.counts[key]||0)+1;
+    if(f.latency)await new Promise(resolve=>setTimeout(resolve,f.latency));
     const [kind,action,op]=args;
     if(kind==='user')return {id:f.user};
     if(kind==='workspace'&&action==='list')return f.allowed;
-    if(ws!==w.id)throw Error('wrong scope');
+    if(!f.allowed.some(x=>x.id===ws))throw Error('wrong scope');
     if(kind==='workspace')return [{user_id:f.user,role:f.role}];
     if(kind==='agent')return [agent];
     if(kind==='issue'&&action==='get'){
-      if(f.fail||![row.id,row.identifier].includes(op))throw Error('read unavailable');
-      return {...row};
+      const live=f.issues.find(x=>x.workspace_id===ws&&[x.id,x.identifier].includes(op));
+      if(f.fail||!live)throw Error('read unavailable');
+      return {...live};
     }
+    if(kind==='issue'&&action==='status'){
+      const live=f.issues.find(x=>x.workspace_id===ws && x.id===op);
+      f.mutations.push({ws,id:op,status:args[3]});live.status=args[3];
+      const ack={...live};await f.afterMutation?.(ack);return ack;
+    }
+    if(kind==='issue'&&action==='children')return {stages:[],unstaged:f.issues.filter(i=>i.parent_issue_id===op)};
     if(kind==='issue'&&action==='list')return {issues:[row],total:1,has_more:false};
     if(kind==='issue'&&action==='runs')return f.runs;
     if(kind==='issue'&&action==='comment'&&op==='list')return f.comments;
-    if(['issue-status','project','squad'].includes(kind))return [];
+    if(kind==='issue-status')return ['todo','in_progress','done'].map(key=>({key,status:key,name:key,category:key}));
+    if(['project','squad'].includes(kind))return [];
     throw Error('unexpected CLI operation');
   };
   const mcp=async(slug,callback)=>callback({call:async(name,args,before)=>{
@@ -52,21 +63,25 @@ module.exports=async function verifiedFlow(){
     if(id==='./multica-mcp.cjs')module.exports.withWorkspaceMcp=mcp;
     cache.set(id,module.exports);return module.exports;
   }
-  const api=f.api={...mod('./dashboard.cjs').reads,...mod('./multica.cjs').operations,...mod('./dispatch.cjs'),
+  const api=f.api={...mod('./dashboard.cjs').reads,...mod('./relation-tools.cjs').createRelationTools(),...mod('./multica.cjs').operations,...mod('./dispatch.cjs'),
     ...mod('./confirmed-writeback.cjs').createWriteback(),...mod('./agent-relay.cjs').createAgentRelay(),
     referencePicker:mod('./reference.cjs'),dispatchProfiles:()=>[f.profile],verifyDispatchProfile:p=>{if(p.expected!==f.profile)throw Error();}};
   f.request=async({method,params})=>{
+    f.counts[method]=(f.counts[method]||0)+1;
     if(method==='boardDetail'){f.lastDetail=params;await f.pause?.();}
     try{return {ok:true,result:{ok:true,result:await api[method](params)}};}
     catch(e){return {ok:true,result:{ok:false,errorCode:e.code||'READ_ERROR',message:e.message}};}
   };
+  f.focus='A';f.host.taskView=async({peek})=>peek?{ok:!!f.focus,sessionId:f.focus}:{ok:false};
   f.host.confirm=async spec=>{f.prompts.push(spec);await f.during?.();return {ok:true,confirmed:!f.cancel};};
   f.targets.resolve=async({target})=>({...target,label:'合成对话 '+target.id});
+  const replies=new Map();f.host.send=async m=>{if(m.callId)replies.set(m.callId,m);f.reply=m;};
   f.invoke=async(tool,args={},session='A',collaboration=false)=>{
     const schema=require('../../plugin/ghost.json').tools.find(t=>t.name===tool).parameters;
     if(!schema.required.every(k=>Object.hasOwn(args,k))||Object.keys(args).some(k=>!schema.properties[k]))throw Error('manifest mismatch');
-    await f.tool({type:'tool-call',callId:randomUUID(),tool,args:{...args,session_context:{session_id:session,workdir_is_read_only:false,collaboration}}});
-    return f.reply;
+    const id=randomUUID();f.focus=session;
+    await f.tool({type:'tool-call',callId:id,tool,args:{...args,session_context:{session_id:session,workdir_is_read_only:false,collaboration}}});
+    return replies.get(id);
   };
   f.query={workspace:w.slug,issue:row.identifier};
   f.claim=(text,session='A',opts={})=>f.invoke('consume_conversation_transfer',{...f.query,text,explicit:true,...opts},session);

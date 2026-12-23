@@ -15,7 +15,7 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
   const validPartner = id => typeof id==='string' && id.length<=4096 && !!id.trim() && !/[\u0000-\u001f\u007f]/.test(id);
   const normalTarget = (kind, id) => (kind === 'project' || kind === 'task') &&
     typeof id === 'string' && id.trim().length > 0 && id.length <= 4096 && !/[\u0000-\u001f]/.test(id);
-  const terminal = new Set(['written_and_verified', 'ended_without_result', 'reply_unavailable']);
+  const terminal = new Set(['written_and_verified', 'ended_without_result', 'reply_unavailable','confirmation_required']);
   // Keep legacy pauses manual. A restart must not replay an uncertain write.
   const pauseOnError = new Set(['MULTICA_DISPATCH_TEST_WORKSPACE_ONLY', 'MULTICA_WORKSPACE_DENIED', 'MULTICA_WRITEBACK_UNCONFIRMED', 'CINDY_DELEGATION_TARGET_CONFLICT',
     'MULTICA_ACCOUNT_CHANGED', 'MULTICA_PROFILE_REQUIRED', 'MULTICA_PROFILE_UNAVAILABLE', 'PERMISSION_DENIED', 'CINDY_DELEGATION_UNAVAILABLE',
@@ -75,7 +75,7 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
     if (job._boardProfile && route._boardProfile && job._boardProfile !== route._boardProfile)
       fail('MULTICA_ACCOUNT_CHANGED','请切回派单时使用的团队实例。');
     const validDestination = job.mode === 'conversation'
-      ? typeof job.accountId === 'string' && job.accountId.length > 0 && typeof job.handoffSessionId === 'string' && job.handoffSessionId.length > 0
+      ? typeof job.accountId === 'string' && job.accountId.length > 0 && ((typeof job.handoffSessionId === 'string' && job.handoffSessionId.length > 0) || (job.outcome==='released' && !job.handoffSessionId && job.handoffVersion))
       : job.mode === 'isolated'
       ? typeof job.promptHash === 'string' && typeof job.identifier === 'string' && typeof job.accountId === 'string'
       : normalTarget(job.mode, job.targetId) || ((job.mode === undefined || job.mode === 'partner') && validPartner(job.teammateId));
@@ -128,6 +128,7 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
   function view(job) {
     const { outcome, teammateId, teammateName, targetName, taskId, executionId, commentId, executionOutcome, deliveryStatus, errorCode, referenceHash, handoffAgentId, handoffAgentName, handoffStatus, handoffCommentId, handoffSessionId, handoffVersion, handoffSourceVersion } = job;
     return { mode: job.mode || 'partner', outcome, teammateId, teammateName, targetName, taskId, executionId, commentId, executionOutcome, deliveryStatus, errorCode, referenceHash, handoffAgentId, handoffAgentName, handoffStatus, handoffCommentId, handoffSessionId, handoffVersion, handoffSourceVersion,
+      boundAt:job.boundAt,transferPending:!!job.pendingTransfer && job.pendingTransfer.expiresAt>Date.now(),unresolvedWrite:!!job.unresolvedWrite,
       resultEvidence:job.resultEvidence,writeStarted:job.writeStarted===true,legacyUncertain:job.legacyUncertain===true,
       writeEvidence:job.commentId?'verified':job.writeStarted?'attempted':job.writeUnknown?'unknown':job.writeStarted===false?'not_started':'unknown',
       partialReview:canReviewPartial(job),completedEvidence:job.completedEvidence===true,
@@ -337,17 +338,19 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
       const handoffRequestKey='cindy-handoff-'+job.executionId.replace(':','-');
       const handoff=await worker('agentRelayHandoff',{_boardProfile:job._boardProfile,workspaceId:job.workspaceId,issueId:job.issueId,
         expectedAccount:job.accountId,agentId:job.handoffAgentId,text,template:job.handoffTemplate,teamVisible:job.teamVisible===true,requestKey:handoffRequestKey},callId);
+      if(handoff.outcome==='confirmation_required')return view(save({...job,watch:false,writeStarted:false,outcome:'confirmation_required'}));
       const verified=handoff.outcome==='verified' && !!handoff.commentId;
       return view(save({...job,watch:false,writeStarted:true,handoffStatus:handoff.outcome,handoffRequestKey,
         handoffCommentId:handoff.commentId,commentId:verified?handoff.commentId:undefined,
         outcome:verified?'written_and_verified':'writeback_unconfirmed'}));
     }
-    const { commentId } = await worker('writeDispatchResult', {
+    const receipt = await worker('writeDispatchResult', {
       _boardProfile:job._boardProfile,
       workspaceId: job.workspaceId, issueId: job.issueId, executionId: job.executionId,
       accountId: job.accountId, text: text.length <= 8000 ? text.trim() : text.slice(0, 7980) + '\n\n[结果已截断]'
     }, callId);
-    const current=save({ ...job, commentId, outcome: 'written_and_verified' });
+    if(!receipt?.commentId)return view(save({...job,watch:false,writeStarted:false,outcome:'confirmation_required'}));
+    const current=save({ ...job, commentId:receipt.commentId, outcome: 'written_and_verified' });
     return view(current);
   }
 
@@ -368,7 +371,7 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
       await requireWorkspace(route.workspaceId,false,route._boardProfile);
       const prior = saved(route);
       const attempt=await nextAttempt(route,params,prior,guard);
-      if (prior && attempt===route) {
+      if (prior && prior.outcome!=='released' && attempt===route) {
         if (prior.mode !== 'isolated') fail('CINDY_DELEGATION_TARGET_CONFLICT', '此工单已经选择了其他承接目标。');
         return check(prior, callId);
       }
@@ -430,11 +433,11 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
       const owner = standard ? {mode,targetId:target.id} : {mode:'partner',teammateId};
       const prior=saved(route);
       const attempt=await nextAttempt(route,params,prior,guard);
-      let job=attempt===route?prior:null;
+      let job=attempt===route&&prior?.outcome!=='released'?prior:null;
       const receipt=await host.targets.get({requestKey:requestKey(job || attempt)});
       // An Agent preview authorizes only a first dispatch. A competing board
       // submission must never turn this call into a retry or comment write.
-      if (guard?.firstOnly && (prior || receipt.found)) fail('CINDY_ALREADY_CLAIMED','已有承接记录，请查询派单状态。');
+      if (guard?.firstOnly && ((prior && prior.outcome!=='released') || receipt.found)) fail('CINDY_ALREADY_CLAIMED','已有承接记录，请查询派单状态。');
       if (receipt.found && attempt!==route) fail('CINDY_DELEGATION_TARGET_CONFLICT','新请求已有回执，请重新核对。');
       if (job && ((job.mode || 'partner') !== mode || (standard ? job.targetId !== target.id : job.teammateId !== teammateId))) fail('CINDY_DELEGATION_TARGET_CONFLICT', '这条工单已有承接目标。');
       if (receipt.found) {
@@ -479,7 +482,7 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
             [editPolicy.status ? '状态' : '', editPolicy.priority ? '优先级' : ''].filter(Boolean).join('、') +
             '。先读取当前任务，修改后必须读回确认。不要修改标题、描述、负责人、项目、标签或其他任务。若无明确必要，不要改字段。'
           : '\n不要调用工具或修改 Multica 字段，只返回文字结果。';
-        const scopedText = standard ? '请仅根据此工单提供文字答复。插件会自动将最终答复写回工单，请勿自行发评论。' + policyText + '\n' + text : text;
+        const scopedText = standard ? '请仅根据此工单提供文字答复。派发不授权自动写回，请勿自行发评论。' + policyText + '\n' + text : text;
         const sent = await host.targets.send({ target, requestKey: requestKey(job), text: scopedText, delivery:'queue', ...options });
         if (sent.executionId && sent.taskId) job = save({ ...job, outcome: 'submitted', executionId: sent.executionId, taskId: sent.taskId });
         else if (standard && sent.accepted && sent.taskId) {
@@ -514,7 +517,11 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
         (legacy?.accountId && legacy.accountId !== readAccount))) fail('MULTICA_ACCOUNT_CHANGED', 'account changed');
     if (legacy) return legacy;
     if (job?.accountId && params.viewId && job.accountId !== await worker('boardAccount',{_boardProfile:route._boardProfile})) fail('MULTICA_ACCOUNT_CHANGED','请切回派单账号。');
+    if(job?.outcome==='released')return {outcome:'available',referenceHash:job.referenceHash};
     if(job?.handoffSessionId){
+      ensureUnique(route,job.handoffSessionId,job.accountId);
+      if(job.mode!=='conversation'||job.outcome!=='handoff_bound'||job.watch!==false||!job.referenceHash||
+          (job._boardProfile||'')!==(route._boardProfile||''))fail('CINDY_CLAIM_STORAGE_FAILED','承接归属不明，请只读核对。');
       let handoffSessionName;
       try {
         const target=await host.targets?.resolve?.({target:{kind:'task',id:job.handoffSessionId}});
@@ -704,38 +711,84 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
     return JSON.stringify([job.accountId,job._boardProfile,job.handoffVersion,job.handoffSessionId,
       requestKey(job),job.taskId,job.executionId,job.outcome,job.commentId,job.writeStarted,job.handoffStatus]);
   }
-  function bindConversation(input,{sessionId,referenceHash,transferToken,explicit=false,accountId}) {
-    const route=routeOf(input);
-    if(!validPartner(sessionId)||sessionId.length>300||!accountId||!explicit||!referenceHash)fail('CINDY_TRANSFER_SESSION','缺少可信对话或明确接手请求。');
+  // A single writer lock serializes first association, transfer and revocation
+  // across different issues. No lookup uses conversation titles as identity.
+  const busy=new Set();
+  function ensureUnique(route,sessionId,accountId){
+    for(let i=0;i<storage.length;i++){
+      const name=storage.key(i);if(!name?.startsWith(prefix))continue;
+      const item=JSON.parse(storage.getItem(name));
+      if(item?.handoffSessionId===sessionId && (item.accountId!==accountId ||
+         (item._boardProfile||'')!==(route._boardProfile||'') || issueKey(item)!==issueKey(route)))
+        fail('CINDY_SESSION_CONFLICT','当前对话已关联其他工单。保持原关联，放弃本次引用，或先在原工单确认解除或转移。');
+    }
+  }
+  function activeBinding(route,sessionId,accountId,version){
+    const job=saved(route);
+    if(!sessionId||!accountId||!route.referenceHash||!job||job.mode!=='conversation'||job.outcome!=='handoff_bound'||
+       !job.handoffVersion||job.watch!==false||job.handoffSessionId!==sessionId||job.accountId!==accountId||job.referenceHash!==route.referenceHash||
+       (job._boardProfile||'')!==(route._boardProfile||'')||(version!==undefined&&version!==job.handoffVersion)||
+       (job.pendingTransfer && (!Number.isSafeInteger(job.pendingTransfer.expiresAt)||job.pendingTransfer.expiresAt>Date.now())))
+      fail('CINDY_BINDING_MISMATCH','当前对话未通过工单归属核验或正在转移。已停止，请只读核对。');
+    ensureUnique(route,sessionId,accountId);return job;
+  }
+  function cancelTransfer(route,{sessionId,accountId,version,current}){
+    return locked(route,()=>{
+      const job=saved(route);current();
+      if(!job?.pendingTransfer || job.handoffSessionId!==sessionId || job.accountId!==accountId ||
+         job.handoffVersion!==version || job._boardProfile!==route._boardProfile || job.referenceHash!==route.referenceHash)
+        fail('CINDY_BINDING_MISMATCH','转移已变化。');
+      save({...job,pendingTransfer:undefined,handoffVersion:crypto.randomUUID()});return {outcome:'cancelled_transfer'};
+    });
+  }
+  function revoke(route,{sessionId,accountId,version,verify}){
+    if(busy.has(issueKey(route)))fail('CINDY_OPERATION_BUSY','写入尚未结束，请先核对结果。');
     return locked(route,async()=>{
+      await verify();
+      const job=activeBinding(route,sessionId,accountId,version);
+      if(job.taskId||job.executionId||job.watch||job.writeStarted||job.unresolvedWrite)fail('CINDY_OPERATION_BUSY','原执行或回写尚未核实，请先人工核对。');
+      const next={...job,handoffSessionId:undefined,handoffVersion:crypto.randomUUID(),outcome:'released',handoffStatus:'released',pendingTransfer:undefined,
+        transfers:[...(job.transfers||[]),{from:sessionId,event:'released',at:Date.now()}]};
+      save(next);return {outcome:'released',message:'已解除本机承接，保留历史，未修改 Multica。'};
+    });
+  }
+  function bindConversation(input,{sessionId,referenceHash,transferToken,explicit=false,accountId,identifier}) {
+    const route=routeOf({...input,referenceHash});
+    if(!validPartner(sessionId)||sessionId.length>300||!accountId||!explicit||!referenceHash)fail('CINDY_TRANSFER_SESSION','缺少可信对话或明确接手请求。');
+    return locked(route,()=>locked({workspaceId:'sessions',issueId:'ownership'},async()=>{
       await requireWorkspace(route.workspaceId,true,route._boardProfile);
       if(await worker('dispatchAccount',{_boardProfile:route._boardProfile})!==accountId)fail('MULTICA_ACCOUNT_CHANGED','账号已变化。');
       const job=saved(route);
+      if(job?.unresolvedWrite)fail('CINDY_OPERATION_BUSY','此前写入未核实。');
       if(job && (job.accountId!==accountId || (job._boardProfile||'')!==(route._boardProfile||'')))fail('MULTICA_ACCOUNT_CHANGED','请核对承接账号和实例。');
+      ensureUnique(route,sessionId,accountId);
       if(job?.handoffSessionId===sessionId)return view(job);
       if(transferToken){
         const pending=job?.pendingTransfer;
-        if(!pending || pending.token!==transferToken || pending.sourceVersion!==(job.handoffVersion||requestKey(job)) ||
+        if(job?.mode!=='conversation'||!job.handoffSessionId||!job.handoffVersion||!pending || pending.token!==transferToken || pending.sourceVersion!==(job.handoffVersion||requestKey(job)) ||
            pending.snapshot!==bindingRevision(job) || pending.referenceHash!==referenceHash)
           fail('CINDY_TRANSFER_TOKEN_INVALID','交接凭据无效或已使用，请核对承接状态。');
         if(!Number.isSafeInteger(pending.expiresAt)||pending.expiresAt<=Date.now())fail('CINDY_TRANSFER_TOKEN_EXPIRED','交接凭据过期，请在原单重新复制。');
-      }else if(job)fail('CINDY_TRANSFER_CONFLICT','承接已变化，请重新核对。');
+      }else if(job && job.outcome!=='released')fail('CINDY_TRANSFER_CONFLICT','承接已变化，请重新核对。');
       const next={...(job||route),accountId,mode:job?.mode||'conversation',outcome:'handoff_bound',watch:false,
-        handoffStatus:'bound',handoffSessionId:sessionId,handoffVersion:crypto.randomUUID(),handoffSourceVersion:job?.handoffVersion,
+        identifier:identifier||job?.identifier,boundAt:Date.now(),handoffStatus:'bound',handoffSessionId:sessionId,handoffVersion:crypto.randomUUID(),handoffSourceVersion:job?.handoffVersion,
         pendingTransfer:undefined,canReassign:false,transfers:[...(job?.transfers||[]),{
           from:job?.handoffSessionId,taskId:job?.taskId,executionId:job?.executionId,outcome:job?.outcome,at:Date.now()}]};
       const previous=timers.get(requestKey(next));
       if(previous){cancelTimer(previous);timers.delete(requestKey(next));}
       return view(save(next));
-    });
+    }));
   }
   function prepareConversationTransfer(route,{accountId,referenceHash,sourceVersion,current}={}) {
+    if(busy.has(issueKey(route)))fail('CINDY_OPERATION_BUSY','正在写入，不能发起转移。');
     return locked(routeOf(route),()=>{
       current?.();
       const job=saved(route);
-      if(!job || !accountId || job.accountId!==accountId || (route._boardProfile||'')!==(job._boardProfile||'') ||
+      if(!job || job.mode!=='conversation' || !job.handoffSessionId || !job.handoffVersion || job.unresolvedWrite || !accountId || job.accountId!==accountId || (route._boardProfile||'')!==(job._boardProfile||'') ||
          !sourceVersion || sourceVersion!==(job.handoffVersion||requestKey(job)) || !referenceHash ||
          (job.referenceHash && job.referenceHash!==referenceHash))fail('CINDY_TRANSFER_UNAVAILABLE','当前承接已变化，请刷新核对。');
+      if(job.pendingTransfer?.expiresAt>Date.now() && job.pendingTransfer.snapshot===bindingRevision(job))
+        return {token:job.pendingTransfer.token,expiresAt:job.pendingTransfer.expiresAt,sourceVersion};
       const pending={token:crypto.randomUUID().replace(/-/g,''),expiresAt:Date.now()+120000,referenceHash,
         sourceVersion,snapshot:bindingRevision(job)};
       save({...job,pendingTransfer:pending});
@@ -743,20 +796,26 @@ function createClaims({ host, storage, requireWorkspace, worker, readReply, isol
     });
   }
   function withBinding(route,expected,action){
-    return locked(routeOf(route),()=>{
-      const job=saved(route);
-      if((job?.handoffVersion||null)!==expected.version || (job && (job.accountId!==expected.accountId ||
-        (job._boardProfile||'')!==(route._boardProfile||''))) || (expected.sessionId && job?.handoffSessionId!==expected.sessionId))
-        fail('CINDY_BINDING_MISMATCH','承接已变化，请重新核对。');
-      return action(job?view(job):null);
-    });
+    const k=issueKey(route);
+    if(busy.has(k))fail('CINDY_OPERATION_BUSY','正在核验同一工单，请勿重复提交。');
+    busy.add(k);
+    return locked(route,async()=>{
+      const check=()=>activeBinding(route,expected.sessionId,expected.accountId,expected.version);
+      const job=check();
+      if(job.unresolvedWrite)fail('CINDY_OPERATION_BUSY','此前写入尚未核实，请只读核对。');
+      const pending={kind:expected.operation||'write',at:Date.now(),version:expected.version};
+      const reserve=()=>{check();save({...job,unresolvedWrite:pending});};
+      let started=false;
+      const result=await action(view(job),()=>{reserve();started=true;});
+      check();
+      if(started && ['blocked','verified','already_set','queued','comment_verified'].includes(result?.outcome))save({...job,unresolvedWrite:undefined});
+      return result;
+    }).finally(()=>busy.delete(k));
   }
   function requireCurrentBinding(route,{sessionId,accountId,handoffVersion}={}) {
-    if(typeof sessionId!=='string'||!sessionId)fail('CINDY_BINDING_SESSION_REQUIRED','缺少可信宿主会话。');
-    const job=saved(route);if(!job||!accountId||!job.handoffVersion||job.handoffSessionId!==sessionId||(handoffVersion&&job.handoffVersion!==handoffVersion)||(accountId&&job.accountId!==accountId))fail('CINDY_BINDING_MISMATCH','当前会话不属于这条现行承接。');
-    return view(job);
+    return view(activeBinding(route,sessionId,accountId,handoffVersion));
   }
-  return { accept, inspect, inspectAgent, withBinding, bindConversation, prepareConversationTransfer, requireCurrentBinding, reviewPartial, loadTargets, retry, restore, stop, destinations, batchAccept, batchProgress };
+  return { accept, inspect, inspectAgent, withBinding, revoke, cancelTransfer, ensureUnique, bindConversation, prepareConversationTransfer, requireCurrentBinding, reviewPartial, loadTargets, retry, restore, stop, destinations, batchAccept, batchProgress };
 }
 
 if (typeof module !== 'undefined') module.exports = { createClaims };

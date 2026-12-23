@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "minCindyVersion": "0.1.180",
+  "minCindyVersion": "0.1.200",
   "id": "multica-bridge",
   "name": "Multica 看板",
   "icon": "board-icon.png",
@@ -12,12 +12,13 @@
   "sessionContext": true,
   "routineEvents": {"events":[{"type":"multica.status.changed","name":"Multica 状态变化","fields":["workspaceId","issueId","status","statusCategory","executionId","requestKey"]}]},
   "command": "multica-bridge",
-  "version": "0.16.39",
-  "releaseNotes": "支持短引用接手、关联已有对话和一次性切换。修复承接账号复核及重复提示，优化短窗复制与分页。仅从智能体成功运行提取最终结果，确认后回写并核对评论。状态须另行确认。",
+  "version": "0.16.40",
+  "releaseNotes": "修复跨工单误写风险。当前对话与工单唯一关联，状态或评论写入须核对身份、确认并读回。支持转移和解除关联。派发面板可返回，减少重复读取。",
   "launch": "resident",
   "fs": true,
   "library": true,
   "confirm": true,
+  "taskView": {"title":"Multica 承接","html":"board/index.html"},
   "panel": {
     "title": "Multica 看板",
     "html": "board/index.html",
@@ -42,7 +43,7 @@
       "description":"仅供工单选择器按需读取可引用的工单。不会发送、派单或写回。",
       "parameters":{"type":"object","additionalProperties":false,"properties":{
         "instance":{"type":"string","maxLength":64},"space":{"type":"string","maxLength":64},
-        "offset":{"type":"integer","minimum":0},"scope":{"type":"string","enum":["assigned","created","team","all"]},"query":{"type":"string","maxLength":100},"category":{"type":"string","maxLength":64},"selected":{"type":"string","maxLength":64},
+        "fresh":{"type":"boolean"},"offset":{"type":"integer","minimum":0},"scope":{"type":"string","enum":["assigned","created","team","all"]},"query":{"type":"string","maxLength":100},"category":{"type":"string","maxLength":64},"selected":{"type":"string","maxLength":64},
         "association":{"type":"object","additionalProperties":false,"properties":{"hash":{"type":"string","maxLength":64},"instance":{"type":"string","maxLength":64},"space":{"type":"string","maxLength":64},"revision":{"type":"string","maxLength":64},"session":{"type":"string","maxLength":64},"issue":{"type":"string","maxLength":64},"workspace":{"type":"string","maxLength":64},"requestKey":{"type":"string","maxLength":160},"taskId":{"type":"string","maxLength":160},"executionId":{"type":"string","maxLength":160},"selected":{"type":"string","maxLength":64}}}
       }}
     },
@@ -63,19 +64,24 @@
         "issue":{"type":"string","description":"工单编号或 UUID。"},
         "workspace":{"type":"string","description":"工作区完整名称、短名或 UUID。"},
         "instance":{"type":"string","description":"多实例时用户核对过的候选 instance。"},"referenceHash":{"type":"string","maxLength":64,"description":"看板或引用选择器生成的 opaque ref 标记。"},"handoffTemplate":{"type":"string","maxLength":600,"description":"交给 Multica 智能体的复核要求。"},"teamVisible":{"type":"boolean","description":"明确确认结果评论可见于当前工作区成员。"},
-        "targetKind":{"type":"string","enum":["project","task","partner","agent"],"description":"项目新任务、已有对话、伙伴或 Multica 智能体。"},
+        "targetKind":{"type":"string","enum":["project","task","partner"],"description":"项目新任务、已有对话或伙伴。"},
         "targetName":{"type":"string","description":"Cindy 本机目标的完整名称。"},
         "targetRef":{"type":"string","description":"重名时用户明确核对的候选引用。不确定请使用看板。"}
       }}
     },
     {
       "name":"confirm_cindy_dispatch",
-      "description":"仅在用户明确要求发送时调用。通过 Multica CLI 复查预览，需用户点击 Cindy 原生确认。发送标题和描述至指定本机项目新任务、对话或伙伴，保存本机承接记录，完成结果经 CLI 自动写回团队可见的原工单评论。不改负责人。",
+      "description":"仅在用户明确要求发送时调用。通过 Multica CLI 复查预览，需用户点击 Cindy 原生确认。发送标题和描述至指定本机项目新任务、对话或伙伴，保存本机承接记录，仅跟踪派发结果，不自动发评论。不改负责人。",
       "parameters":{"type":"object","additionalProperties":false,"required":["previewId"],"properties":{"previewId":{"type":"string","description":"当前对话刚核对的单次预览标识。"}}}
     },
     {
+      "name":"revoke_conversation_binding",
+      "description":"仅当前承接对话可申请解除本机归属。原生确认后保留历史，不修改工单、评论或任务。",
+      "parameters":{"type":"object","additionalProperties":false,"required":["workspaceId","issue"],"properties":{"workspaceId":{"type":"string"},"issue":{"type":"string"},"referenceHash":{"type":"string","pattern":"^[a-f0-9]{64}$"}}}
+    },
+    {
       "name":"consume_conversation_transfer",
-      "description":"只有用户明确要求当前对话接手或关联已有成果才传 explicit=true。短引用或无 ref 时由登录实例核验工作区与工单，传入的标记必须匹配。仅其他对话已承接时才需看板切换凭据。只更新本机归属，不建任务、不发消息或评论、不改状态。",
+      "description":"用户说请处理这张工单、请接手、在当前对话承接时，传原文并展示原生确认。看看或查询只读，不调用写入。短引用或无 ref 时由登录实例核验工作区与工单，传入的标记必须匹配。仅其他对话已承接时才需看板切换凭据。只更新本机归属，不建任务、不发消息或评论、不改状态。",
       "parameters":{"type":"object","additionalProperties":false,"required":["text","issue","workspace"],"properties":{"text":{"type":"string","maxLength":4000},"issue":{"type":"string"},"workspace":{"type":"string"},"instance":{"type":"string"},"referenceHash":{"type":"string","maxLength":64,"description":"可选的结构化引用标记，必须与文本 ref 一致。首次明确接手时可省略，由权威工单读取生成。"},"explicit":{"type":"boolean","description":"仅当用户明确要求在当前可信 Cindy 对话接手时传 true。普通查询和复制引用不写入。"}}}
     },
     {
@@ -100,12 +106,12 @@
     },
     {
       "name":"preview_multica_updates",
-      "description":"只读预览关系快照上的逐项子工单状态更新。不会写入。父工单仅在所有必需子项读回通过后才有资格更新。",
+      "description":"只读预览当前承接子项自身的状态变更。其他工单须在其独立承接对话核对。",
       "parameters":{"type":"object","additionalProperties":false,"required":["workspace","issue","updates"],"properties":{"workspace":{"type":"string"},"issue":{"type":"string"},"updates":{"type":"array","maxItems":100,"items":{"type":"object","additionalProperties":false,"required":["issueId","status"],"properties":{"issueId":{"type":"string"},"status":{"type":"string"}}}},"parentStatus":{"type":"string"},"parentAcceptance":{"type":"string","enum":["confirmed"]}}}
     },
     {
       "name":"confirm_multica_updates",
-      "description":"用户明确批准后逐项更新子工单并读回。只有全部必需子项成功才更新父工单，失败项独立保留。",
+      "description":"仅允许当前承接工单自身，须原生确认并读回。不可由它代改父项或同级。",
       "parameters":{"type":"object","additionalProperties":false,"required":["workspace","issue","updates","snapshot","accountHash"],"properties":{"workspace":{"type":"string"},"issue":{"type":"string"},"updates":{"type":"array","maxItems":100,"items":{"type":"object","additionalProperties":false,"required":["issueId","status"],"properties":{"issueId":{"type":"string"},"status":{"type":"string"}}}},"snapshot":{"type":"string"},"accountHash":{"type":"string"},"parentStatus":{"type":"string"},"parentAcceptance":{"type":"string","enum":["confirmed"]}}}
     },
     {
@@ -205,14 +211,15 @@
     },
     {
       "name": "set_issue_status",
-      "description": "仅当用户明确要求修改指定任务的状态时调用。使用 --no-start 更新，并独立读回当前状态。只有 confirmed 为 true 才可报告状态已确认。",
+      "description": "仅限当前唯一承接对话。展示原工单、当前状态和目标状态，需原生确认。使用 --no-start 更新，并独立读回当前状态。只有 confirmed 为 true 才可报告状态已确认。",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "referenceHash":{"type":"string","pattern":"^[a-f0-9]{64}$"},
           "workspaceId": {
             "type": "string",
-            "description": "Multica 工作区 UUID。账号仅有一个工作区时可省略。"
+            "description": "Multica 工作区 UUID。须明确提供。"
           },
           "issue": {
             "type": "string",
@@ -224,6 +231,7 @@
           }
         },
         "required": [
+          "workspaceId",
           "issue",
           "status"
         ]
@@ -231,7 +239,7 @@
     },
     {
       "name": "sync_dispatch",
-      "description": "仅在用户明确指定工作区、工单、标签和伙伴时检查。首次派发还需用户明确确认并设置 confirmed 为 true。用原配置再次检查，完成时按执行回执匹配当轮回复，写回同一任务的评论并读回。",
+      "description": "仅在明确指定工单、标签和伙伴时检查派发，首次须用户确认。派发不能授权跨对话评论。",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -292,7 +300,7 @@
     },
     {
       "name": "update_issue",
-      "description": "按用户明确要求编辑任务标题、描述、状态或优先级，使用 --no-start 并独立读回。项目组只有在派单时获得明确字段授权后，才可调用此入口修改原工单状态或优先级。",
+      "description": "按用户明确要求编辑任务标题、描述或优先级，状态请使用 set_issue_status，使用 --no-start 并独立读回。项目组只有在派单时获得明确字段授权后，才可调用此入口修改原工单状态或优先级。",
       "parameters": {
         "type": "object",
         "additionalProperties": false,

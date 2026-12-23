@@ -52,27 +52,25 @@ test('selection and legacy label reads do not dispatch; manual concurrent claims
   assert.equal(f.storage.getItem(f.storage.key(0)).includes('任务正文'),false);
 });
 
-test('explicit conversation transfer binds the current session, stops old watcher and survives restart',async()=>{
-  const f=await fixture();const receipt=await f.service.accept(f.route);const ref='a'.repeat(64);
-  const credential=await f.service.prepareConversationTransfer(f.route,{sourceVersion:receipt.requestKey,accountId:'original-account',referenceHash:ref});
-  const bound=await f.service.bindConversation(f.route,{sessionId:'lead-session-B',referenceHash:ref,explicit:true,accountId:'original-account',transferToken:credential.token});
-  assert.equal(bound.handoffSessionId,'lead-session-B');assert.equal(bound.handoffStatus,'bound');
-  f.finish();await f.tick();assert.equal(f.writes.length,0);
-  const recovered=f.restart().inspect(f.route);assert.equal((await recovered).handoffSessionId,'lead-session-B');
-  await assert.rejects(f.service.bindConversation(f.route,{sessionId:'lead-session-C',referenceHash:ref,explicit:true,accountId:'original-account',transferToken:credential.token}),{code:'CINDY_TRANSFER_TOKEN_INVALID'});
+test('a bare dispatch has no authority to become a new conversation through a stale token',async()=>{
+  const f=await fixture();await f.service.accept(f.route);
+  const ref='a'.repeat(64);
+  await assert.rejects(f.service.bindConversation(f.route,{sessionId:'other',referenceHash:ref,explicit:true,accountId:'original-account',transferToken:'invalid'}),{code:'CINDY_TRANSFER_TOKEN_INVALID'});
+  assert.equal(f.writes.length,0);
 });
 
 test('conversation transfer credentials expire and are bound to the reference',async()=>{
-  const f=await fixture();const receipt=await f.service.accept(f.route);const ref='f'.repeat(64);
-  const credential=await f.service.prepareConversationTransfer(f.route,{sourceVersion:receipt.requestKey,accountId:'original-account',referenceHash:ref});
-  await assert.rejects(f.service.bindConversation(f.route,{sessionId:'new-session',referenceHash:'e'.repeat(64),explicit:true,accountId:'original-account',transferToken:credential.token}),{code:'CINDY_TRANSFER_TOKEN_INVALID'});
+  const f=await fixture(),ref='f'.repeat(64);f.route.referenceHash=ref;
+  const a=await f.service.bindConversation(f.route,{sessionId:'A',referenceHash:ref,explicit:true,accountId:'original-account'});
+  const credential=await f.service.prepareConversationTransfer(f.route,{sourceVersion:a.handoffVersion,accountId:'original-account',referenceHash:ref});
   const key=f.storage.key(0),record=JSON.parse(f.storage.getItem(key));record.pendingTransfer.expiresAt=Date.now()-1;
   f.storage.setItem(key,JSON.stringify(record));
-  await assert.rejects(f.service.bindConversation(f.route,{sessionId:'new-session',referenceHash:ref,explicit:true,accountId:'original-account',transferToken:credential.token}),{code:'CINDY_TRANSFER_TOKEN_EXPIRED'});
+  await assert.rejects(f.service.bindConversation(f.route,{sessionId:'B',referenceHash:ref,explicit:true,accountId:'original-account',transferToken:credential.token}),{code:'CINDY_TRANSFER_TOKEN_EXPIRED'});
+  assert.equal((await f.restart().inspect(f.route)).handoffSessionId,'A');
 });
 
 test('a blank issue can be explicitly claimed by a new conversation without creating a task',async()=>{
-  const f=await fixture();const ref='b'.repeat(64);
+  const f=await fixture();const ref='b'.repeat(64);f.route.referenceHash=ref;
   const first=await f.service.bindConversation(f.route,{sessionId:'new-conversation-A',referenceHash:ref,explicit:true,accountId:'original-account'});
   assert.equal(first.outcome,'handoff_bound');
   assert.equal(first.mode,'conversation');

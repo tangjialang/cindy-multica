@@ -16,7 +16,7 @@ const BoardBridge = (() => {
     if (params.viewId && view?.id !== params.viewId) throw Error('看板已切换，请重新选择。');
   }
   function scoped(method,params){
-    if (/^(boardClaim|boardRetryClaim|boardBatch|boardDestinations|boardDetail|boardDiscussion|boardDocument|boardRelations|boardWriteback|boardAgent|prepareConversationTransfer)/.test(method)) {
+    if (/^(boardClaim|boardRetryClaim|boardBatch|boardDestinations|boardDetail|boardDiscussion|boardDocument|boardRelations|boardWriteback|boardAgent|prepareConversationTransfer|boardOpenBinding|boardRevokeBinding|boardCancelTransfer)/.test(method)) {
       if (!view?.id || params.workspaceId !== view.workspaceId) throw Error('看板已切换，请重新选择。');
       params = {...params, viewId:view.id};
     }
@@ -37,6 +37,7 @@ const BoardBridge = (() => {
     if (data.type !== 'result') return;
     clearTimeout(wait.timeout);
     pending.delete(data.id);
+    if(wait.viewId && wait.viewId!==view?.id){wait.reject(Error('看板已切换。'));return;}
     if (data.error) wait.reject(Object.assign(new Error(data.error), {code:data.code}));
     else wait.resolve(data.result);
   };
@@ -54,13 +55,14 @@ const BoardBridge = (() => {
     const id = [...crypto.getRandomValues(new Uint32Array(4))].join('-');
     const message = { type, id, method, params };
     return new Promise((resolve, reject) => {
-      const retry = type === 'read' ? setInterval(() => bus.postMessage(message), 400) : null;
+      let remaining=2;
+      const retry=type==='read'?setInterval(()=>{if(!pending.has(id)||!remaining--){clearInterval(retry);return;}bus.postMessage(message);},700):null;
       const timeout = setTimeout(() => {
         clearInterval(retry);
         pending.delete(id);
         reject(new Error(type === 'read' ? '看板读取超时，请刷新重试。' : '操作结果未确认，请先核对当前状态。'));
       }, method==='boardInstall'?900000:['boardWritebackConfirm','boardAgentConfirm','boardAgentFinalizeConfirm'].includes(method)?155000:50000);
-      pending.set(id, { resolve, reject, retry, timeout });
+      pending.set(id, { resolve, reject, retry, timeout,viewId:params.viewId });
       bus.postMessage(message);
     });
   }
@@ -90,5 +92,5 @@ const BoardBridge = (() => {
   function cancelAgentRelay(detailId,phase='relay') {
     if (view?.id) bus.postMessage({type:'cancelAgentRelay',viewId:view.id,detailId,phase});
   }
-  return { read, act, release, cancelWriteback, cancelAgentRelay, leaveWorkspace, enterWorkspace, selectProfile(value){leaveWorkspace(); profile=value;} };
+  return { read, act, release, currentView:()=>view?.id, cancelWriteback, cancelAgentRelay, leaveWorkspace, enterWorkspace, selectProfile(value){leaveWorkspace(); profile=value;} };
 })();

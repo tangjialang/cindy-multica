@@ -160,7 +160,7 @@ function appendItems(data, appendMode) {
   }
   nextOffset=data.nextOffset??null;
 }
-async function refresh(appendMode=false) {
+async function refresh(appendMode=false,fresh=false) {
   if(busy || closed)return;
   requestController?.abort();
   requestController=new AbortController();
@@ -170,8 +170,8 @@ async function refresh(appendMode=false) {
   try {
     const requestArgs={...scope(),query:query.value.trim(),...(appendMode&&nextOffset!==null?{offset:nextOffset}:{offset:0})};
     const cacheKey=JSON.stringify(requestArgs);
-    const cached=localResult && localResult.key===cacheKey && localResult.until>Date.now();
-    let data=cached?localResult.data:await lookup(requestArgs,requestController.signal);
+    const cached=!fresh && localResult && localResult.key===cacheKey && localResult.until>Date.now();
+    let data=cached?localResult.data:await lookup(fresh?{...requestArgs,fresh:true}:requestArgs,requestController.signal);
     if(!cached && !requestArgs.query && data?.nextOffset!==null){
       const pages=[data],seenOffsets=new Set([Number.isSafeInteger(requestArgs.offset)?requestArgs.offset:0]);
       let cursor=data.nextOffset;
@@ -213,7 +213,7 @@ async function refresh(appendMode=false) {
     if(space.value) clearSpaceSelection(); else if(instance.value) clearInstanceSelection();
     note.textContent='未能读取，请检查实例、工单编号和授权。';
     retry.hidden=false;
-    retry.onclick=refresh;
+    retry.onclick=()=>refresh(false,true);
   } finally {if(!closed && generation===requestGeneration)busyState(false);}
 }
 function updateScopes(){for(const button of scopes.querySelectorAll('button'))button.setAttribute('aria-selected',String(button.dataset.scope===scopeMode));}
@@ -221,7 +221,7 @@ for(const button of scopes.querySelectorAll('button'))button.onclick=()=>{if(bus
 instance.onchange=()=>{localResult=null;space.value='';category.value='';query.value='';refresh();};
 space.onchange=()=>{localResult=null;category.value='';query.value='';refresh();};
 category.onchange=()=>{localResult=null;refresh();};
-find.onsubmit=e=>{e.preventDefault();refresh();};
+find.onsubmit=e=>{e.preventDefault();refresh(false,!query.value.trim());};
 query.oninput=()=>{
   if(busy || closed)return;
   note.textContent='按回车或点「查找」更新结果。';
