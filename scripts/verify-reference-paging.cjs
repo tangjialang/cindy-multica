@@ -38,7 +38,7 @@ const backend=async()=>{
     './board-cache.cjs':{profileRevision:async()=>stamp}
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../plugin/node/reference.cjs'),'utf8'),{module:mod,require:key=>deps[key]});
-  return args=>mod.exports(args);
+  return args=>mod.exports({...args,readPartition:require('node:crypto').createHash('sha256').update('synthetic-paging-scope').digest('hex')});
 };
 
 async function main(){

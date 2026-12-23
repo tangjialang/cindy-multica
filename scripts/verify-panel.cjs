@@ -22,11 +22,14 @@ const fs=require('fs'), path=require('path'), assert=require('node:assert/strict
      if(method==='boardOverview')return {spaces:[ws],workspace:ws,context:{names:{'member/me':'测试成员'},self:'member/me',projects:{},unavailable:[]},first:{issues:[row],nextOffset:null}};
      if(method==='boardDetail')return {...row,description:'示例说明',desktopAvailable:true};
      if(method==='boardClaimState')return {outcome:'available'};
-     if(method==='boardWritebackOptions')return [{id:'fixture-run',agentName:'演示智能体',status:'completed',canWrite:true}];
+     if(method==='boardWritebackOptions')return [{id:'fixture-run',agentId:'agent-fixture',agentName:'演示智能体',status:'completed',canWrite:true}];
      if(method==='boardAgentOptions')return [{id:'agent-fixture',name:'演示智能体',status:'idle',runtimeMode:'local',available:true}];
      throw Error(method);
    },act:async (method,args)=>{
-     if(method==='boardWritebackPreview')return {token:'fixture-preview',target:{workspace:ws.name,issue:row.identifier,title:row.title,text:args.text}};
+     if(method==='boardWritebackPreview'){
+       if(args.runId!=='fixture-run'||args.agentId!=='agent-fixture'||args.text!==undefined)throw Error('wrong source');
+       return {token:'fixture-preview',target:{workspace:ws.name,issue:row.identifier,title:row.title,text:'隔离验证结果'}};
+     }
      if(method==='boardWritebackConfirm'){if(args.token!=='fixture-preview')throw Error('wrong preview');return {outcome:'verified'};}
      if(method==='boardAgentPreview')return {token:'agent-preview',target:{workspace:ws.name,issue:row.identifier,title:row.title,agent:{name:'演示智能体'},comment:'[@演示智能体](mention://agent/00000000-0000-0000-0000-000000000001)'}};
      if(method==='boardAgentConfirm')return {outcome:'queued',commentId:'00000000-0000-0000-0000-000000000002',requestKey:'fixture-agent'};
@@ -42,13 +45,15 @@ const fs=require('fs'), path=require('path'), assert=require('node:assert/strict
  await p.click('#cli-download');await p.selectOption('#instance','self');await p.fill('#server','https://example.org');await width();
  await p.click('#cli-login');await p.waitForSelector('.issue-row',{timeout:9500});await p.click('[data-role=team]');await width();
  await p.fill('#search','zzz');await p.click('#empty-action');await p.click('.issue-row');await p.waitForSelector('.description');await width();
- await p.getByText('回写 Multica',{exact:true}).click();await p.getByRole('button',{name:'查看已有运行'}).click();
+ await p.locator('.writeback-box summary').click();await p.getByRole('button',{name:'查看已有运行'}).click();
  await p.getByLabel('Multica 已有运行').selectOption('fixture-run');
- await p.getByLabel('要写回的评论').fill('隔离验证结果');await p.getByRole('button',{name:'预览回写'}).click();
+ assert.equal(await p.locator('.writeback-box :is(input,textarea,[contenteditable])').count(),0);
+ await p.getByRole('button',{name:'AI 生成并预览回写'}).click();
  await p.getByText('隔离验证结果',{exact:true}).waitFor();await width();
- await p.getByRole('button',{name:'确认回写'}).click();await p.getByText('评论已写回，并从原工单读回核对。',{exact:true}).waitFor();
- await p.getByText('选择智能体并触发评论',{exact:true}).click();await p.getByRole('button',{name:'读取可用智能体'}).click();
- const controls=await p.evaluate(()=>{const select=document.querySelector('.agent-relay-box select');const input=document.querySelector('.agent-relay-box textarea');const option=select?.options?.[1];const s=select&&getComputedStyle(select),i=input&&getComputedStyle(input);return {selectColor:s?.color,selectBackground:s?.backgroundColor,inputColor:i?.color,inputBackground:i?.backgroundColor,optionColor:option?getComputedStyle(option).color:null,optionBackground:option?getComputedStyle(option).backgroundColor:null};});
+ await p.getByRole('button',{name:'确认 AI 回写'}).click();await p.getByText('已读回',{exact:true}).waitFor();
+ await p.locator('.agent-relay-box summary').click();await p.getByRole('button',{name:'读取可用智能体'}).click();
+ await p.getByLabel('目标智能体').selectOption('agent-fixture');
+ const controls=await p.evaluate(()=>{const select=document.querySelector('.agent-relay-box select');const input=document.querySelector('.agent-relay-box [aria-label="复核目的"]');const option=select?.options?.[1];const s=select&&getComputedStyle(select),i=input&&getComputedStyle(input);return {selectColor:s?.color,selectBackground:s?.backgroundColor,inputColor:i?.color,inputBackground:i?.backgroundColor,optionColor:option?getComputedStyle(option).color:null,optionBackground:option?getComputedStyle(option).backgroundColor:null};});
  assert.ok(controls.selectColor&&controls.selectBackground&&controls.inputColor&&controls.inputBackground);
  assert.notEqual(controls.selectBackground,'rgb(255, 255, 255)');assert.notEqual(controls.inputBackground,'rgb(255, 255, 255)');
  await p.click('#back');await p.click('#refresh');await p.waitForSelector('.issue-row');assert.deepEqual(errors,[]);

@@ -10,7 +10,7 @@ async function run(browser,multiple,benchmark=false) {
   const a='desktop-alpha',b='desktop-beta';
   for(const [i,name] of [a,b].entries()) {
     const team=teams[name]={user:i?randomUUID():f.account,workspace:f.spaces[i],issue:f.issues[i],commentId:randomUUID()};
-    team.issue.assignee_id=team.user;team.issue.assignee_type='member';
+    team.issue.status_category='unstarted';team.issue.assignee_id=team.user;team.issue.assignee_type='member';
     fs.mkdirSync(path.dirname(marker(name)),{recursive:true});
     fs.writeFileSync(path.join(path.dirname(marker(name)),'config.json'),'{}');
     if(!i||multiple)fs.writeFileSync(marker(name),team.user);
@@ -57,7 +57,7 @@ async function run(browser,multiple,benchmark=false) {
       await p.click('.issue-row');
       await p.locator('.issue-actions button.claim-button').first().waitFor();
       const error=await p.locator('.claim-status').first().textContent();
-      if(error)throw Error(error+' '+JSON.stringify(faults));
+      if(!error.includes('当前未关联'))throw Error(error+' '+JSON.stringify(faults));
     };
     await p.goto('https://panel.invalid/board/index.html');
     if(benchmark){
@@ -90,7 +90,7 @@ async function run(browser,multiple,benchmark=false) {
       assert.ok(faults.some(([m,v,c])=>m==='verifyDispatchProfile'&&v===b&&c==='MULTICA_PROFILE_REQUIRED'));
       fs.writeFileSync(marker(b),teams[b].user);
       await p.getByText('重新查看承接状态',{exact:true}).click();
-      await p.getByText('选择承接目标',{exact:true}).waitFor();await p.click('#back');
+      await p.getByText('派发新任务',{exact:true}).waitFor();await p.click('#back');
       teams[b].denied=true;persist();await p.click('.issue-row');
       await p.getByText('返回看板核对团队实例').waitFor();
       assert.equal(f.sends.length,0);teams[b].denied=false;persist();
@@ -98,8 +98,8 @@ async function run(browser,multiple,benchmark=false) {
       await apply(a);await apply(b);
     }
     await open();await p.click('#back');await open();
-    await p.getByText('选择承接目标',{exact:true}).click();
-    const picker=p.getByLabel('閫夋嫨 Cindy 鎵挎帴鐩爣');
+    await p.getByText('派发新任务',{exact:true}).click();
+    const picker=p.getByLabel('选择 Cindy 承接目标');
     assert.equal(await picker.locator('option').filter({hasText:'Test room'}).count(),0);
     await picker.selectOption({label:'Shared project'});
     assert.equal(f.sends.length,0);await p.getByText('在项目中新建任务',{exact:true}).click();await p.getByText(/已提交，正在等待/).waitFor();
@@ -107,15 +107,14 @@ async function run(browser,multiple,benchmark=false) {
     if(multiple){await apply(a);await open();await p.click('#back');}
     else fs.writeFileSync(marker(b),teams[b].user);
     f.finish(0);await f.start();await f.tick();
-    const comment=JSON.parse(fs.readFileSync(path.join(home,name+'-comment'),'utf8'));
-    assert.equal(comment.issue_id,teams[name].issue.id);
+    assert.equal(fs.existsSync(path.join(home,name+'-comment')),false);
     if(multiple)await apply(name);
     else {
       await p.click('#refresh');
       await p.waitForSelector('#profile-choice:not([hidden])');
       await p.waitForSelector('#cli-recheck:enabled');
     }
-    await p.click('.issue-row');await p.getByText(/已写回当前任务/).waitFor();
+    await p.click('.issue-row');await p.getByText(/不会自动回写/).waitFor();
     assert.equal(f.sends.length,1);
     const calls=fs.readFileSync(path.join(home,'calls'),'utf8').trim().split('\n').map(x=>JSON.parse(x));
     assert.ok(calls.every(x=>x.args[0]==='version'||teams[x.profile]&&(!x.ws||x.ws===teams[x.profile].workspace.id)));

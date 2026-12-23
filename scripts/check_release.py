@@ -25,7 +25,7 @@ PAYLOAD = {
     "node/issue-comments.cjs", "node/issue-editor.cjs", "node/multica.cjs",
     "node/dashboard.cjs", "node/board-cache.cjs", "board/index.html", "board/board.css", "board/model.js",
     "board/bridge.js", "board/board.js",
-    "claim-service.js", "isolated-task.js", "board/issue-actions.js", "node/issue-links.cjs",
+    "ownership.js", "claim-service.js", "isolated-task.js", "board/issue-actions.js", "node/issue-links.cjs",
     "board/target-picker.js",
 }
 FORGE_GENERATED = {'icon.png'}

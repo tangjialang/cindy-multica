@@ -25,7 +25,7 @@ async function verify(browser,colorScheme) {
   await p.goto('https://panel.invalid/board/index.html');
   const change=async i=>{await p.selectOption('#workspace',f.spaces[i].id);await p.locator('.issue-row').filter({hasText:f.issues[i].identifier}).waitFor();};
   const open=async()=>{
-    await p.click('.issue-row');await p.getByText('选择承接目标',{exact:true}).click();
+    await p.click('.issue-row');await p.getByText('派发新任务',{exact:true}).click();
     await p.getByLabel('选择 Cindy 承接目标').selectOption({label:'Shared project'});
     return p.getByText('在项目中新建任务',{exact:true});
   };
@@ -43,10 +43,10 @@ async function verify(browser,colorScheme) {
   assert.equal(f.sends.length,2);assert.notEqual(f.receipts[0].taskId,f.receipts[1].taskId);
   late.resolve();await new Promise(setImmediate);
   f.finish(1);await f.tick();f.finish(0);await f.tick();
-  assert.deepEqual(f.comments.map(c=>c.issue_id),[f.issues[1].id,f.issues[0].id]);
+  assert.equal(f.comments.length,0);
   assert.equal(await p.inputValue('#workspace'),f.spaces[1].id);
   assert.equal(await p.textContent('.detail-title'),'B test');
-  await p.click('#back');await change(0);await p.click('.issue-row');await p.getByText(/已写回当前任务/).waitFor();
+  await p.click('#back');await change(0);await p.click('.issue-row');await p.getByText(/不会自动回写/).waitFor();
   assert.equal(await p.textContent('.detail-title'),'A test');
   assert.equal(await p.locator('#dispatch-workspace').count(),0);
   assert.deepEqual(errors,[]);assert.equal(f.sends.length,2);
@@ -89,13 +89,13 @@ async function verify(browser,colorScheme) {
       if(out){fs.mkdirSync(out,{recursive:true});await p.locator('#detail .claim-box').screenshot({path:path.join(out,label+'.png')});}
     };
     await p.getByText('诊断信息',{exact:true}).click();
-    await refresh.click();await p.getByText(/状态未变/).waitFor();await shot('01-check');
+    await refresh.click();await p.getByText(/状态未变/).waitFor();await p.waitForFunction(()=>document.querySelector('.ownership-card').getAttribute('aria-busy')==='false');await shot('01-check');
     const original=recovery.targets.get;
     const wait=Promise.withResolvers();let reads=0;
     recovery.targets.get=async args=>{reads++;await wait.promise;return original(args);};
     await p.evaluate(()=>{const timer=window.setTimeout;window.setTimeout=(fn,delay,...args)=>delay===20000?(window.fireTimeout=fn,97):timer(fn,delay,...args);});
-    await refresh.evaluate(el=>{el.click();el.click();});await p.getByText('正在核对原派单状态…').waitFor();
-    await p.evaluate(()=>window.fireTimeout());await p.getByText(/核对超时/).waitFor();
+    await refresh.evaluate(el=>{el.click();el.click();});await p.getByText('正在核对关联…').waitFor();
+    await p.waitForFunction(()=>typeof window.fireTimeout==='function');await p.evaluate(()=>window.fireTimeout());await p.getByText(/核对超时/).waitFor();
     assert.equal(reads,1);wait.resolve();recovery.targets.get=original;
     await p.getByText('重新查看承接状态',{exact:true}).click();await p.getByText(/状态未变/).waitFor();
     const history=recovery.host.host.call;

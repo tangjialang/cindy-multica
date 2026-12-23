@@ -5,7 +5,7 @@ const { issueLinks, openBoardIssue } = require('../plugin/node/issue-links.cjs')
 const { createClaims } = require('../plugin/claim-service.js');
 
 async function fixture() {
-  const route = { workspaceId: randomUUID(), issueId: randomUUID(), teammateId: 'bot_sample' };
+  const route = { identifier:'EX-1',workspaceId: randomUUID(), issueId: randomUUID(), teammateId: 'bot_sample' };
   const target = { kind: 'bot', id: route.teammateId, label: '测试伙伴' };
   const records = new Map(), timers = new Map(), writes = [], sends = [];
   const storage = { key: (n) => [...records.keys()][n], get length() { return records.size; },
@@ -63,7 +63,7 @@ test('conversation transfer credentials expire and are bound to the reference',a
   const f=await fixture(),ref='f'.repeat(64);f.route.referenceHash=ref;
   const a=await f.service.bindConversation(f.route,{sessionId:'A',referenceHash:ref,explicit:true,accountId:'original-account'});
   const credential=await f.service.prepareConversationTransfer(f.route,{sourceVersion:a.handoffVersion,accountId:'original-account',referenceHash:ref});
-  const key=f.storage.key(0),record=JSON.parse(f.storage.getItem(key));record.pendingTransfer.expiresAt=Date.now()-1;
+  const key=f.storage.key(0),record=JSON.parse(f.storage.getItem(key));record.rows[0].pendingTransfer.expiresAt=Date.now()-1;
   f.storage.setItem(key,JSON.stringify(record));
   await assert.rejects(f.service.bindConversation(f.route,{sessionId:'B',referenceHash:ref,explicit:true,accountId:'original-account',transferToken:credential.token}),{code:'CINDY_TRANSFER_TOKEN_EXPIRED'});
   assert.equal((await f.restart().inspect(f.route)).handoffSessionId,'A');
@@ -89,12 +89,12 @@ test('a blank issue can be explicitly claimed by a new conversation without crea
   assert.equal((await restarted.requireCurrentBinding(f.route,{sessionId:'new-conversation-A',accountId:'original-account'})).handoffSessionId,'new-conversation-A');
 });
 
-test('an accepted claim resumes after restart and verifies a single issue comment',async()=>{
+test('an accepted claim resumes after restart and records completion without a comment',async()=>{
   const f=await fixture();await f.service.accept(f.route);f.service.stop();f.finish();
   const recovered=f.restart();recovered.restore();await f.tick();
   const result=await recovered.inspect(f.route);
-  assert.equal(result.outcome,'written_and_verified');assert.equal(result.commentId,'one-comment');
-  await recovered.accept(f.route);assert.equal(f.writes.length,1);assert.equal(f.sends.length,1);
+  assert.equal(result.outcome,'confirmation_required');assert.equal(result.commentId,undefined);
+  await recovered.accept(f.route);assert.equal(f.writes.length,0);assert.equal(f.sends.length,1);
 });
 
 test('uncertain acceptance never resends on a timer; revoked workspace never receives output',async()=>{
@@ -105,10 +105,10 @@ test('uncertain acceptance never resends on a timer; revoked workspace never rec
   assert.equal(g.writes.length,0);assert.equal((await g.service.inspect(g.route)).outcome,'outside_workspace');
 });
 
-test('transient write errors retry with the original receipt; unsuccessful runs do not post a reply',async()=>{
+test('task completion cannot attempt an automatic write; unsuccessful runs do not post a reply',async()=>{
   const f=await fixture();await f.service.accept(f.route);f.finish();f.state.failWrite=true;await f.tick();
-  assert.equal((await f.service.inspect(f.route)).outcome,'writeback_unconfirmed');
-  f.state.failWrite=false;await f.tick();assert.equal(f.writes.length,1);assert.equal(f.sends.length,1);
+  assert.equal((await f.service.inspect(f.route)).outcome,'confirmation_required');
+  f.state.failWrite=false;await f.tick();assert.equal(f.writes.length,0);assert.equal(f.sends.length,1);
   const g=await fixture();await g.service.accept(g.route);Object.assign(g.api,{settled:true,result:{outcome:'failed'}});
   await g.tick();assert.equal((await g.service.inspect(g.route)).outcome,'ended_without_result');assert.equal(g.writes.length,0);
 });

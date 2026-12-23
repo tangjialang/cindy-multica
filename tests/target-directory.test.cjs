@@ -81,10 +81,10 @@ test('project creates and queues a task, existing dialogue reuses its ID; exact 
     const before=f.writes.length;
     assert.equal((await f.service.retry(route)).outcome,'pending');assert.equal(f.writes.length,before);
     f.outputs.set(submitted.taskId+submitted.executionId,'该投递的终态回复');
-    const written=await f.service.retry(route);assert.equal(written.outcome,'written_and_verified');
-    assert.equal(f.writes.at(-1).issueId,route.issueId);assert.equal(f.writes.at(-1).executionId,submitted.executionId);
+    const written=await f.service.retry(route);assert.equal(written.outcome,'confirmation_required');
+    assert.equal(written.taskId,submitted.taskId);assert.equal(written.executionId,submitted.executionId);
     assert.equal((await f.service.accept(route)).commentId,written.commentId);
-    assert.equal(f.writes.length,before+1);
+    assert.equal(f.writes.length,before);
   }
   assert.equal(f.calls.length,2);
 });

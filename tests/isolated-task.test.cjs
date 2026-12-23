@@ -63,7 +63,7 @@ function setup() {
   return { a,b,ws,journal,creates,runs,comments,sends,state,svc:make(),make,finish,tick,issues };
 }
 
-test('two issues create two clean tasks, even with no partners; only their own final messages are written',async()=>{
+test('two issues create two clean tasks, even with no partners; their final receipts remain isolated and read-only',async()=>{
   const f=setup();const options=await f.svc.destinations(f.a.workspaceId);assert.equal(options.isolatedAvailable,true);assert.equal(options.targets.length,0);
   const [one,repeat,two]=await Promise.all([f.svc.accept(f.a),f.svc.accept({...f.a,mode:'isolated'}),f.svc.accept(f.b)]);
   assert.equal(f.sends.length,2);assert.equal(one.executionId,repeat.executionId);assert.notEqual(one.taskId,two.taskId);
@@ -71,8 +71,8 @@ test('two issues create two clean tasks, even with no partners; only their own f
   assert.ok(first.includes('独立输入甲'));assert.ok(!first.includes('独立输入乙'));assert.ok(!second.includes('独立输入甲'));
   assert.ok(![...f.journal.values()].join('').includes('独立输入甲'));
   f.finish(one,'A reply');f.finish(two,'B reply');f.svc.stop();const restarted=f.make();restarted.restore();await f.tick();
-  assert.deepEqual(f.comments.map(c=>[c.issueId,c.text]).sort(),[[f.a.issueId,'A reply'],[f.b.issueId,'B reply']].sort());
-  await restarted.retry(f.a);assert.equal(f.comments.length,2);assert.equal(f.creates.size,2);
+  assert.equal(f.comments.length,0);for(const [r,j] of [[f.a,one],[f.b,two]])assert.equal((await restarted.inspect(r)).executionId,j.executionId);
+  await restarted.retry(f.a);assert.equal(f.comments.length,0);assert.equal(f.creates.size,2);
 });
 
 test('an isolated task receives the full selected model route and a retry uses the same task',async()=>{
@@ -114,7 +114,7 @@ test('isolated task can recover a missing reply on late final receipt, without r
   assert.equal(f.comments.length,0);
   const guard={accountId:f.state.accountId,current(){},async verify(){}};
   const report=await f.svc.retry({...f.a,expectedKey:job.requestKey,confirmed:true},guard);
-  assert.equal(report.outcome,'written_and_verified');assert.equal(f.comments.length,1);assert.equal(f.sends.length,1);
+  assert.equal(report.outcome,'confirmation_required');assert.equal(f.comments.length,0);assert.equal(f.sends.length,1);
 });
 test('a cancelled isolated run must match the active input before another explicit creation',async()=>{
   const f=setup(),old=await f.svc.accept(f.a),run=[...f.runs.values()][0];
@@ -125,5 +125,5 @@ test('a cancelled isolated run must match the active input before another explic
   run.status='cancelled';const next=await f.svc.accept(params,{guard});
   assert.notEqual(next.taskId,old.taskId);assert.equal(f.sends.length,2);
   f.finish(old,'late');f.finish(next,'current');await f.tick();
-  assert.deepEqual(f.comments.map(c=>c.text),['current']);
+  assert.equal(f.comments.length,0);assert.equal((await f.svc.inspect(f.a)).executionId,next.executionId);
 });

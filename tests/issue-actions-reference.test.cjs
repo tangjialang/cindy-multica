@@ -25,7 +25,7 @@ function setup(state){
   return {root,calls,release,find:text=>root.find(node=>node.textContent===text),issue,workspace,document:desktopDocument};
 }
 test('unbound summary separates association from new dispatch and passes intent associate',async()=>{
-  const f=setup({outcome:'available',referenceHash:'a'.repeat(64)});await new Promise(setImmediate);
+  const f=setup({schemaVersion:1,conversationBinding:{state:'unbound'},allowedActions:['associate','dispatch'],outcome:'available',referenceHash:'a'.repeat(64)});await new Promise(setImmediate);
   assert.ok(f.find('关联已有对话'));assert.ok(f.find('派发新任务'));assert.equal(f.find('选择承接目标'),undefined);
   await f.find('关联已有对话').onclick();
   const transfer=f.calls.find(call=>call.name==='prepareConversationTransfer');assert.equal(transfer.args.intent,'associate');assert.equal(transfer.args.workspaceId,f.workspace.id);assert.equal(transfer.args.issueId,f.issue.id);assert.equal(transfer.args.referenceHash,f.issue.referenceHash);
@@ -33,7 +33,7 @@ test('unbound summary separates association from new dispatch and passes intent 
   f.release();
 });
 test('bound summary shows conversation binding and only transfer requests a credential',async()=>{
-  const f=setup({outcome:'written_and_verified',owner:'current',identityVerified:true,handoffSessionId:'existing-session',handoffStatus:'bound',referenceHash:'b'.repeat(64)});await new Promise(setImmediate);
+  const f=setup({schemaVersion:1,conversationBinding:{state:'bound_current',sessionId:'existing-session'},allowedActions:['transfer','revoke'],outcome:'handoff_bound',owner:'current',identityVerified:true,handoffSessionId:'existing-session',handoffStatus:'bound',referenceHash:'b'.repeat(64)});await new Promise(setImmediate);
   assert.ok(f.find('转移到其他对话'));assert.equal(f.find('关联已有对话'),undefined);assert.equal(f.find('派发新任务'),undefined);
   await f.find('转移到其他对话').onclick();
   const transfer=f.calls.find(call=>call.name==='prepareConversationTransfer');assert.equal(transfer.args.intent,'transfer');assert.equal(transfer.args.handoffSessionId,undefined);
@@ -47,7 +47,7 @@ test('uncertain or existing receipt stays in recheck state and never offers fres
   }
 });
 test('dispatch picker can return without clearing the summary and Escape cancels it',async()=>{
-  const f=setup({outcome:'available',referenceHash:'a'.repeat(64),options:[{kind:'task',id:'task-1',name:'已有对话'}]});await new Promise(setImmediate);
+  const f=setup({schemaVersion:1,conversationBinding:{state:'unbound'},allowedActions:['associate','dispatch'],outcome:'available',referenceHash:'a'.repeat(64),options:[{kind:'task',id:'task-1',name:'已有对话'}]});await new Promise(setImmediate);
   await f.find('派发新任务').onclick();
   assert.ok(f.root.find(node=>node['aria-label']==='选择 Cindy 承接目标'));assert.ok(f.find('返回承接摘要'));
   const before=f.calls.filter(call=>call.name==='boardClaimState').length;

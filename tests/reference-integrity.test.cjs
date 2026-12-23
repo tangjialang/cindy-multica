@@ -16,6 +16,7 @@ function textReference(fixture,workspace,issue){
 
 test('dashboard, detail, picker and get_issue share one generated ref and explicit takeover persists',async()=>{
   const f=await createFixture();
+  f.host.taskView=async()=>({ok:true,sessionId:'session-A'});
   f.profiles=['demo'];
   f.allowed=f.spaces.slice(0,1);
   const workspace=f.spaces[0], row=f.issues[0];

@@ -19,8 +19,8 @@ test('late final pointer after a missing result only recovers by explicit retry,
   const read=await f.call('boardClaimState',{...active,fresh:true});
   assert.equal(read.result.resultEvidence,'final');assert.equal(f.comments.length,0);
   const retry=()=>f.call('boardRetryClaim',{...active,confirmed:true,expectedKey:missing.requestKey},'action');
-  assert.equal((await retry()).result.outcome,'written_and_verified');await retry();
-  assert.equal(f.sends.length,1);assert.equal(f.comments.length,1);
+  assert.equal((await retry()).result.outcome,'confirmation_required');await retry();
+  assert.equal(f.sends.length,1);assert.equal(f.comments.length,0);
 });
 test('historical partial output and uncertain write both survive a later empty cancellation',async()=>{
   for(const partial of [true,false]){
@@ -49,7 +49,7 @@ test('legacy project interruption, two windows, old late output, and restart kee
   assert.equal(stale.code,'CINDY_DELEGATION_TARGET_CONFLICT');
   f.finish(0);await f.tick();assert.equal(f.comments.length,0);
   await f.start();f.finish(1);await f.tick();
-  assert.equal(f.comments.length,1);assert.ok(f.comments[0].content.includes(f.receipts[1].taskId));
+  assert.equal(f.comments.length,0);assert.equal(JSON.parse([...f.journal.values()][0]).executionId,f.receipts[1].executionId);
   assert.equal(f.sends.length,2);
 });
 test('legacy unresolved posts, pending output, and a changed account block replacement',async()=>{

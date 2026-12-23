@@ -10,14 +10,16 @@
   "whenToUse": "查询 Multica 看板与工单、当前对话接手、关联已有成果、切换承接、派发新任务、智能体复核、核验结果与状态。",
   "manual":{"items":[{"dir":"manual/dispatch","name":"dispatch","description":"从普通对话按工单编号和目标名称查询、预览、确认派单及核对结果。"}]},
   "sessionContext": true,
+  "subscribe": {"topics":["session"]},
   "routineEvents": {"events":[{"type":"multica.status.changed","name":"Multica 状态变化","fields":["workspaceId","issueId","status","statusCategory","executionId","requestKey"]}]},
   "command": "multica-bridge",
-  "version": "0.16.40",
-  "releaseNotes": "修复跨工单误写风险。当前对话与工单唯一关联，状态或评论写入须核对身份、确认并读回。支持转移和解除关联。派发面板可返回，减少重复读取。",
+  "version": "0.16.41",
+  "releaseNotes": "新增对话与工单双向唯一承接。任务页随当前对话核验关联，未核实的旧记录保留并暂停写入。引用和详情按当前身份复用读取。AI 回写与智能体复核分开预览、确认和读回，派发完成不会自动发评论。",
   "launch": "resident",
   "fs": true,
   "library": true,
   "confirm": true,
+  "card": {},
   "taskView": {"title":"Multica 承接","html":"board/index.html"},
   "panel": {
     "title": "Multica 看板",
@@ -49,7 +51,7 @@
     },
     {
       "name":"get_dispatch_status",
-      "description":"只读。通过 Multica CLI 查询账号、工作区及工单，核对同一工单的 Cindy 投递、执行和回写状态。按需读取已核实回写的评论。无发送、改派或写回。",
+      "description":"只读。通过 Multica CLI 查询账号、工作区及工单，核对同一工单的 Cindy 投递、执行和回写状态。以 conversationBinding、taskDelivery、run、writeback、statusUpdate 分别核对。先看 blockingReason 和 allowedActions。普通引用只读，冲突时另开对话或使用冲突卡，禁止自动转移。",
       "parameters":{"type":"object","additionalProperties":false,"required":["issue"],"properties":{
         "includeResult":{"type":"boolean","description":"用户要求查看结果正文时传 true，仅取本单已验证的结果评论，最多 4000 字。"},
         "issue":{"type":"string","description":"工单编号，如 EX-12，或工单 UUID。"},
@@ -71,7 +73,7 @@
     },
     {
       "name":"confirm_cindy_dispatch",
-      "description":"仅在用户明确要求发送时调用。通过 Multica CLI 复查预览，需用户点击 Cindy 原生确认。发送标题和描述至指定本机项目新任务、对话或伙伴，保存本机承接记录，仅跟踪派发结果，不自动发评论。不改负责人。",
+      "description":"仅在用户明确要求发送时调用。通过 Multica CLI 复查预览，需用户点击 Cindy 原生确认。发送标题和描述至指定本机项目新任务、对话或伙伴，保存独立派发回执，仅跟踪执行结果，不自动发评论。不改负责人。",
       "parameters":{"type":"object","additionalProperties":false,"required":["previewId"],"properties":{"previewId":{"type":"string","description":"当前对话刚核对的单次预览标识。"}}}
     },
     {
@@ -81,7 +83,7 @@
     },
     {
       "name":"consume_conversation_transfer",
-      "description":"用户说请处理这张工单、请接手、在当前对话承接时，传原文并展示原生确认。看看或查询只读，不调用写入。短引用或无 ref 时由登录实例核验工作区与工单，传入的标记必须匹配。仅其他对话已承接时才需看板切换凭据。只更新本机归属，不建任务、不发消息或评论、不改状态。",
+      "description":"用户说请处理这张工单、请接手、在当前对话承接时，传原文并展示原生确认。看看或查询只读，不调用写入。短引用或无 ref 时由登录实例核验工作区与工单，传入的标记必须匹配。当前对话另有关联时仅显示冲突卡，禁止自动转移。其他对话已承接时需原对话确认生成切换凭据。只更新本机归属，不建任务、不发消息或评论、不改状态。",
       "parameters":{"type":"object","additionalProperties":false,"required":["text","issue","workspace"],"properties":{"text":{"type":"string","maxLength":4000},"issue":{"type":"string"},"workspace":{"type":"string"},"instance":{"type":"string"},"referenceHash":{"type":"string","maxLength":64,"description":"可选的结构化引用标记，必须与文本 ref 一致。首次明确接手时可省略，由权威工单读取生成。"},"explicit":{"type":"boolean","description":"仅当用户明确要求在当前可信 Cindy 对话接手时传 true。普通查询和复制引用不写入。"}}}
     },
     {

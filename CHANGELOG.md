@@ -1,3 +1,10 @@
+## 0.16.41
+
+- Bind each issue to at most one active conversation and each conversation to at most one issue. Preserve unsupported local records for read-only review.
+- Resolve the task board from the foreground Cindy session. Invalidate stale detail views, previews and copy actions on a session change. The plugin subscribes to session events for this purpose.
+- Scope cached reads to the plugin and protocol versions, verified identity and binding revisions. Fence explicit refreshes against older in-flight reads.
+- Keep AI output and agent review in separate collapsible panels. Dispatch completion alone cannot post comments or change status.
+
 ## 0.16.40 candidate
 
 - 状态变更、智能体复核和回写按唯一承接身份重新核对，确认卡展示目标。回执不符时停止，保留待核对证据。

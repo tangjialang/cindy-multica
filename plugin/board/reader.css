@@ -1,17 +1,34 @@
 #detail { padding-inline:clamp(14px,3.5vw,24px); overscroll-behavior:contain; }
 #detail-body { --soft:color-mix(in srgb,var(--base) 94%,var(--ink)); --link:color-mix(in srgb,var(--accent-ink) 75%,var(--ink)); }
-#detail .detail-meta {position:relative;gap:12px; color:var(--muted); margin:5px 0 10px;}
+#detail .reading-nav {min-height:40px;margin-bottom:8px}
+#detail .detail-meta {position:relative;gap:10px;color:var(--muted);margin:0 0 4px}
+#detail .reference-chip {min-height:34px;padding-inline:10px;background:var(--accent-bg);color:var(--link);font-weight:600}
 #detail .issue-key {font:600 12px ui-monospace,Consolas,monospace;letter-spacing:.04em;}
 #detail .status {color:var(--ink);font-weight:550; border-radius:20px; background:var(--soft);padding:3px 10px;}
 #detail .status[data-tone=active] {background:var(--accent-bg); color:var(--link);}
-#detail .detail-title {font-size:clamp(20px,5vw,24px);line-height:1.4;letter-spacing:-.02em;margin:0 0 12px;}
-#detail .open-issue {font-size:13px;gap:6px 16px;}
+#detail .detail-title {font-size:clamp(19px,4.5vw,24px);line-height:1.4;letter-spacing:-.02em;margin:0 0 12px;}
+#detail .open-issue {font-size:13px;gap:6px 16px;margin-top:8px;}
+#detail .open-issue:empty {display:none}
 #detail .open-issue .muted:empty, #detail .claim-status:empty {display:none;}
-#detail .claim-box {margin:12px 0; padding:12px 14px; border:1px solid color-mix(in srgb,var(--accent-ink) 33%,var(--base)); border-radius:12px;}
-#detail .claim-box:has(.claim-status:empty + .claim-controls > .claim-button:only-child) {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;}
-#detail .claim-status:empty + .claim-controls {margin:0;}
-#detail .claim-box h3 {font-size:15px;}
-#detail .claim-box h3 {margin:0 0 5px;}
+#detail .detail-operations {border-radius:10px;border:1px solid var(--line);background:var(--tile)}
+#detail .detail-operation {background:none;margin:0;padding:0}
+.detail-operation + .detail-operation {border-top:1px solid var(--line)}
+.detail-operation summary {display:flex;align-items:center;gap:8px;padding:8px 12px;min-height:44px}
+.detail-operation summary:hover {color:var(--link)}
+.detail-operation summary:focus-visible {outline-offset:-3px;border-radius:8px}
+.detail-operation summary::after {content:'';width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(45deg);margin:0 4px 3px;color:var(--muted)}
+.detail-operation[open] summary::after {transform:rotate(225deg);margin-block:3px 0}
+.detail-operation .claim-badge {margin-left:auto}
+.detail-operation .operation-steps,.detail-operation .operation-note {font-size:13px;line-height:1.6;color:var(--muted);margin:0;padding:0 12px 10px}
+.detail-operation .operation-note:empty {display:none}
+#detail .detail-operation .operation-form {display:grid;gap:8px;padding:0 12px 12px;margin:0;grid-template-columns:minmax(0,1fr)}
+.operation-preview {display:grid;gap:8px;min-width:0}
+#detail .detail-operation pre {margin:0;max-height:min(32vh,260px);overflow:auto;background:var(--base);font:inherit}
+#detail .detail-operation :is(button,select,input),#detail .ownership-card .claim-button,#detail .open-issue button {min-height:34px;padding:6px 10px;font:inherit;font-size:13px;line-height:20px;border-radius:7px;box-sizing:border-box}
+#detail .detail-operation button {background:var(--link);color:var(--base);border:1px solid transparent;font-weight:600}
+#detail .detail-operation button:hover {filter:brightness(1.1)}
+#detail .detail-operation :is(select,input) {min-width:0;width:100%}
+#detail .detail-operation :is(pre,button,select,input,summary),#detail .claim-button {scroll-margin-block:52px 8px}
 #detail .reference-note.reference-feedback {position:absolute;inset-inline-end:0;top:100%;z-index:2;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--base);color:var(--link);font-size:12px;}
 #detail .reference-note:not(.reference-feedback) {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:center;margin-top:7px;}
 #detail .reference-note textarea {grid-column:1 / -1;width:100%;min-height:60px;resize:vertical;color:var(--ink);background:var(--base);border:1px solid var(--line);border-radius:6px;padding:6px;font:12px/1.4 ui-monospace,Consolas,monospace;}
@@ -113,20 +130,27 @@ button.reader-file:hover {border-color:var(--accent-ink);}
 .image-scroll .reader-tip {padding:16px;}
 .full-image {display:block;flex:none;width:100%;height:auto;max-height:100%;cursor:zoom-in;object-fit:contain;}
 .full-image.actual-size {max-height:none;min-width:200%;width:auto;cursor:zoom-out;}
-@media(max-width:380px){#detail .claim-status:empty + .claim-controls,#detail .claim-controls>.claim-button:only-child {width:100%;} #detail .claim-box {padding:12px;} .reader-file{gap:7px;padding:9px;}}
+@media(max-width:380px){#detail .claim-status:empty + .claim-controls,#detail .claim-controls>.claim-button:only-child {width:100%;} .reader-file{gap:7px;padding:9px;}}
 
-#detail .ownership-card {padding:14px 16px;background:var(--tile);border:1px solid var(--line)}
+#detail .ownership-card {margin:10px 0 0;padding:12px;background:var(--tile);border:1px solid var(--line);border-radius:10px}
 .ownership-card .claim-heading {display:flex;align-items:center;justify-content:space-between;gap:8px}
-#detail .ownership-card h3 {margin:0;font-weight:600}
-.claim-badge {font-size:12px;font-weight:600;border-radius:12px;padding:2px 9px;color:var(--accent-ink);background:var(--accent-bg)}
-.claim-identity,.claim-destination,.claim-feedback {display:block;overflow-wrap:anywhere;margin-top:6px}
-.claim-identity,.claim-feedback {color:var(--muted);font-size:12px}
-.claim-destination {font-size:15px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.claim-destination:empty,.claim-feedback:empty {display:none}
+#detail .ownership-card h3 {margin:0;font-size:14px;font-weight:600}
+.claim-badge {font-size:12px;font-weight:550;line-height:18px;border-radius:12px;padding:2px 9px;color:var(--muted);background:var(--soft)}
+.claim-badge[data-tone=success] {color:var(--link);background:var(--accent-bg)}
+.claim-badge[data-tone=warning] {color:var(--warn);background:color-mix(in srgb,var(--warn) 10%,var(--base))}
+.claim-facts {display:grid;grid-template-columns:minmax(0,2fr) repeat(2,minmax(0,1fr));gap:6px 10px;font-size:13px;margin:10px 0;overflow-wrap:anywhere}
+.claim-facts small {display:block;color:var(--muted);font-size:12px;margin-bottom:2px}
+.claim-facts strong {font-weight:550}
+.claim-feedback {display:block;color:var(--muted);font-size:12px;margin-top:6px;overflow-wrap:anywhere}
+.claim-feedback:empty {display:none}
+@media(max-width:380px){.claim-facts{grid-template-columns:repeat(2,minmax(0,1fr))}.claim-facts>div:first-child{grid-column:1/-1}}
 #detail .ownership-card .claim-status {margin:6px 0;color:var(--muted);font-size:13px}
 #detail .ownership-card .claim-controls {display:flex;flex-wrap:wrap;align-items:center;gap:6px}
-#detail .ownership-card .claim-button {margin:0;min-height:34px;padding:6px 10px;line-height:20px;white-space:normal}
+#detail .ownership-card .claim-button {margin:0;white-space:normal;font-weight:600}
 #detail .ownership-card .claim-button[data-tone=secondary] {background:var(--base);border:1px solid var(--line);padding-block:5px;color:var(--ink)}
 #detail .ownership-card .claim-button[data-tone=quiet] {color:var(--muted);background:transparent;font-weight:500}
 #detail .ownership-card .claim-button[data-tone=quiet]:hover {background:var(--accent-bg);color:var(--accent-ink)}
 #detail .ownership-card .claim-button:disabled {cursor:default;opacity:.72}
+#detail .ownership-card .claim-button[data-current] {background:none;color:var(--muted);font-weight:500;padding-inline:0;opacity:1}
+#detail .ownership-card .claim-button[data-tone=quiet] {padding-inline:6px}
+#detail .claim-facts:has(.claim-execution:empty) {display:none}

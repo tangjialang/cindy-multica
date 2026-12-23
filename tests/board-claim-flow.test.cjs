@@ -25,7 +25,7 @@ class Element {
 
 test('panel confirmation through the real bridge finishes the original issue after closing detail', async () => {
   const workspace = { id: randomUUID(), slug:'test-space',issuePrefix:'https://example.org/test-space/issues/' };
-  const issue = { id: randomUUID(), desktopAvailable:false };
+  const issue = { id: randomUUID(), identifier:'EX-1',desktopAvailable:false };
   const target = { kind:'bot', id:'bot_fixture', label:'示例伙伴' };
   const receipt = {found:false};
   const journal = new Map();
@@ -51,7 +51,7 @@ test('panel confirmation through the real bridge finishes the original issue aft
   ]}})}, node:{request:async({method,params})=>{
     let result;
     if(method==='boardClaimIssue')result={title:'测试',identifier:'EX-1',description:'测试描述'};
-    else if(method==='boardDetail')result={...issue,referenceHash:'a'.repeat(64)};
+    else if(method==='boardDetail')result={...issue,referenceHash:require('../plugin/node/multica.cjs').referenceHash(workspace.id,issue.id,issue.identifier)};
     else if(method==='boardWorkspaces')result=[workspace];
     else if(method==='boardOverview')result={workspace,context:{self:'member/same-account'}};
     else if(method==='boardAccount'||method==='dispatchAccount')result='same-account';
@@ -59,13 +59,13 @@ test('panel confirmation through the real bridge finishes the original issue aft
     else assert.fail('Unexpected method '+method);
     return {ok:true,result:{ok:true,result}};
   }}};
-  const main = vm.createContext({ cindy:host, BroadcastChannel:Bus, Date, localStorage:{
+  const main = vm.createContext({ crypto:webcrypto,TextEncoder,cindy:host, BroadcastChannel:Bus, Date, localStorage:{
     key:(i)=>[...journal.keys()][i], get length(){return journal.size},
     getItem:(k)=>journal.get(k)??null, setItem:(k,v)=>journal.set(k,v), removeItem:(k)=>journal.delete(k)
   }, setTimeout:(fn)=>{scheduled.push(fn);return scheduled.length;},clearTimeout(){},
     fetch:async()=>({ok:true,json:async()=>({dispatch_workspace_id:randomUUID()})}) });
   main.document={createElement:()=>({}),head:{append(script){
-     assert.ok(['/claim-service.js', '/isolated-task.js'].includes(script.src));
+     assert.ok(['/ownership.js', '/claim-service.js', '/isolated-task.js'].includes(script.src));
     vm.runInContext(source(script.src.slice(1)),main);script.onload();
   }}};
   vm.runInContext(source('main.js'),main);
@@ -78,7 +78,7 @@ test('panel confirmation through the real bridge finishes the original issue aft
   bridge.enterWorkspace(viewId,workspace.id);
   const parent=new Element('div');
   const dispose=vm.runInContext('IssueActions',panel).mount(parent,workspace,issue);
-  await new Promise(setImmediate);
+  for(let i=0;i<100&&!parent.find(e=>e.textContent==='派发新任务');i++)await new Promise(r=>setTimeout(r,2));
   assert.equal(submitted.length,0);
   assert.equal(lists,0);
   await parent.find(e=>e.textContent==='派发新任务').onclick();
@@ -91,14 +91,13 @@ test('panel confirmation through the real bridge finishes the original issue aft
   assert.equal(parent.find(e=>e['aria-label']==='选择 Cindy 承接目标'),mode);
   assert.equal(mode.value,option.value);
   const button=parent.find((e)=>e.textContent==='确认交给伙伴');
-  assert.ok(!button.disabled);button.onclick();await new Promise(setImmediate);
+  assert.ok(!button.disabled);button.onclick();for(let i=0;i<100&&!submitted.length;i++)await new Promise(r=>setTimeout(r,2));
   assert.equal(submitted.length,1);assert.equal(submitted[0].target.id,target.id);
   dispose();Object.assign(receipt,{settled:true,result:{outcome:'completed',outputMessageId:'answer'}});
   for (const fn of scheduled.splice(0)) await fn();
-  assert.equal(posted.length,1);assert.equal(posted[0].text,'本轮结果');
-  assert.equal(posted[0].issueId,issue.id);assert.equal(posted[0].workspaceId,workspace.id);
+  assert.equal(posted.length,0);assert.equal(JSON.parse([...journal.values()][0]).issueId,issue.id);
   const reopened=new Element('div');const close=vm.runInContext('IssueActions',panel).mount(reopened,workspace,issue);
-  await new Promise(setImmediate);
-  assert.ok(reopened.find((e)=>e.textContent.includes('已写回当前任务')));close();
-  assert.equal(posted.length,1);assert.equal(submitted.length,1);
+  for(let i=0;i<100&&!reopened.find(e=>e.textContent.includes('不会自动回写'));i++)await new Promise(r=>setTimeout(r,2));
+  assert.ok(reopened.find((e)=>e.textContent.includes('不会自动回写')));close();
+  assert.equal(posted.length,0);assert.equal(submitted.length,1);
 });

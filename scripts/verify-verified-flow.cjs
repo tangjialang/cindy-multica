@@ -36,6 +36,9 @@ async function run(browser,theme){
   },f.profile);
   const button=name=>page.getByRole('button',{name,exact:true});
   await button('关联已有对话').waitFor();
+  await button('在当前对话承接').waitFor();
+  assert.match(await page.textContent('.claim-status'),/当前未关联 Cindy 对话。可在当前对话承接，或关联已有成果/);
+  assert.doesNotMatch(await page.textContent('.ownership-card'),/已有成果可关联原对话/);
   for(let i=0;i<3;i++){
     f.fail=true;
     await button('关联已有对话').evaluate(b=>{b.click();b.click();});
@@ -80,6 +83,16 @@ async function run(browser,theme){
   await button('派发新任务').click();await page.getByLabel('选择 Cindy 承接目标').waitFor();await page.keyboard.press('Escape');
   await button('派发新任务').click();await page.getByLabel('选择 Cindy 承接目标').waitFor();await button('返回承接摘要').click();
   assert.equal(counts.boardDestinations,1);assert.equal(counts.boardClaimState,reads);assert.equal(f.sends.length,0);
+  await button('在当前对话承接').evaluate(b=>{b.click();b.click();});await button('已在当前对话').waitFor();
+  assert.equal(counts.boardBindCurrent,1);assert.equal(f.sends.length,0);
+  await button('解除关联').click();await button('在当前对话承接').waitFor();
+  const sibling={...f.issues[0],identifier:'A-2',id:require('node:crypto').randomUUID()};f.issues.push(sibling);
+  assert.equal((await f.claim('请接手 A-2','A',{issue:'A-2'})).result.outcome,'bound_session');
+  await button('刷新关联').click();await button('复制普通引用').waitFor();
+  assert.match(await page.textContent('.claim-status'),/已绑定 A-2.*A-1.*只读/);
+  assert.equal(await button('派发新任务').count(),0);await button('复制普通引用').click();
+  assert.match(await page.evaluate(()=>payload),/^\[Multica · a · A-1\] · ref:[a-f0-9]{64}$/);
+  assert.equal(f.sends.length+f.mutations.length,0);assert.equal(f.writes.length,1);
   await page.close();console.log(theme,counts,'3 failures / 1 retry, clipboard denial, external binding, AI preview / 1 confirmation / 1 verified comment');
 }
 (async()=>{const browser=await chromium.launch({channel:'msedge',headless:true});try{for(const theme of ['dark','light'])await run(browser,theme);}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

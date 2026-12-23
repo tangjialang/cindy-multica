@@ -8,7 +8,7 @@ for (const restart of [false,true]) test('project A and B, delayed A receipt, B 
   const f=fixture();await f.start();
   const a=await f.open(0), delayed=Promise.withResolvers();
   f.receiptGate = r=>r===f.receipts[0]?delayed.promise:null;
-  const pending=f.submit(a);await next();
+  const pending=f.submit(a);for(let i=0;i<100&&!f.sends.length;i++)await new Promise(r=>setTimeout(r,2));
   assert.equal(f.sends.length,1);
   await f.leave(a);
   const b=await f.open(1);
@@ -23,18 +23,14 @@ for (const restart of [false,true]) test('project A and B, delayed A receipt, B 
   if(restart)await f.start();
   const current=restart?await f.open(1):b;
   f.finish(1);await f.tick();
-  assert.equal(f.comments.length,1);
+  assert.equal(f.comments.length,0);
   f.finish(0);await f.tick();await f.tick();
-  for(const [n,i] of [1,0].entries()) {
-    const c=f.comments[n];
-    assert.equal(c.workspaceId,f.spaces[i].id);assert.equal(c.issue_id,f.issues[i].id);
-    assert.ok(c.content.endsWith('reply '+f.receipts[i].taskId));
-  }
+  assert.equal(f.comments.length,0);
   for (const [route,i] of [[current,1],[await f.open(0),0]]) {
     const {result}=await f.call('boardClaimState',route);
-    assert.equal(result.outcome,'written_and_verified');assert.equal(result.taskId,f.receipts[i].taskId);
+    assert.equal(result.outcome,'confirmation_required');assert.equal(result.taskId,f.receipts[i].taskId);assert.equal(result.taskDelivery.executionId,f.receipts[i].executionId);assert.equal(result.issueIdentity.workspaceId,f.spaces[i].id);
   }
-  assert.equal(f.comments.length,2);assert.equal(f.sends.length,2);
+  assert.equal(f.comments.length,0);assert.equal(f.sends.length,2);
 });
 
 test('legacy paused receipt stays manual, retries do not deliver or comment twice',async()=>{
@@ -43,8 +39,8 @@ test('legacy paused receipt stays manual, retries do not deliver or comment twic
   f.journal.set(key,JSON.stringify({...JSON.parse(raw),outcome:'writeback_unconfirmed',errorCode:'MULTICA_DISPATCH_TEST_WORKSPACE_ONLY'}));
   await f.start();await f.tick();assert.equal(f.comments.length,0);
   const route=await f.open(0);
-  for(let i=0;i<2;i++)assert.equal((await f.call('boardRetryClaim',{...route,confirmed:true},'action')).result.outcome,'written_and_verified');
-  assert.equal(f.sends.length,1);assert.equal(f.comments.length,1);
+  for(let i=0;i<2;i++)assert.equal((await f.call('boardRetryClaim',{...route,confirmed:true},'action')).result.outcome,'confirmation_required');
+  assert.equal(f.sends.length,1);assert.equal(f.comments.length,0);
 });
 
 test('closed view, missing confirmation, membership, ownership and account checks fail closed',async()=>{

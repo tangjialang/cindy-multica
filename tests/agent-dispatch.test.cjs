@@ -69,12 +69,12 @@ test('Agent, board and CLI use one issue; preview/status cannot post, claim, or 
   f.finish(0);const journal=[...f.journal];const done=await f.invoke(status,query);
   assert.equal(done.result.cindy.execution,'completed');assert.equal(f.comments.length,0);assert.deepEqual([...f.journal],journal);
   assert.ok(!(await f.invoke(preview,dispatch)).result.previewId);assert.equal(f.comments.length,0);
-  await f.tick();assert.equal(f.comments.length,1);
-  assert.equal((await f.invoke(status,query)).result.cindy.writeback,'verified');
+  await f.tick();assert.equal(f.comments.length,0);
+  assert.equal((await f.invoke(status,query)).result.taskDelivery.state,'task_completed');
   const resultRead=(await f.invoke(status,{...query,includeResult:true})).result;
-  assert.equal(resultRead.resultComment.text,f.comments[0].content);
-  assert.equal(f.comments.length,1);
-  const route=await f.open(0);assert.equal((await f.call('boardClaimState',route)).result.outcome,'written_and_verified');
+  assert.equal(resultRead.resultComment,undefined);assert.equal(resultRead.writeback.state,'none');
+  assert.equal(f.comments.length,0);
+  const route=await f.open(0);assert.equal((await f.call('boardClaimState',route)).result.outcome,'confirmation_required');
 });
 
 test('workspace, desktop profiles and duplicate targets require a choice; no internal paths or CLI diagnostics',async()=>{

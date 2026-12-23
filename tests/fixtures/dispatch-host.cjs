@@ -54,15 +54,15 @@ module.exports = function fixture() {
   f.host=host;f.defaultRequest=request;
   f.finish=i=>Object.assign(receipts[i],{settled:true,result:{outcome:'completed',outputMessageId:randomUUID()}});
   f.tick=async()=>{for(const fn of timers.splice(0))await fn();};
-  f.start=async()=>{
+  f.start=async(transform=(_,text)=>text)=>{
     timers.length=0;
     class Bus {constructor(){f.bus=this;} postMessage(m){messages.push(m);f.emit?.(m);}}
     const ctx=vm.createContext({cindy:host,crypto:webcrypto,TextEncoder,BroadcastChannel:Bus,Date:f.clock || Date,
       localStorage:{get length(){return journal.size;},key:i=>[...journal.keys()][i],getItem:k=>journal.get(k)??null,setItem:(k,v)=>journal.set(k,v),removeItem:k=>journal.delete(k)},
       fetch:()=>{throw Error('legacy settings must never be read');},
       setTimeout:fn=>{timers.push(fn);return timers.length;},clearTimeout(){}});
-    ctx.document={createElement:()=>({}),head:{append(script){vm.runInContext(source(script.src.slice(1)),ctx);script.onload();}}};
-    vm.runInContext(source('main.js'),ctx);await vm.runInContext('loadClaims()',ctx);
+    ctx.document={createElement:()=>({}),head:{append(script){vm.runInContext(transform(script.src,source(script.src.slice(1))),ctx);script.onload();}}};
+    vm.runInContext(transform('/main.js',source('main.js')),ctx);await vm.runInContext('loadClaims()',ctx);
   };
   f.call=async(method,params,type='read')=>{
     const id=randomUUID();await f.bus.onmessage({data:{method,params,id,type}});

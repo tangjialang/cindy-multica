@@ -20,7 +20,7 @@ test('same-workspace sibling, same identifier in other workspace, wrong ref, unb
   assert.equal((await change({},'other')).ok,false);
   assert.equal((await f.invoke('update_issue',{...input,issue:b.id,status:'in_progress'})).ok,false);
   assert.equal((await release('other')).ok,false);assert.equal(f.prompts.length,0);
-  const mismatch=await f.claim('请接手 A-2','A',{issue:b.identifier});assert.equal(mismatch.errorCode,'CINDY_SESSION_CONFLICT');
+  const mismatch=await f.claim('请接手 A-2','A',{issue:b.identifier});assert.equal(mismatch.result.outcome,'conflict');assert.equal(mismatch.result.conversationBinding.currentIssue,'A-1');
   await f.start();assert.equal((await change({issue:b.identifier})).ok,false);
   f.cancel=true;assert.equal((await release()).result.outcome,'cancelled');f.cancel=false;
   assert.equal((await release()).result.outcome,'released');assert.equal((await change()).ok,false);
@@ -77,7 +77,7 @@ test('one issue two sessions race and revocation while a transfer is pending',as
   const {f,release}=await setup();
   const results=await Promise.all([f.claim('请接手','A'),f.claim('请处理这张工单','B')]);
   assert.equal(results.filter(x=>x.result?.outcome==='bound_session').length,1);
-  assert.equal(f.journal.size,1);const record=JSON.parse([...f.journal.values()][0]);
+  assert.equal(f.journal.size,1);const record=JSON.parse([...f.journal.values()][0]).rows[0];
   f.focus=record.handoffSessionId;
   const route={...await f.route(),sourceVersion:record.handoffVersion};
   const t=await f.call('prepareConversationTransfer',{...route,intent:'transfer'},'action');assert.ok(t.result?.text);
@@ -96,6 +96,6 @@ test('board opening requires a trusted target, never creates a transfer and reje
   let calls=0;f.host.taskView=async p=>{if(p.peek)return {ok:true,sessionId:f.focus};calls++;return {ok:true,focusRequested:true,sessionId:p.sessionId};};
   assert.equal((await open()).result.outcome,'requested');assert.equal(calls,1);
   f.targets.resolve=async()=>null;assert.equal((await open()).code,'CINDY_BINDING_MISMATCH');
-  assert.equal(calls,1);assert.equal(JSON.parse([...f.journal.values()][0]).pendingTransfer,undefined);
+  assert.equal(calls,1);assert.equal(JSON.parse([...f.journal.values()][0]).rows[0].pendingTransfer,undefined);
   await f.leave(route);assert.equal((await open()).code,'MULTICA_VIEW_CHANGED');
 });

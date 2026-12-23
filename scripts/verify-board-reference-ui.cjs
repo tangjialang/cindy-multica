@@ -17,7 +17,7 @@ async function run(browser,width,theme){
       if(method==='boardOverview')return {spaces:[workspace],workspace,viewId:'view',context:{self:'member/synthetic',names:{},projects:{},unavailable:[]},first:{issues:[issue],nextOffset:null}};
       if(method==='boardDetail')return {...issue};
       if(method==='boardDiscussion')return {comments:[]};
-      if(method==='boardClaimState')return window.bound?{outcome:'written_and_verified',mode:'conversation',owner:'current',identityVerified:true,handoffSessionId:'synthetic-existing-session',handoffStatus:'bound',referenceHash:issue.referenceHash}:{outcome:'available',referenceHash:issue.referenceHash};
+      if(method==='boardClaimState')return window.bound?{schemaVersion:1,conversationBinding:{state:'bound_current',sessionId:'synthetic-existing-session'},allowedActions:['transfer','revoke'],outcome:'handoff_bound',mode:'conversation',owner:'current',identityVerified:true,handoffSessionId:'synthetic-existing-session',handoffStatus:'bound',referenceHash:issue.referenceHash}:{schemaVersion:1,conversationBinding:{state:'unbound'},allowedActions:['associate','dispatch'],outcome:'available',referenceHash:issue.referenceHash};
       if(method==='boardDestinations')return {options:[]};
       throw Error(method);
     },act:async(method,args)=>{if(method==='prepareConversationTransfer')return {mode:'associate_existing',text:'请关联已有成果'};return {outcome:'cancelled'};}};
@@ -28,7 +28,7 @@ async function run(browser,width,theme){
   await page.locator('.issue-row').first().waitFor();
   await page.locator('.issue-row').filter({hasText:'EX-15'}).click();
   await page.getByText('Cindy 承接').waitFor();
-  await page.getByText('已有成果可关联原对话，无需重派。').waitFor();
+  await page.getByText('当前未关联 Cindy 对话。可在当前对话承接，或关联已有成果。').waitFor();
   assert.ok(await page.getByRole('button',{name:'关联已有对话'}).count());
   assert.ok(await page.getByRole('button',{name:'派发新任务'}).count());
   assert.equal(await page.locator('.reference-note').count(),0);

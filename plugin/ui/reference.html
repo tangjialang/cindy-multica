@@ -15,7 +15,7 @@ button:hover,button[aria-pressed=true]{background:color-mix(in srgb,var(--accent
 :focus-visible{outline:2px solid var(--accent)}
 :disabled{cursor:default;opacity:.65}
 select{width:100%;margin-bottom:7px}
-form:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;margin-bottom:8px}
+form:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;margin-bottom:8px}
 #items{flex:1 1 auto;min-height:48px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:2px}
 #items button{width:100%;text-align:left;display:grid;grid-template-columns:auto 1fr;gap:9px;align-items:baseline;margin-bottom:4px;border-color:transparent}
 #items button[aria-pressed=true]{border-color:var(--accent)}
@@ -41,7 +41,7 @@ footer{padding-top:4px}#append{margin:0}#manual{width:100%;height:32px;resize:no
 <select id="instance" aria-label="选择团队实例" hidden></select>
 <select id="space" aria-label="选择工作区" hidden></select>
 <select id="status-category" aria-label="状态分类" hidden></select>
-<form id="find" hidden><input type="search" aria-label="工单编号或关键词" placeholder="工单编号或关键词" maxlength="100"><button>查找</button></form>
+<form id="find" hidden><input type="search" aria-label="工单编号或关键词" placeholder="工单编号或关键词" maxlength="100"><button>查找</button><button type="button" id="refresh" aria-label="刷新工单" title="刷新工单">↻</button></form>
 <p role="status" id="note">正在连接 Cindy…</p>
 <button id="retry" hidden>重试</button>
 <p id="agent-hint" hidden></p>
@@ -76,6 +76,8 @@ function busyState(value) {
 }
 function reset() {
   selected=null;
+  localResult=null;
+  nextOffset=null;
   agentHint.hidden=true;
   footer.hidden=true;
   document.querySelector('#manual')?.remove();
@@ -101,7 +103,7 @@ function browseContext() {
 }
 function writeContext() {
   const ctx=hostContext();
-  return browseContext() && typeof ctx?.source?.sessionId==='string' && ctx.source.sessionId===session && ctx.capabilities?.includes('draft') && ctx.window?.focused!==false;
+  return browseContext() && !!session && ctx.source.sessionId===session && ctx.capabilities?.includes('draft') && ctx.window?.visible===true && ctx.window.focused===true;
 }
 function showWaiting(ctx,expired=false) {
   busyState(true);
@@ -117,7 +119,7 @@ function theme(raw) {
   for(const [name,value] of Object.entries(ctx?.styles?.variables??{}))
     if(name.startsWith('--'))document.documentElement.style.setProperty(name,value);
   const c=ctx?.cindy||ctx;
-  if(unmounted)return;
+  if(unmounted||closed||!connected)return;
   if(!ready){
     if(c?.source?.viewId==='reference' && c.window?.visible!==false){
       session=typeof c.source.sessionId==='string'?c.source.sessionId:null; ready=true; retry.hidden=true; busyState(false); loadSelection(); refresh();
@@ -141,8 +143,9 @@ function choices(el,list,value,hint) {
 async function lookup(args,signal=controller?.signal) {
   if(!browseContext())throw Error();
   const result=await app.callServerTool({name:'reference_picker',arguments:args},
-    {timeout:1800000,maxTotalTimeout:1800000,signal});
-  if(result?.isError || !browseContext() || !Array.isArray(result?.structuredContent?.items))throw Error();
+    {timeout:50000,maxTotalTimeout:50000,signal});
+  if(result?.isError || signal?.aborted || !browseContext() || !Array.isArray(result?.structuredContent?.items))
+    throw Object.assign(Error(),{offline:result?.content?.[0]?.text?.startsWith('暂时离线')});
   return result.structuredContent;
 }
 function appendItems(data, appendMode) {
@@ -154,6 +157,7 @@ function appendItems(data, appendMode) {
     const row=document.createElement('button'), title=document.createElement('span'), status=document.createElement('small');
     row.dataset.issueId=item.id; row.textContent=item.identifier; title.textContent=title.title=item.title;
     status.textContent=(item.statusName || item.status || '')+(item.statusDirectoryAvailable===false?' · 原始状态':'');
+    if(item.ownership?.state==='bound_current')status.textContent+=' · 当前对话';
     row.append(title,status); row.setAttribute('aria-pressed','false');
     row.onclick=()=>{if(closed||busy||!row.isConnected)return;for(const b of items.children)b.setAttribute('aria-pressed',String(b===row));selected=item;document.querySelector('#manual')?.remove();preview.textContent='';footer.hidden=false;row.scrollIntoView({block:'nearest'});};
     items.append(row);
@@ -161,36 +165,49 @@ function appendItems(data, appendMode) {
   nextOffset=data.nextOffset??null;
 }
 async function refresh(appendMode=false,fresh=false) {
-  if(busy || closed)return;
+  if(busy || closed || !browseContext())return;
+  const requestArgs={...scope(),query:query.value.trim(),offset:appendMode?nextOffset:0};
+  const cacheKey=JSON.stringify([session,requestArgs]);
+  if(!fresh && !appendMode && localResult?.key===cacheKey && localResult.until>Date.now()){
+    note.textContent=localResult.summary+' · 已使用最近结果';return;
+  }
   requestController?.abort();
   requestController=new AbortController();
+  const {signal}=requestController;
   const generation=++requestGeneration;
   busyState(true);
-  note.textContent='正在读取工单…';
+  const loading=setTimeout(()=>{
+    if(!closed && generation===requestGeneration)note.textContent=items.childElementCount?'缓存数据 · 正在核对…':'正在读取工单…';
+  },180);
   try {
-    const requestArgs={...scope(),query:query.value.trim(),...(appendMode&&nextOffset!==null?{offset:nextOffset}:{offset:0})};
-    const cacheKey=JSON.stringify(requestArgs);
-    const cached=!fresh && localResult && localResult.key===cacheKey && localResult.until>Date.now();
-    let data=cached?localResult.data:await lookup(fresh?{...requestArgs,fresh:true}:requestArgs,requestController.signal);
-    if(!cached && !requestArgs.query && data?.nextOffset!==null){
+    let data=await lookup(fresh?{...requestArgs,fresh:true}:requestArgs,signal);
+    if(data.offline){
+      reset();
+      note.textContent=Number.isSafeInteger(data.cachedCount)?'离线 · 缓存首批 '+data.cachedCount+' 条，待核对':'离线 · 无可核验缓存';
+      retry.hidden=false;retry.onclick=()=>refresh(false,true);return;
+    }
+    if(!requestArgs.query && data.nextOffset!=null){
       const pages=[data],seenOffsets=new Set([Number.isSafeInteger(requestArgs.offset)?requestArgs.offset:0]);
       let cursor=data.nextOffset;
-      for(let page=0;page<8 && Number.isSafeInteger(cursor);page++){
+      const ids=new Set(data.items.map(row=>row.id));
+      for(let page=0;page<8 && ids.size<20 && Number.isSafeInteger(cursor);page++){
         if(seenOffsets.has(cursor))break;
         seenOffsets.add(cursor);
-        const next=await lookup({...requestArgs,offset:cursor},requestController.signal);
+        const next=await lookup({...requestArgs,instance:data.instance,space:data.space,offset:cursor},signal);
+        if(next.stale || next.space!==data.space || next.instance!==data.instance)throw Error();
         pages.push(next);
+        for(const row of next.items)ids.add(row.id);
         if(next.nextOffset===null || !Number.isSafeInteger(next.nextOffset) || next.nextOffset<=cursor)break;
         cursor=next.nextOffset;
       }
-      const merged={...data,items:[],nextOffset:null,more:pages.at(-1).nextOffset!=null,categories:data.categories||[]};
+      const tail=pages.at(-1).nextOffset;
+      const more=Number.isSafeInteger(tail) && tail>Math.max(...seenOffsets);
+      const merged={...data,items:[],nextOffset:more?tail:null,more,categories:data.categories||[]};
       const seen=new Set();
       for(const page of pages){for(const item of page.items||[]){if(!seen.has(item.id)){seen.add(item.id);merged.items.push(item);}}for(const category of page.categories||[])if(!merged.categories.some(row=>row.id===category.id))merged.categories.push(category);}
       data=merged;
     }
     if(generation!==requestGeneration || closed)return;
-    if(cached){note.textContent='已使用最近结果。';return;}
-    localResult={key:cacheKey,data,until:Date.now()+12000};
     if(!appendMode) reset();
     if(data.stale==='instance') { clearInstanceSelection(); category.value=''; category.hidden=true; reset(); choices(instance,data.instances,'','按看板顺序选择实例'); note.textContent='实例已变化，请重新选择。'; return; }
     if(data.stale==='space') { clearSpaceSelection(); category.value=''; category.hidden=true; reset(); choices(instance,data.instances,data.instance,'按看板顺序选择实例'); choices(space,data.spaces,'','选择工作区'); note.textContent='工作区已变化，请重新选择。'; find.hidden=true; scopes.hidden=true; return; }
@@ -206,44 +223,61 @@ async function refresh(appendMode=false,fresh=false) {
     category.hidden=!data.space || !(data.categories||[]).length;
     note.textContent=!data.instance?'请选择团队实例。':!data.space?
       '请选择工作区。没有可用短名时请核对看板。':data.items.length?'选择工单预览引用，最多显示 20 条。':'未找到工单，请换个关键词。';
-    if(data.space){const range={assigned:'我负责',created:'我创建',team:'团队全部'}[scopeMode]||scopeMode;note.textContent=data.items.length?range+' · '+(data.more?'已加载 ':'')+data.items.length+' 条':'未找到工单';}
     appendItems(data,appendMode);
+    if(data.space){
+      const range={assigned:'我负责',created:'我创建',team:'团队全部'}[scopeMode];
+      const count=items.childElementCount;
+      note.textContent=count?range+' · '+(data.more?'已加载 ':'')+count+' 条':data.more?'暂未匹配，向下滚动继续':'未找到工单';
+      if(data.cached)note.textContent+=' · 缓存数据';
+      localResult={key:JSON.stringify([session,{...scope(),query:requestArgs.query,offset:0}]),summary:note.textContent,until:Date.now()+1500};
+    }
   } catch(error) {
     if(closed || generation!==requestGeneration || error?.name==='AbortError')return;
-    if(space.value) clearSpaceSelection(); else if(instance.value) clearInstanceSelection();
-    note.textContent='未能读取，请检查实例、工单编号和授权。';
+    reset();
+    note.textContent=error.offline?'暂时离线，缓存无法核验，请重试。':'未能读取，请检查实例、工单编号和授权。';
     retry.hidden=false;
     retry.onclick=()=>refresh(false,true);
-  } finally {if(!closed && generation===requestGeneration)busyState(false);}
+  } finally {clearTimeout(loading);if(!closed && generation===requestGeneration)busyState(false);}
 }
+function more(){if(!busy && nextOffset!==null && items.scrollTop+items.clientHeight>=items.scrollHeight-16)refresh(true);}
+items.addEventListener('scroll',more);
+items.addEventListener('wheel',e=>{if(e.deltaY>0 && items.scrollHeight<=items.clientHeight)more();});
+items.tabIndex=0;
+items.addEventListener('keydown',e=>{if(['End','PageDown','ArrowDown'].includes(e.key))more();});
+$('#refresh').onclick=()=>refresh(false,true);
 function updateScopes(){for(const button of scopes.querySelectorAll('button'))button.setAttribute('aria-selected',String(button.dataset.scope===scopeMode));}
 for(const button of scopes.querySelectorAll('button'))button.onclick=()=>{if(busy||closed)return;scopeMode=button.dataset.scope;updateScopes();refresh();};
-instance.onchange=()=>{localResult=null;space.value='';category.value='';query.value='';refresh();};
-space.onchange=()=>{localResult=null;category.value='';query.value='';refresh();};
-category.onchange=()=>{localResult=null;refresh();};
-find.onsubmit=e=>{e.preventDefault();refresh(false,!query.value.trim());};
+instance.onchange=()=>{reset();space.value='';category.value='';query.value='';refresh();};
+space.onchange=()=>{reset();category.value='';query.value='';refresh();};
+category.onchange=()=>{reset();refresh();};
+find.onsubmit=e=>{e.preventDefault();refresh();};
 query.oninput=()=>{
   if(busy || closed)return;
+  reset();
   note.textContent='按回车或点「查找」更新结果。';
 };
-let contextGeneration=0;
+let contextGeneration=0,connected=false,hadDraft=false;
 append.onclick=async()=>{
   const generationAtWrite=contextGeneration;
   if(!selected || busy || closed)return;
   if(!writeContext()){
     const item=selected;
     if(!browseContext())return;
-    document.querySelector('#manual')?.remove();
-    const field=document.createElement('textarea');field.id='manual';field.readOnly=true;field.value=item.text;
-    field.setAttribute('aria-label','完整引用');field.style.cssText='position:fixed;left:-10000px;top:0';
-    document.body.append(field);field.focus({preventScroll:true});field.select();
-    let copied=false;
-    try{copied=document.execCommand?.('copy')===true;}catch{}
-    field.remove();
-    if(!copied&&navigator.clipboard?.writeText){try{await navigator.clipboard.writeText(item.text);copied=true;}catch{}}
-    if(!browseContext()||item!==selected)return;
-    if(!copied){field.style.cssText='';footer.prepend(field);field.focus({preventScroll:true});field.select();}
-    note.textContent=copied?'已复制完整引用':'自动复制不可用，已选中，请按 Ctrl+C。';return;
+    busyState(true);
+    try {
+      document.querySelector('#manual')?.remove();
+      const field=document.createElement('textarea');field.id='manual';field.readOnly=true;field.value=item.text;
+      field.setAttribute('aria-label','完整引用');field.style.cssText='position:fixed;left:-10000px;top:0';
+      document.body.append(field);field.focus({preventScroll:true});field.select();
+      let copied=false;
+      try{copied=document.execCommand?.('copy')===true;}catch{}
+      field.remove();
+      if(!copied&&navigator.clipboard?.writeText){try{await navigator.clipboard.writeText(item.text);copied=true;}catch{}}
+      if(!browseContext()||item!==selected||generationAtWrite!==contextGeneration)return;
+      if(!copied){field.style.cssText='';footer.prepend(field);field.focus({preventScroll:true});field.select();}
+      note.textContent=copied?'已复制完整引用':'自动复制不可用，已选中，请按 Ctrl+C。';
+    } finally {if(!closed && generationAtWrite===contextGeneration)busyState(false);}
+    return;
   }
   busyState(true);
   const item=selected;
@@ -264,6 +298,7 @@ append.onclick=async()=>{
     if(result?.isError || !result)throw Error();
     const receipt=result.structuredContent??JSON.parse(result.content?.find(x=>x.type==='text')?.text);
     if(!receipt?.revision)throw Error();
+    if(!writeContext() || generationAtWrite!==contextGeneration)return;
     try {
       await app.callServerTool({name:'reference_picker',arguments:{...scope(),query:item.identifier,selected:item.id,
         association:{hash:item.referenceHash,instance:metadata.instance,space:metadata.space,revision:metadata.revision,session:sessionHash,issue:metadata.issue,workspace:metadata.workspace,selected:item.id,requestKey:typeof receipt.requestKey==='string'?receipt.requestKey:undefined,
@@ -294,23 +329,26 @@ async function connect(){
     app=new App({name:'Multica 工单引用',version:'1.0.0'},{},{autoResize:true});
     controller=new AbortController();
     app.onhostcontextchanged=ctx=>{
-      contextGeneration++;
-      localResult=null;
-      const c=ctx?.cindy||ctx, nextSession=typeof c?.source?.sessionId==='string'?c.source.sessionId:null;
-      theme(ctx);
-      if(ready && session && (session!==nextSession || !writeContext())){stop();return;}
+      const c=hostContext(), nextSession=c?.source?.sessionId||null;
+      theme(app.getHostContext());
+      if(!ready || closed)return;
+      if(session && (session!==nextSession || (hadDraft && !c?.capabilities?.includes('draft')) || (selected && hadDraft && !writeContext()))){stop();return;}
       if(ready && nextSession && nextSession!==session && browseContext()){
-        session=nextSession; retry.hidden=true; busyState(false); loadSelection(); refresh();
+        contextGeneration++;requestGeneration++;requestController?.abort();reset();
+        session=nextSession; busyState(false); loadSelection(); refresh();
       }
+      append.textContent=writeContext()?'引用到草稿':'复制引用';
+      hadDraft=!!c?.capabilities?.includes('draft');
     };
     app.onteardown=async()=>{unmounted=true;stop();return {};};
     bootStage('正在加载引用组件…');
     await app.connect(undefined,short);
     if(closed)return;
     const initial=app.getHostContext();
-    theme(initial);
-    bootStage('正在读取当前上下文…');
     if(!app.getHostCapabilities()?.serverTools){bootStage('宿主未提供浏览能力，可复制看板引用。');showWaiting(initial,true);return;}
+    connected=true;
+    hadDraft=!!initial?.cindy?.capabilities?.includes('draft');
+    theme(initial);
     if(!ready){showWaiting(initial);clearTimeout(waitTimer);waitTimer=setTimeout(()=>{if(!ready&&!unmounted)showWaiting(initial,true);},8000);}
   } catch {
     if(closed)return;

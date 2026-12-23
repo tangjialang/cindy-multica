@@ -62,6 +62,9 @@ input.on('line', async (line) => {
       message: known ? error.message : 'Multica 操作出现意外错误，请读取任务状态确认。'
     } });
   } finally {
-    if (issueWrites.has(method) || ['installCli','boardBeginLogin'].includes(method)) dashboard.invalidate();
+    if (issueWrites.has(method) || ['installCli','boardBeginLogin'].includes(method)) {
+      dashboard.invalidate();
+      require('./reference.cjs').invalidate();
+    }
   }
 });

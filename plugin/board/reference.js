@@ -1,5 +1,5 @@
 // The global board never guesses which conversation is active.
-function issueReference(ws, spaces, identifier, referenceHash) {
+function issueReference(ws, spaces, identifier, referenceHash, verify) {
   const slug=ws?.slug;
   const button=document.createElement('button');
   button.type='button';
@@ -15,18 +15,24 @@ function issueReference(ws, spaces, identifier, referenceHash) {
   const suffix=/^[a-f0-9]{64}$/i.test(referenceHash||'')?' · ref:'+referenceHash.toLowerCase():'';
   const text='[Multica · '+slug+' · '+identifier+']'+suffix;
   const displayText='[Multica · '+slug+' · '+identifier+']';
-  button.draggable=true;
+  button.draggable=!verify;
   button.title='点击复制引用或拖到支持纯文本的聊天输入框。不会发送。';
   button.setAttribute('aria-label','复制引用 '+displayText);
   const ready=()=>button.isConnected && !button.closest('[hidden]') && !document.hidden;
   button.ondragstart=e=>{
-    if (!ready() || !e.dataTransfer) return e.preventDefault();
+    if (verify || !ready() || !e.dataTransfer) return e.preventDefault();
     e.dataTransfer.clearData();
     e.dataTransfer.effectAllowed='copy';
     e.dataTransfer.setData('text/plain',text);
   };
   button.onclick=async()=>{
     if (!ready() || button.disabled)return;
+    if(verify){
+      button.disabled=true;
+      try{if(!await verify()||!ready())return;}
+      catch{button.title='当前对话已变化，请刷新后核对。';return;}
+      finally{button.disabled=false;}
+    }
     const box=document.createElement('div'),note=document.createElement('small');
     box.className='reference-note reference-feedback';
     note.setAttribute('role','status');

@@ -1,7 +1,7 @@
 const { command, invalid, readIssueRecord, summarize, referenceHash, enrichStatusRows, clearStatusCache, unexpected, UUID, MulticaError } = require('./multica.cjs');
 const { findDesktop, openBoardIssue, configuredBase, issuePrefix, appBase } = require('./issue-links.cjs');
 const { createBoardCache, profileRevision } = require('./board-cache.cjs');
-const cache = createBoardCache();
+const cache = createBoardCache(profileRevision);
 
 const pageSize = 100;
 const issueFields = [
@@ -107,32 +107,35 @@ async function boardGroupTitles({workspaceId,issueIds,fresh=false}) {
 }
 
 function boardWorkspaces({ fresh = false } = {}) {
-  if (fresh) cache.clear();
   return cache.read('spaces', 20000, readWorkspaces, fresh);
 }
 function boardAccount({ fresh = false } = {}) {
   return cache.read('account', 20000, async () => checkedId((await command(['user', 'profile', 'get'])).id), fresh);
 }
-function boardPage({workspaceId, offset = 0, fresh = false}) {
+function boardPage({workspaceId, readPartition, offset = 0, fresh = false}) {
   const scope = checkedId(workspaceId);
   if (!Number.isSafeInteger(offset) || offset < 0) invalid('任务分页位置无效。');
-  return cache.read('page/'+scope+'/'+offset, 10000, () => readPage({workspaceId:scope, offset}), fresh);
+  return cache.read('page/'+(readPartition||'')+'/'+scope+'/'+offset, 10000, () => readPage({workspaceId:scope, offset}), fresh);
 }
-function boardContext({workspaceId, fresh = false}) {
+function boardContext({workspaceId, readPartition, fresh = false}) {
   const scope = checkedId(workspaceId);
-  return cache.read('context/'+scope, 30000, () => readContext({workspaceId:scope, fresh}), fresh);
+  return cache.read('context/'+(readPartition||'')+'/'+scope, 30000, () => readContext({workspaceId:scope, fresh}), fresh);
 }
-function boardDetail({workspaceId, issueId, fresh = false}) {
+function boardDetail({workspaceId, issueId, expectedAccount, readPartition, fresh = false}) {
   const scope = checkedId(workspaceId), id = checkedId(issueId);
-  return cache.read('detail/'+scope+'/'+id, 12000, () => readDetail({workspaceId:scope,issueId:id}), fresh);
+  return cache.read('detail/'+(readPartition||'')+'/'+scope+'/'+id+'/'+(expectedAccount||''), 12000, () => readDetail({workspaceId:scope,issueId:id}), fresh,
+    row=>!row.attachments?.length);
 }
 
-async function boardOverview({selectedId, fresh = false} = {}) {
+async function boardOverview({selectedId, readPartition, fresh = false} = {}) {
+  if (fresh) cache.clear();
   const selected = selectedId ? checkedId(selectedId) : null;
   if (fresh && selected) clearStatusCache(selected);
   const owner = await profileRevision();
+  // Reopening a board may reuse the list, never the identity behind a view.
+  const live = owner && !fresh ? boardAccount({fresh:true}).catch(()=>null) : null;
   const list = boardWorkspaces({fresh});
-  const load = workspaceId => Promise.all([boardContext({workspaceId,fresh}),boardPage({workspaceId,fresh})]);
+  const load = workspaceId => Promise.all([boardContext({workspaceId,readPartition,fresh}),boardPage({workspaceId,readPartition,fresh})]);
   // A known workspace can load alongside discovery. Only return its data after
   // discovery verifies membership and the original desktop profile still owns it.
   const pending = selected && owner ? load(selected).then(rows=>({rows}),error=>({error})) : null;
@@ -145,7 +148,12 @@ async function boardOverview({selectedId, fresh = false} = {}) {
     if (result.error) throw result.error;
     rows=result.rows;
   } else if (workspace) rows=await load(workspace.id);
-  if (owner && await profileRevision()!==owner) throw new MulticaError('MULTICA_ACCOUNT_CHANGED','账号或配置已变化，请刷新看板。');
+  const actor=await live;
+  if (owner && (await profileRevision()!==owner || (live && (!actor || (workspace && rows?.[0]?.self!=='member/'+actor))))) {
+    cache.clear();
+    clearStatusCache();
+    throw new MulticaError('MULTICA_ACCOUNT_CHANGED','账号或配置已变化，请刷新看板。');
+  }
   return {spaces, workspace, context:rows?.[0], first:rows?.[1]};
 }
 

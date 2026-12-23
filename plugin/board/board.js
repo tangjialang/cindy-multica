@@ -1,6 +1,27 @@
 const $ = (id) => document.getElementById(id);
 const model = BoardModel;
 const batch = 20;
+const taskPage=new URLSearchParams(location.search).has('session');
+let taskContext,pinned,manualItem,taskGeneration=0;
+function taskLabel(issue){
+  if(!taskPage)return;
+  const manual=issue&&issue.id!==taskContext?.target.id;
+  manualItem=manual?issue:null;
+  $('task-caption').textContent=taskContext?'当前对话 · '+taskContext.target.identifier+(manual?' ｜ 显式查看 · '+issue.identifier+'（只读）':''):'当前对话';
+  $('task-return').hidden=!taskContext||!!issue&&!manual;
+  $('task-pin').hidden=!manual;
+  $('task-pin').textContent=pinned?'取消固定':'固定查看';
+  BoardBridge.browsing(manual?'manual':issue?'follow':'list');
+}
+function taskReference(ws,issue){
+  const current=taskContext;
+  if(!current||issue.id!==current.target.id||issue.referenceHash!==current.target.referenceHash)return document.createTextNode('');
+  return issueReference(ws,state.workspaces,issue.identifier,issue.referenceHash,async()=>{
+    if(taskContext!==current||readingId!==issue.id)return false;
+    const check=await BoardBridge.read('boardCheckSession',{workspaceId:ws.id,issueId:issue.id,referenceHash:issue.referenceHash});
+    return check.current&&current===taskContext&&readingId===issue.id;
+  });
+}
 let releaseIssueActions, releaseWriteback, releaseAgentRelay;
 let releaseGroupForm;
 let freshTargets = false;
@@ -187,7 +208,7 @@ function issueRow(issue, today) {
   item.append(button);
   if (!pickingGroup) {
     item.className='reference-row';
-    item.append(issueReference(state.workspace,state.workspaces,issue.identifier,issue.referenceHash));
+    if(!taskPage)item.append(issueReference(state.workspace,state.workspaces,issue.identifier,issue.referenceHash));
   }
   return item;
 }
@@ -276,7 +297,11 @@ splitScreen.onchange=()=>{
   setExpanded(false);
   if (document.activeElement===document.body) $('back').focus({preventScroll:true});
 };
-async function openDetail(issue,button,viaTree=false,position=0,restore) {
+async function openDetail(issue,button,viaTree=false,position=0,restore,retrying=false) {
+  if(!viaTree && !retrying && readingId===issue.id && !$('detail').hidden)return;
+  if(taskPage&&!taskContext)return;
+  if(taskPage){if(pinned?.id!==issue.id)pinned=null;taskLabel(issue);}
+  const manual=taskPage&&issue.id!==taskContext.target.id;
   if(!viaTree)readingTrail.length=0;
   if ($('detail').hidden) listPosition=$('board-pane').scrollTop;
   readingId=issue.id;
@@ -288,35 +313,42 @@ async function openDetail(issue,button,viaTree=false,position=0,restore) {
   const seq = ++state.detail;
   const ws = state.workspace;
   const fresh = takeFreshTargets();
-  const initialClaim = IssueActions.readState({workspaceId:ws.id, issueId:issue.id}, fresh);
+  const initialClaim = manual?null:IssueActions.readState({workspaceId:ws.id, issueId:issue.id}, fresh);
   $('detail').hidden = false;
   if (splitScreen.matches) revealRow();
   $('detail').scrollTop=0;
   const initialHead = el('div', 'detail-meta');
   initialHead.append(el('span', 'issue-key', issue.identifier), status(issue, model.dateKey()));
-  initialHead.append(issueReference(ws,state.workspaces,issue.identifier,issue.referenceHash));
+  if(!taskPage)initialHead.append(issueReference(ws,state.workspaces,issue.identifier,issue.referenceHash));
   const initialFields = [['负责人', model.actorName(issue.assignee, state.context.names)],
     ['项目', projectName(issue)], ['优先级', model.priorities[issue.priority] || issue.priority || '未设置'],
     ['截止日期', issue.due || '未设置']];
   const initialActions = el('div', 'issue-actions');
   const initialNodes = [initialHead, el('h2', 'detail-title', issue.title), initialActions, detailFields(initialFields),
-    el('h3', '', '任务描述'), el('p', 'muted', '正在读取完整描述…')];
+    el('h3', '', '任务描述'), el('p', 'muted', '')];
+  if(taskPage)$('notice').before($('task-navigation'));
   $('detail-body').replaceChildren(...initialNodes);
   releaseIssueActions?.();
   releaseWriteback?.();
   releaseAgentRelay?.();
-  releaseWriteback = MulticaWriteback.mount(initialActions,{workspaceId:ws.id,issueId:issue.id});
-  releaseAgentRelay = MulticaAgentRelay.mount(initialActions,{workspaceId:ws.id,issueId:issue.id});
-  releaseIssueActions = IssueActions.mount(initialActions, ws, issue, initialClaim, fresh);
+  if(taskPage)initialActions.append($('task-navigation'));
+  if(!manual){
+    const operations = el('div', 'detail-operations');
+    initialActions.append(operations);
+    releaseWriteback = MulticaWriteback.mount(operations,{workspaceId:ws.id,issueId:issue.id});
+    releaseAgentRelay = MulticaAgentRelay.mount(operations,{workspaceId:ws.id,issueId:issue.id});
+    releaseIssueActions = IssueActions.mount(initialActions, ws, issue, initialClaim, fresh);
+  }else releaseIssueActions=releaseWriteback=releaseAgentRelay=null;
   notice();
   $('back').focus({preventScroll:true});
+  const loading=setTimeout(()=>{if(seq===state.detail)initialNodes[5].textContent='正在读取完整描述…';},180);
   try {
-    const row = await BoardBridge.read('boardDetail', { workspaceId: ws.id, issueId: issue.id, fresh:true });
+    const row = await BoardBridge.read('boardDetail', { workspaceId: ws.id, issueId: issue.id, fresh });
     if (seq !== state.detail) return;
     notice();
     const head = el('div', 'detail-meta');
     head.append(el('span', 'issue-key', row.identifier), status(row, model.dateKey()));
-    head.append(issueReference(ws,state.workspaces,row.identifier,row.referenceHash));
+    head.append(taskPage?taskReference(ws,row):issueReference(ws,state.workspaces,row.identifier,row.referenceHash));
     const fields = [['负责人', model.actorName(row.assignee, state.context.names)],
       ['项目', projectName(row)], ['优先级', model.priorities[row.priority] || row.priority], ['截止日期', row.due || '未设置']];
     if (row.blockers) fields.push(['阻塞依赖', row.blockers + ' 项']);
@@ -337,21 +369,25 @@ async function openDetail(issue,button,viaTree=false,position=0,restore) {
     if(viaTree)tree.open=true;
     initialNodes[5].replaceWith(reader.root);
     if(position)$('detail').scrollTop=position;
-    releaseIssueActions.updateLinks(row);
+    releaseIssueActions?.updateLinks(row);
   } catch (error) {
     if (seq === state.detail) {
       initialNodes[5].textContent = error.message || '任务详情读取失败。';
+      const retry=el('button','more-action','重新读取详情');
+      retry.onclick=()=>{if(seq===state.detail){freshTargets=true;openDetail(issue,button,viaTree,position,restore,true);}};
+      initialNodes[5].append(retry);
       if (readingTrail.length){
         const back=el('button','more-action','返回上一层任务');
         back.onclick=()=>{const prior=readingTrail.pop();if(prior)openDetail(prior.issue,null,true,prior.position);};
         initialNodes[5].append(back);
       }
     }
-  }
+  } finally {clearTimeout(loading);}
 }
 
 function closeDetail() {
   if ($('detail').hidden) return;
+  if(taskPage){$('notice').before($('task-navigation'));pinned=null;taskLabel();}
   readingId=undefined;
   readingTrail.length=0;
   selectedRow()?.removeAttribute('aria-current');
@@ -388,7 +424,7 @@ function displayPage(context, issues, partial) {
 async function refresh(selectedId = state.workspace?.id, fresh = false) {
   const seq = ++state.generation;
   BoardBridge.leaveWorkspace();
-  if (!selectedId) {
+  if (!selectedId&&!taskPage) {
     try { selectedId = sessionStorage.getItem('board-last-workspace') || undefined; } catch { /* Optional startup hint. */ }
   }
   freshTargets = fresh;
@@ -416,9 +452,9 @@ async function refresh(selectedId = state.workspace?.id, fresh = false) {
     }
     const workspaceId = state.workspace.id;
     BoardBridge.enterWorkspace(viewId, workspaceId);
-    try { sessionStorage.setItem('board-last-workspace',workspaceId); } catch { /* Optional startup hint. */ }
+    if(!taskPage)try { sessionStorage.setItem('board-last-workspace',workspaceId); } catch { /* Optional startup hint. */ }
     $('workspace').value = workspaceId;
-    $('workspace').disabled = spaces.length < 2;
+    $('workspace').disabled = taskPage||spaces.length < 2;
     const issues = new Map();
     let page = first;
     let offset = 0;
@@ -453,7 +489,7 @@ async function refresh(selectedId = state.workspace?.id, fresh = false) {
   } finally {
     if (seq === state.generation) {
       $('refresh').disabled = false;
-      $('workspace').disabled = state.workspaces.length < 2;
+      $('workspace').disabled = taskPage||state.workspaces.length < 2;
     }
   }
 }
@@ -473,8 +509,12 @@ document.querySelectorAll('[data-scope]').forEach((node) => node.onclick = () =>
   resetFilters();
   render();
 });
-$('refresh').onclick = () => CliSetup.detect();
-$('empty-action').onclick = () => { resetFilters(); refresh(state.workspace?.id, true); };
+$('refresh').onclick = async () => {
+  if($('refresh').disabled)return;
+  $('refresh').disabled=true;
+  try {await (taskPage?followTask(true):CliSetup.detect());}finally{$('refresh').disabled=false;}
+};
+$('empty-action').onclick = () => { resetFilters(); if(taskPage)followTask(true);else refresh(state.workspace?.id, true); };
 $('workspace').onchange = () => { state.personalChosen = false; resetFilters(); refresh($('workspace').value, true); };
 $('filter').onchange = () => setFilter($('filter').value);
 $('search').oninput = () => { state.query = $('search').value.trim().toLocaleLowerCase(); state.visible = batch; renderList(); };
@@ -505,7 +545,50 @@ async function showBatchTargets() {
   }catch(e){if(box.contains(guard))guard.textContent=e.message;}
 }
 render();
-CliSetup.init(() => refresh(state.workspace?.id,true),()=>{
+function resetTaskView(){
+  ++taskGeneration;++state.generation;BoardBridge.resetTask();
+  taskContext=pinned=manualItem=null;closeDetail();clearGroup();
+  state.loaded=false;state.workspace=null;state.workspaces=[];state.context=null;state.issues=[];state.sorted=null;
+  $('issues').replaceChildren();$('workspace').replaceChildren();$('workspace').disabled=true;
+  $('overview').hidden=true;$('reading-key').textContent='';$('reading-key').title='';
+  $('task-caption').textContent='当前对话';$('task-return').hidden=$('task-pin').hidden=true;
+  $('refresh').disabled=false;notice();
+}
+async function followTask(fresh=false){
+  const keep=fresh&&pinned?{...pinned,revision:taskContext.revision}:null;
+  resetTaskView();if(document.hidden)return;
+  const seq=taskGeneration,ids=new URLSearchParams(location.search).getAll('session');
+  notice('正在核对当前对话…');
+  try{
+    if(ids.length!==1||!ids[0])throw Error();
+    const context=await BoardBridge.resolveTask(ids[0]);
+    if(seq!==taskGeneration)return;
+    if(context.state==='unbound'){notice('当前对话尚未关联工单。可在全局看板浏览工单。');return;}
+    if(context.state!=='bound_current')throw Error();
+    taskContext=context;taskLabel();
+    await refresh(context.workspaceId,fresh);
+    if(seq!==taskGeneration)return;
+    if(!state.loaded||state.workspace?.id!==context.workspaceId)throw Error();
+    const item=keep&&keep.revision===context.revision&&state.issues.find(x=>x.id===keep.id&&x.referenceHash===keep.referenceHash);
+    const target=item||state.issues.find(x=>x.id===context.target.id)||context.target;
+    if(!item&&(target.identifier!==context.target.identifier||target.referenceHash!==context.target.referenceHash))throw Error();
+    pinned=item||null;await openDetail(target);
+  }catch{
+    if(seq!==taskGeneration)return;
+    resetTaskView();notice('当前对话或承接归属待核对。请返回对应对话后刷新。',true);
+  }
+}
+if(taskPage){
+  $('cli-status').hidden=true;$('group-mode').hidden=true;$('task-navigation').hidden=false;
+  $('task-return').onclick=()=>followTask();
+  $('task-pin').onclick=()=>{if(pinned)return followTask();pinned=manualItem;taskLabel(manualItem);};
+  BoardBridge.subscribeTask(()=>followTask());
+  window.addEventListener('pagehide',resetTaskView);
+  window.addEventListener('pageshow',e=>{if(e.persisted)followTask();});
+  window.addEventListener('popstate',()=>followTask());
+  document.addEventListener('visibilitychange',()=>document.hidden?resetTaskView():followTask());
+  followTask();
+}else CliSetup.init((fresh=true) => refresh(state.workspace?.id,fresh),()=>{
   BoardBridge.leaveWorkspace();
   ++state.generation;state.loaded=false;state.workspace=null;state.workspaces=[];state.issues=[];state.context=null;state.sorted=null;closeDetail();clearGroup();$('overview').hidden=true;$('workspace').replaceChildren(new Option('工作区',''));$('workspace').disabled=true;$('refresh').disabled=false;notice();
 });

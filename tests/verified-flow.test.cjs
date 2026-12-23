@@ -14,7 +14,7 @@ test('actual dashboard + reader guard reject missing account; external associati
   assert.equal(f.lastDetail.viewId,route.viewId);assert.equal(f.lastDetail.expectedAccount,f.account);
   const list=(await f.api.boardPage(route)).issues[0];
   const detail=await f.api.boardDetail({...route,expectedAccount:f.account});
-  const picker=(await f.api.referencePicker({scope:'team'})).items[0];
+  const picker=(await f.invoke('reference_picker',{scope:'team'})).result.structuredContent.items[0];
   const get=(await f.invoke('get_issue',{workspaceId:route.workspaceId,issue:f.query.issue})).result.issue;
   for(const item of [list,detail,picker,get])assert.equal(item.referenceHash,state.referenceHash);
   assert.equal((await f.invoke(preflight,f.query)).result.outcome,'unbound');
@@ -25,7 +25,7 @@ test('actual dashboard + reader guard reject missing account; external associati
   assert.equal(take.taskId,undefined);assert.equal(take.executionId,undefined);
   assert.equal((await board(route)).handoffSessionName,'合成对话 A');
   assert.equal((await associate()).code,'CINDY_TRANSFER_UNAVAILABLE');
-  assert.equal(JSON.parse([...f.journal.values()][0]).pendingTransfer,undefined);
+  assert.equal(JSON.parse([...f.journal.values()][0]).rows[0].pendingTransfer,undefined);
   await f.start();const reopened=await f.route();
   for(const collaboration of [true,false])for(const referenceHash of [undefined,state.referenceHash]){
     const q=referenceHash?{...f.query,referenceHash}:f.query;

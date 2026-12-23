@@ -84,7 +84,7 @@ const CliSetup=(()=>{
       render();
       if(!release)check();else get('check-update').disabled=false;
       if(info.signedIn){
-        if(reload)await refresh();
+        if(reload)await refresh(seq!==1);
         else account('工作区授权尚未就绪，请重新检测。');
       }else{
         clear();

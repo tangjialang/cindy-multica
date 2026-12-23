@@ -13,6 +13,7 @@ module.exports=async function verifiedFlow(){
   f.counts={};
   const cli=async(args,ws)=>{
     const key=args.slice(0,2).join(' ');f.counts[key]=(f.counts[key]||0)+1;
+    await f.beforeRead?.(key,args);
     if(f.latency)await new Promise(resolve=>setTimeout(resolve,f.latency));
     const [kind,action,op]=args;
     if(kind==='user')return {id:f.user};
@@ -31,7 +32,12 @@ module.exports=async function verifiedFlow(){
       const ack={...live};await f.afterMutation?.(ack);return ack;
     }
     if(kind==='issue'&&action==='children')return {stages:[],unstaged:f.issues.filter(i=>i.parent_issue_id===op)};
-    if(kind==='issue'&&action==='list')return {issues:[row],total:1,has_more:false};
+    if(kind==='issue'&&action==='list'){
+      const all=f.listRows||f.issues.filter(item=>item.workspace_id===ws);
+      const offset=Number(args[args.indexOf('--offset')+1]),limit=Number(args[args.indexOf('--limit')+1]);
+      return {issues:all.slice(offset,offset+limit),total:all.length,has_more:offset+limit<all.length};
+    }
+    if(kind==='issue'&&action==='search')return {issues:f.issues.filter(item=>item.workspace_id===ws&&item.title.includes(args.at(-1)))};
     if(kind==='issue'&&action==='runs')return f.runs;
     if(kind==='issue'&&action==='comment'&&op==='list')return f.comments;
     if(kind==='issue-status')return ['todo','in_progress','done'].map(key=>({key,status:key,name:key,category:key}));
@@ -58,18 +64,23 @@ module.exports=async function verifiedFlow(){
     const source=fs.readFileSync(path.join(__dirname,'../../plugin/node',id),'utf8');
     vm.runInNewContext(source+(id==='./multica.cjs'?'\nrunCli=async(a,w)=>({stdout:JSON.stringify(await cli(a,w))});':''),
       {module,require:mod,cli,process:{env:{MULTICA_PROFILE:f.profile}},URL,TextEncoder,Buffer,setTimeout,clearTimeout},{filename:id});
-    if(id==='./board-cache.cjs')module.exports.profileRevision=async()=>f.profile;
+    if(id==='./board-cache.cjs')module.exports.profileRevision=async()=>f.revision||f.profile;
     if(id==='./issue-links.cjs')Object.assign(module.exports,{configuredBase:async()=>null,findDesktop:async()=>null});
     if(id==='./multica-mcp.cjs')module.exports.withWorkspaceMcp=mcp;
     cache.set(id,module.exports);return module.exports;
   }
-  const api=f.api={...mod('./dashboard.cjs').reads,...mod('./relation-tools.cjs').createRelationTools(),...mod('./multica.cjs').operations,...mod('./dispatch.cjs'),
+  function createWorker(){
+    cache.clear();
+    return {...mod('./dashboard.cjs').reads,boardDiscussion:mod('./reader.cjs').boardDiscussion,...mod('./relation-tools.cjs').createRelationTools(),...mod('./multica.cjs').operations,...mod('./dispatch.cjs'),
     ...mod('./confirmed-writeback.cjs').createWriteback(),...mod('./agent-relay.cjs').createAgentRelay(),
     referencePicker:mod('./reference.cjs'),dispatchProfiles:()=>[f.profile],verifyDispatchProfile:p=>{if(p.expected!==f.profile)throw Error();}};
+  }
+  f.restartWorker=()=>{f.api=createWorker();};
+  f.restartWorker();
   f.request=async({method,params})=>{
     f.counts[method]=(f.counts[method]||0)+1;
     if(method==='boardDetail'){f.lastDetail=params;await f.pause?.();}
-    try{return {ok:true,result:{ok:true,result:await api[method](params)}};}
+    try{return {ok:true,result:{ok:true,result:await f.api[method](params)}};}
     catch(e){return {ok:true,result:{ok:false,errorCode:e.code||'READ_ERROR',message:e.message}};}
   };
   f.focus='A';f.host.taskView=async({peek})=>peek?{ok:!!f.focus,sessionId:f.focus}:{ok:false};
@@ -78,7 +89,7 @@ module.exports=async function verifiedFlow(){
   const replies=new Map();f.host.send=async m=>{if(m.callId)replies.set(m.callId,m);f.reply=m;};
   f.invoke=async(tool,args={},session='A',collaboration=false)=>{
     const schema=require('../../plugin/ghost.json').tools.find(t=>t.name===tool).parameters;
-    if(!schema.required.every(k=>Object.hasOwn(args,k))||Object.keys(args).some(k=>!schema.properties[k]))throw Error('manifest mismatch');
+    if(!(schema.required||[]).every(k=>Object.hasOwn(args,k))||Object.keys(args).some(k=>!schema.properties[k]))throw Error('manifest mismatch');
     const id=randomUUID();f.focus=session;
     await f.tool({type:'tool-call',callId:id,tool,args:{...args,session_context:{session_id:session,workdir_is_read_only:false,collaboration}}});
     return replies.get(id);

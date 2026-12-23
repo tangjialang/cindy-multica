@@ -284,31 +284,33 @@ function statusFields(row) {
 
 const statusCache = new Map();
 const statusFlights = new Map();
-const statusGenerations = new Map();
 const STATUS_TTL = 20000;
 function clearStatusCache(workspaceId) {
   if (workspaceId === undefined || workspaceId === null) {
     statusCache.clear();
     statusFlights.clear();
-    for (const key of statusGenerations.keys()) statusGenerations.set(key, (statusGenerations.get(key) || 0) + 1);
     return;
   }
   const suffix = ':' + String(workspaceId).toLowerCase();
   for (const key of statusCache.keys()) if (key.toLowerCase().endsWith(suffix)) statusCache.delete(key);
   for (const key of statusFlights.keys()) if (key.toLowerCase().endsWith(suffix)) statusFlights.delete(key);
-  for (const key of statusGenerations.keys()) if (key.toLowerCase().endsWith(suffix)) statusGenerations.set(key, (statusGenerations.get(key) || 0) + 1);
 }
 async function statusDirectory(workspaceId) {
-  const profile = currentProfile() || '';
-  const key = profile + ':' + workspaceId;
+  const revision = await require('./board-cache.cjs').profileRevision();
+  const key = JSON.stringify([currentProfile(),revision]) + ':' + workspaceId;
   const hit = statusCache.get(key);
   if (hit && hit.until > Date.now()) {
+    statusCache.delete(key);
+    statusCache.set(key,hit);
     if (hit.unavailable) throw unexpected();
     return hit.rows;
   }
   if (statusFlights.has(key)) return statusFlights.get(key);
-  const generation = statusGenerations.get(key) || 0;
-  statusGenerations.set(key,generation);
+  function remember(value) {
+    if (!revision || statusFlights.get(key)!==flight) return;
+    statusCache.set(key,{ ...value, until:Date.now()+STATUS_TTL });
+    if (statusCache.size>64) statusCache.delete(statusCache.keys().next().value);
+  }
   const flight = command(['issue-status', 'list'], workspaceId).then(result => {
     const rows = Array.isArray(result) ? result : result?.statuses || result?.issue_statuses || result?.items;
     if (!Array.isArray(rows)) throw unexpected();
@@ -318,8 +320,12 @@ async function statusDirectory(workspaceId) {
         key: value.key, name: value.name, category: value.category, color: value.color
       };
     }).filter(row => row.key);
-    if ((statusGenerations.get(key) || 0) === generation) statusCache.set(key, { rows: normalized, until: Date.now() + STATUS_TTL });
+    if (statusFlights.get(key)!==flight) throw unexpected();
+    remember({rows:normalized});
     return normalized;
+  }).catch(error=>{
+    remember({unavailable:true});
+    throw error;
   }).finally(() => { if (statusFlights.get(key) === flight) statusFlights.delete(key); });
   statusFlights.set(key, flight);
   return flight;
@@ -334,12 +340,7 @@ async function enrichStatusRows(rows, workspaceId) {
   let available = true;
   if (needDirectory) {
     try { directory = await statusDirectory(workspaceId); }
-    catch {
-      available = false;
-      let profile = '';
-      try { profile = currentProfile() || ''; } catch {}
-      statusCache.set(profile + ':' + workspaceId, { rows: [], unavailable: true, until: Date.now() + STATUS_TTL });
-    }
+    catch { available = false; }
   }
   const byKey = new Map(directory.map(row => [row.key.toLowerCase(), row]));
   return rows.map(row => {

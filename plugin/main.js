@@ -117,9 +117,9 @@ async function worker(method, params, callId) {
 }
 
 const boardChannel = new BroadcastChannel('multica-bridge-board');
-const boardReads = new Set(['boardRelease','boardOverview', 'boardWorkspaces', 'boardContext', 'boardPage', 'boardLoginStatus']);
+const boardReads = new Set(['boardSessionResolve','boardCheckSession','boardRelease','boardOverview', 'boardWorkspaces', 'boardContext', 'boardPage', 'boardLoginStatus']);
 const readerMethods = new Set(['boardDetail','boardDiscussion','boardDocument','boardRelations']);
-const boardActions = new Set(['boardInstall','boardBeginLogin','boardClaim', 'boardRetryClaim', 'boardBatchClaim', 'openBoardIssue', 'prepareConversationTransfer','boardOpenBinding','boardRevokeBinding','boardCancelTransfer']);
+const boardActions = new Set(['boardInstall','boardBeginLogin','boardClaim', 'boardRetryClaim', 'boardBatchClaim', 'openBoardIssue', 'prepareConversationTransfer','boardBindCurrent','boardOpenBinding','boardRevokeBinding','boardCancelTransfer']);
 const pendingBoardReads = new Set();
 const writebackPreviews = new Map();
 const writebackReads = new Set(['boardWritebackOptions']);
@@ -155,7 +155,7 @@ async function liveBinding(route,sessionId,accountId,callId){
   const issue=read?.issue;
   if(read?.workspaceId!==route.workspaceId||issue?.id!==route.issueId||!issue.identifier||!opaqueHash(issue.referenceHash)||
      (route.referenceHash!==undefined && route.referenceHash!==issue.referenceHash))denyRoute();
-  const canonical={workspaceId:route.workspaceId,issueId:route.issueId,_boardProfile:route._boardProfile,referenceHash:issue.referenceHash};
+  const canonical={workspaceId:route.workspaceId,issueId:route.issueId,identifier:issue.identifier,_boardProfile:route._boardProfile,referenceHash:issue.referenceHash};
   const proof=await worker('verifiedMutationScope',{...canonical,identifier:issue.identifier,expectedAccount:accountId,profile:route._boardProfile},callId);
   if(proof.issueId!==canonical.issueId || proof.workspaceId!==canonical.workspaceId || proof.identifier!==issue.identifier ||
     proof.referenceHash!==canonical.referenceHash||proof.profile!==route._boardProfile||proof.expectedAccount!==accountId||
@@ -172,12 +172,12 @@ async function captureBinding(route,guard){
   const checked=await liveBinding(route,sessionId,guard.accountId);
   guard.current();
   if(checked.proof.slug!==guard.slug||sessionId!==await focusedSession())denyRoute();
-  return checked;
+  return {...checked,viewId:route.viewId};
 }
 async function guardedCommit(binding,expected,guard,check,action){
   const active=await captureBinding(binding,guard);
   if(active.stamp!==expected.stamp)denyRoute();
-  return (await loadClaims()).withBinding(active.route,active,async(_,reserve)=>{
+  return (await loadClaims()).withBinding(active.route,{...active,viewId:binding.viewId},async(_,reserve)=>{
     if(await focusedSession()!==active.sessionId)denyRoute();
     guard.current();check();
     const result=await action(reserve);
@@ -262,7 +262,7 @@ async function guardedStatus(args,context,callId,relation,guard,expectedVersion)
     if(relation)await relation.verify(initial);
     return await service.withBinding(route,initial,async(_,reserve)=>{
       if(await focusedSession()!==sessionId)denyRoute();
-      reserve();
+      reserve({kind:'status',source:relation?'relation':'conversation',requestId:callId,targetStatus:status});
       const result=await worker('set_issue_status',{_boardProfile:route._boardProfile,proof,status},callId);
       const read=await worker('verifiedMutationScope',{...proof,_boardProfile:route._boardProfile},callId);
       const matched=['workspaceId','issueId','identifier','referenceHash','expectedAccount','profile','slug','role','revision'].every(k=>proof[k]===read[k]);
@@ -336,7 +336,7 @@ async function handleWriteback(method, params, guard) {
     if (localStorage.getItem(journalKey) !== null) return {outcome:'unknown',message:'已有该结果的回写记录，请到原工单核对。'};
     localStorage.setItem(journalKey, 'pending');
     if (localStorage.getItem(journalKey) !== 'pending') throw dispatchError('MULTICA_WRITEBACK_STORAGE','无法保存防重记录，请稍后重试。');
-    reserve();
+    reserve({kind:'comment',source:'ai_result',requestId:prepared.key,runId:prepared.input.runId});
     const result = await worker('boardWritebackCommit',{...prepared,_boardProfile:binding._boardProfile});
     if(result.outcome==='verified' && (!uuid.test(result.commentId)||result.workspaceId!==binding.workspaceId||result.issueId!==binding.issueId||result.identifier!==prepared.target.issue||result.runId!==prepared.input.runId))denyRoute();
     if (result.outcome === 'verified') result.recordKey=journalKey;
@@ -403,7 +403,7 @@ async function handleAgentRelay(method, params, guard) {
     if (localStorage.getItem(journalKey)!==null) return {outcome:'unknown',message:'已有该操作记录，请到原工单核对。'};
     localStorage.setItem(journalKey,'pending');
     if (localStorage.getItem(journalKey)!=='pending') throw dispatchError('MULTICA_AGENT_STORAGE','无法保存防重记录。');
-    reserve();
+    reserve({kind:phase==='final'?'status':'relay',source:'agent_relay',requestId:target.requestKey||prepared.key,runId:target.executionId,agentId:target.agent?.id,targetStatus:target.status});
     const result=await worker(phase==='final'?'boardAgentFinalizeCommit':'boardAgentCommit',
       {...prepared,_boardProfile:binding._boardProfile});
     if(['queued','comment_verified'].includes(result.outcome) && (result.workspaceId!==binding.workspaceId||result.issueId!==binding.issueId||result.identifier!==target.issue||result.requestKey!==target.requestKey||!uuid.test(result.commentId)))denyRoute();
@@ -417,9 +417,83 @@ async function handleAgentRelay(method, params, guard) {
 }
 // One handle per successful overview, never a process-wide active workspace.
 const views = new Map();
+// A URL is a hint. Only this resident page can resolve a navigation id to
+// the live foreground session, account, binding revision and canonical issue.
+const taskBoards=new Map();
+let taskEpoch=0;
+function releaseBoardView(id){
+  views.delete(id);
+  for(const previews of [writebackPreviews,agentRelayPreviews]){
+    for(const key of previews.keys())if(key.startsWith(id+':'))previews.delete(key);
+  }
+}
+function invalidateTaskBoards(sourceWindow){
+  taskEpoch++;taskBoards.clear();
+  // Only the originating view may finish receiving its newly confirmed transfer
+  // instruction. From here it can cancel that transfer, never write the issue.
+  if(sourceWindow){
+    sourceWindow.epoch=taskEpoch;sourceWindow.transferOnly=true;
+    taskBoards.set(sourceWindow.windowId,sourceWindow);
+  }
+  for(const [id,view] of views)if(view.navigation&&view.navigation!==sourceWindow)releaseBoardView(id);
+  boardChannel.postMessage({type:'invalidateTaskBoards',except:sourceWindow?.navigationId});
+}
+function taskCurrent(nav){
+  if(nav&&(nav.epoch!==taskEpoch||taskBoards.get(nav.windowId)!==nav))denyRoute();
+}
+async function resolveTaskBoard(scope,sessionId){
+  if(!scope||!uuid.test(scope.windowId)||!Number.isSafeInteger(scope.generation)||scope.generation<1||!sessionId)denyRoute();
+  const prior=taskBoards.get(scope.windowId);
+  if(prior&&prior.generation>=scope.generation)denyRoute();
+  const nav={windowId:scope.windowId,generation:scope.generation,sessionId,epoch:taskEpoch};
+  taskBoards.set(nav.windowId,nav);
+  if(await focusedSession()!==sessionId)denyRoute();
+  const service=await loadClaims(),route=service.sessionRoute(sessionId);
+  if(!route){taskCurrent(nav);return {state:'unbound'};}
+  const live=await liveBinding(route,sessionId,route.accountId);
+  if(live.version!==route.revision||await focusedSession()!==sessionId)denyRoute();
+  taskCurrent(nav);
+  nav.route=route;nav.service=service;nav.navigationId=crypto.randomUUID();
+  return {state:'bound_current',navigationId:nav.navigationId,revision:route.revision,workspaceId:route.workspaceId,
+    target:{id:route.issueId,identifier:route.identifier,referenceHash:route.referenceHash}};
+}
+async function checkTaskBoard(nav){
+  taskCurrent(nav);
+  if(!nav.route||await focusedSession()!==nav.sessionId)denyRoute();
+  taskCurrent(nav);
+  if(nav.transferOnly){
+    const pending=await nav.service.inspectAgent(nav.route,nav.route.accountId);
+    if(!pending.transferPending||pending.handoffVersion!==nav.route.revision||pending.handoffSessionId!==nav.sessionId||
+       pending.referenceHash!==nav.route.referenceHash||await focusedSession()!==nav.sessionId)denyRoute();
+    taskCurrent(nav);return;
+  }
+  const route=nav.service.sessionRoute(nav.sessionId);
+  if(!route||JSON.stringify(route)!==JSON.stringify(nav.route))denyRoute();
+}
+async function taskRequest(scope,method,params,read){
+  const nav=taskBoards.get(scope.windowId);
+  if(!nav?.route||nav.generation!==scope.generation||nav.navigationId!==scope.navigationId||
+     scope.viewId!==(params.viewId||null)||scope.revision!==nav.route.revision||scope.targetId!==nav.route.issueId||scope.issueId!==(params.issueId||null))denyRoute();
+  const {workspaceId,issueId,referenceHash,accountId,_boardProfile}=nav.route;
+  if((params.workspaceId&&params.workspaceId!==workspaceId)||(params.selectedId&&params.selectedId!==workspaceId)||
+     (params._boardProfile&&params._boardProfile!==_boardProfile))denyRoute();
+  if(nav.transferOnly&&!['boardReady','boardCancelTransfer'].includes(method))denyRoute();
+  if(method==='boardOverview')params.selectedId=workspaceId;
+  else if(!['boardReady','boardPage'].includes(method)&&views.get(params.viewId)?.navigation!==nav)denyRoute();
+  if(!read||method==='boardCheckSession'||writebackReads.has(method)||agentRelayReads.has(method)){
+    if(params.issueId!==issueId||scope.mode!=='follow'||(params.referenceHash&&params.referenceHash!==referenceHash))denyRoute();
+    if(!nav.transferOnly){
+      const active=await liveBinding(nav.route,nav.sessionId,accountId);
+      if(active.version!==nav.route.revision)denyRoute();
+    }
+  }
+  params._boardProfile=_boardProfile;
+  await checkTaskBoard(nav);return nav;
+}
 function dispatchGuard(params, method) {
   const view = views.get(params?.viewId);
   function current() {
+    taskCurrent(view?.navigation);
     if (!view || views.get(params.viewId) !== view || params.workspaceId !== view.workspaceId ||
         params._boardProfile !== view.profile) {
       throw dispatchError('MULTICA_VIEW_CHANGED', '看板已切换，请重新选择并确认。');
@@ -436,32 +510,73 @@ function dispatchGuard(params, method) {
     current();
   }};
 }
-async function verifiedRoute(params,guard){
+// Share only simultaneous display reads. Mutations must always revalidate separately.
+async function readScope(sessionId,workspaceId,issueId){
+  const service=await loadClaims();
+  const snapshot=()=>JSON.stringify([bridgeAgent,service.readStamp(sessionId,workspaceId,issueId)]);
+  const before=snapshot();
+  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(before));
+  const digest=Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
+  const current=()=>{if(snapshot()!==before)denyRoute();};
+  current();return {digest,current};
+}
+const detailReads=new Map();
+function readBoardDetail(params,guard){
+  const {workspaceId,issueId,viewId,_boardProfile}=params;
+  const fresh=params.fresh===true;
+  const readPartition=params.readPartition;
+  const id=JSON.stringify([readPartition,viewId,_boardProfile,guard.accountId,workspaceId,issueId]);
+  const pending=detailReads.get(id);
+  if(pending&&(!fresh||pending.fresh))return pending.value;
+  const entry={fresh};
+  entry.value=worker('boardDetail',{workspaceId,issueId,viewId,_boardProfile,expectedAccount:guard.accountId,fresh,readPartition})
+    .then(row=>{if(detailReads.get(id)!==entry)denyRoute();return row;})
+    .finally(()=>{if(detailReads.get(id)===entry)detailReads.delete(id);});
+  detailReads.set(id,entry);
+  return entry.value;
+}
+async function verifiedRoute(params,guard,display=false){
   guard.current();
   const {workspaceId,issueId,viewId,_boardProfile}=params;
-  const issue=await worker('boardDetail',{workspaceId,issueId,viewId,_boardProfile,expectedAccount:guard.accountId,fresh:params.fresh===true});
+  const issue=display?await readBoardDetail(params,guard):await worker('boardDetail',{workspaceId,issueId,viewId,_boardProfile,expectedAccount:guard.accountId,fresh:true});
   guard.current();
   const referenceHash=opaqueHash(issue?.referenceHash);
   if(!referenceHash||issue.id!==issueId||(params.referenceHash!==undefined && opaqueHash(params.referenceHash)!==referenceHash))
     throw dispatchError('MULTICA_INVALID_REFERENCE','缺少可核验的工单引用或工单已变化，请刷新。');
-  return {issue,route:{...params,referenceHash}};
+  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(['reference',workspaceId,issueId,issue.identifier])));
+  if(Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')!==referenceHash)denyRoute();
+  return {issue,route:{...params,identifier:issue.identifier,accountId:guard.accountId,referenceHash}};
 }
 boardChannel.onmessage = async ({ data }) => {
-  if (data?.type === 'releaseView') {
-    views.delete(data.viewId);
-    for (const key of writebackPreviews.keys()) if (key.startsWith(data.viewId + ':')) writebackPreviews.delete(key);
-    for (const key of agentRelayPreviews.keys()) if (key.startsWith(data.viewId + ':')) agentRelayPreviews.delete(key);
+  if(data?.type==='releaseTaskBoard'){
+    const nav=taskBoards.get(data.windowId);
+    if(nav?.generation===data.generation)taskBoards.delete(data.windowId);
     return;
   }
+  if (data?.type === 'releaseView') {releaseBoardView(data.viewId);return;}
   if (data?.type === 'cancelWriteback') { writebackPreviews.delete(writebackKey(data)); return; }
   if (data?.type === 'cancelAgentRelay') { agentRelayPreviews.delete(agentRelayKey(data,data.phase==='final'?'final':'relay')); return; }
   const read = data?.type === 'read' && (boardReads.has(data.method) || readerMethods.has(data.method) || writebackReads.has(data.method) || agentRelayReads.has(data.method) || ['boardClaimState','boardDestinations','boardReady','boardBatchProgress'].includes(data.method));
   if ((!read && !(data?.type === 'action' && (boardActions.has(data.method) || writebackActions.has(data.method) || agentRelayActions.has(data.method)))) || typeof data.id !== 'string' || data.id.length > 80) return;
-  const { id, method, params } = data;
-  boardChannel.postMessage({ type: 'accepted', id });
+  const { id, method, scope } = data;
+  const params={...data.params};
+  boardChannel.postMessage({ type: 'accepted', id, scope });
   if (pendingBoardReads.has(id)) return;
   pendingBoardReads.add(id);
   try {
+    if(method==='boardSessionResolve'){
+      const result=await resolveTaskBoard(scope,params.sessionId);
+      boardChannel.postMessage({type:'result',id,scope,result});return;
+    }
+    const navigation=scope?await taskRequest(scope,method,params,read):null;
+    if(!navigation&&(views.get(params.viewId)?.navigation||method==='boardCheckSession'))denyRoute();
+    delete params.readPartition;
+    let snapshot;
+    if(['boardOverview','boardPage','boardDetail','boardContext','boardClaimState'].includes(method)){
+      const session=navigation?.sessionId||null;
+      snapshot=await readScope(session,params.workspaceId,params.issueId);
+      params.readPartition=snapshot.digest;
+    }
     let result;
     let guard;
     if (!boardReads.has(method) && !['boardBeginLogin','boardReady','openBoardIssue','boardInstall'].includes(method)) {
@@ -469,27 +584,46 @@ boardChannel.onmessage = async ({ data }) => {
       // The document worker independently verifies account and ownership on both sides of the read.
       if (!(writebackReads.has(method) || writebackActions.has(method) || agentRelayReads.has(method) || agentRelayActions.has(method)) && (!readerMethods.has(method) || method==='boardDetail')) {
         if (params._boardProfile) await worker('verifyDispatchProfile',{expected:params._boardProfile,_boardProfile:params._boardProfile});
-        if (!read || (params._boardProfile && method!=='boardClaimState' && method!=='boardDestinations')) await guard.verify();
+        if (!read || (params._boardProfile && !['boardClaimState','boardDestinations','boardDetail'].includes(method))) await guard.verify();
       }
       guard.current();
     }
-    if (writebackReads.has(method) || writebackActions.has(method)) result = await handleWriteback(method,params,guard);
+    if(method==='boardCheckSession')result={current:true};
+    else if (writebackReads.has(method) || writebackActions.has(method)) result = await handleWriteback(method,params,guard);
     else if (agentRelayReads.has(method) || agentRelayActions.has(method)) result = await handleAgentRelay(method,params,guard);
     else if (method === 'boardRelease') result=await checkCliUpdate();
     else if(method==='boardInstall') result=await installFromRelease(params);
     else if (method === 'boardReady') result = true;
+    else if (method==='boardDetail') result=await readBoardDetail(params,guard);
     else if (readerMethods.has(method)) result = await worker(method, {...params, expectedAccount:guard.accountId});
     else if (method === 'boardClaimState') {
       const claims=await loadClaims();
-      const {route,issue}=await verifiedRoute(params,guard);
+      const {route,issue}=await verifiedRoute(params,guard,!params.reviewPartial);
       const state=route.reviewPartial===true?await claims.reviewPartial(route,guard):await claims.inspect(route);
       let focus,canOpen=false;
+      try{focus=await focusedSession();canOpen=!!cindy.taskView;}catch{}
       if(state.handoffSessionId){
-        try{focus=await focusedSession();canOpen=!!cindy.taskView;}catch{}
         if(state.referenceHash!==route.referenceHash)denyRoute();
       }
-      result={...state,canOpen,identityVerified:true,owner:!state.handoffSessionId?'none':!focus?'unknown':focus===state.handoffSessionId?'current':'other',
+      result={...state,...claims.project(route,state,focus,guard.accountId),canOpen,identityVerified:true,owner:!state.handoffSessionId?'none':!focus?'unknown':focus===state.handoffSessionId?'current':'other',
         identifier:issue.identifier,issueStatus:issue.statusName||issue.status,referenceHash:route.referenceHash,pluginVersion:bridgeAgent.split('/')[1]};
+    }
+    else if(method==='boardBindCurrent'){
+      const {route,issue}=await verifiedRoute({...params,fresh:true},guard);
+      const service=await loadClaims(),sessionId=await focusedSession(),accountId=guard.accountId;
+      const state=await service.inspectAgent(route,accountId);
+      const model=service.project(route,state,sessionId,accountId);
+      if(!model.allowedActions.includes('bind')||params.expectedRevision!==model.conversationBinding.revision)denyRoute();
+      const verify=async()=>{
+        await guard.verify();
+        const latest=await verifiedRoute(route,guard);
+        if(['id','identifier','updatedAt','status','referenceHash'].some(k=>latest.issue[k]!==issue[k])||await focusedSession()!==sessionId)denyRoute();
+        guard.current();
+      };
+      const answer=await cindy.confirm({body:safeTarget({slug:guard.slug,identifier:issue.identifier},sessionId)+'\n仅关联当前对话，不派单、不评论、不改工单。',confirmText:'在当前对话承接',cancelText:'取消'});
+      if(!answer?.ok||!answer.confirmed)result={outcome:'cancelled'};
+      else result=await service.bindConversation(route,{accountId,sessionId,viewId:params.viewId,explicit:true,verify,
+        identifier:issue.identifier,expectedRevision:params.expectedRevision,referenceHash:route.referenceHash});
     }
     else if (method==='boardClaim'||method==='boardRetryClaim') {
       const {route}=await verifiedRoute(params,guard);
@@ -541,22 +675,36 @@ boardChannel.onmessage = async ({ data }) => {
         result={mode:'associate_existing',text:reference+'\n请将这张工单关联到当前 Cindy 对话，复用已有成果。不要重新派发、重跑、发评论或修改状态。确认关联后报告当前进度。'};
       }else if(params.intent==='transfer' && state.handoffSessionId && state.handoffVersion===params.sourceVersion){
         if(await focusedSession()!==state.handoffSessionId)denyRoute();
+        if(!state.transferPending){
+          const consent=await cindy.confirm({body:safeTarget({slug:guard.slug,identifier:issue.identifier},state.handoffSessionId)+'\n暂停本单写入并生成一次性转移凭据？目标对话仍需确认。',confirmText:'生成转移凭据',cancelText:'取消'});
+          if(!consent?.ok||!consent.confirmed)throw dispatchError('CINDY_CANCELLED','已取消转移。');
+          await guard.verify();
+          const refreshed=await verifiedRoute(route,guard);
+          if(issue.status!==refreshed.issue.status||issue.updatedAt!==refreshed.issue.updatedAt||await focusedSession()!==state.handoffSessionId)denyRoute();
+        }
         const prepared=await service.prepareConversationTransfer(route,{accountId:guard.accountId,referenceHash:route.referenceHash,
-          sourceVersion:params.sourceVersion,current:guard.current});
+          sourceVersion:params.sourceVersion,current:guard.current,sourceWindow:navigation});
         result={mode:'transfer',expiresAt:prepared.expiresAt,text:reference+'\n请将这张工单切换到当前对话并接续已有成果。不要重复创建任务、评论或更改状态。\nCINDY-MULTICA-TRANSFER/v1/'+prepared.token};
       }else throw dispatchError('CINDY_TRANSFER_UNAVAILABLE','承接已变化或无法核对，请刷新承接状态。');
     }
     else result = await worker(method, params ?? {});
+    snapshot?.current();
+    if(navigation){
+      if(navigation.transferOnly&&method!=='prepareConversationTransfer'&&method!=='boardReady')denyRoute();
+      await checkTaskBoard(navigation);
+      if(method==='boardDetail'&&(result.id!==params.issueId||result.id===navigation.route.issueId&&result.referenceHash!==navigation.route.referenceHash))denyRoute();
+    }
     if (method === 'boardOverview' && result.workspace) {
       const accountId = result.context?.self?.split('/')[1];
-      views.set(id, {workspaceId:result.workspace.id, profile:params._boardProfile,slug:result.workspace.slug,accountId});
+      if(navigation&&(accountId!==navigation.route.accountId||result.workspace.id!==navigation.route.workspaceId))denyRoute();
+      views.set(id, {navigation,workspaceId:result.workspace.id, profile:params._boardProfile,slug:result.workspace.slug,accountId});
       result = {...result, viewId:id};
     }
     guard?.current();
-    boardChannel.postMessage({ type: 'result', id, result });
+    boardChannel.postMessage({ type: 'result', id, scope, result });
   } catch (error) {
     const message = error.code ? error.message : 'Multica 操作未确认，请检查本机登录并刷新。';
-    boardChannel.postMessage({ type: 'result', id, error: message, code:error.code });
+    boardChannel.postMessage({ type: 'result', id, scope, error: message, code:error.code });
   } finally {
     pendingBoardReads.delete(id);
   }
@@ -622,13 +770,13 @@ function loadClaimScript(path) {
 
 function loadClaims() {
   if (!claims) {
-    claims = Promise.all(['/claim-service.js', '/isolated-task.js'].map(loadClaimScript)).then(async () => {
+    claims = Promise.all(['/ownership.js', '/claim-service.js', '/isolated-task.js'].map(loadClaimScript)).then(async () => {
       const fingerprint = async (text) => {
         const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
         return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
       };
       const isolated = createIsolatedTasks({ tasks: cindy.tasks, worker, requireWorkspace: requireDispatchWorkspace, fingerprint });
-      const service = createClaims({ host: cindy, storage: localStorage, worker, isolated,
+      const service = createClaims({ host: cindy,bindingChanged:invalidateTaskBoards, storage: localStorage, worker, isolated,
         requireWorkspace: requireDispatchWorkspace, readReply: findDispatchReply });
       service.restore();
       return service;
@@ -640,7 +788,7 @@ function loadClaims() {
 loadClaims().catch(() => {});
 
 const releases = 'https://github.com/multica-ai/multica/releases';
-const bridgeAgent='Cindy-Multica-Bridge/0.16.40';
+const bridgeAgent='Cindy-Multica-Bridge/0.16.41';
 function compareRelease(local, tag) {
   const version = /^v?(\d+)\.(\d+)\.(\d+)(-[\w.-]+)?(?:\+[\w.-]+)?$/;
   const a = version.exec(local), b = version.exec(tag);
@@ -738,6 +886,58 @@ async function installFromRelease({version}) {
   }finally{installing=false;progress=null;}
 }
 
+// The private data store exposes read/write, but no rename. Alternate two
+// bounded slots so an interrupted write never replaces the last good frame.
+const pickerIndex = (()=>{
+  const maxAge=10*60*1000;
+  let serial=Promise.resolve(),current;
+  const path=n=>'cache/reference-'+(n%2)+'.json';
+  async function digest(value){
+    const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value)));
+    return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
+  }
+  function valid(row){
+    return opaqueHash(row?.key) && Number.isSafeInteger(row.time) && row.time<=Date.now() && Date.now()-row.time<maxAge &&
+      Array.isArray(row.refs) && row.refs.length<=20 && row.refs.every(x=>opaqueHash(x)) && Object.keys(row).length===3;
+  }
+  async function read(n){
+    try {
+      const file=await cindy.fs({root:'data',op:'read',path:path(n)});
+      if(!file?.ok || typeof file.content!=='string' || file.content.length>32768)return;
+      const {schema,seq,rows,checksum}=JSON.parse(file.content);
+      if(schema!==1||!Number.isSafeInteger(seq)||seq<1||seq%2!==n||!Array.isArray(rows)||rows.length>16||
+        checksum!==await digest([bridgeAgent,1,seq,rows]))return;
+      return {seq,rows:rows.filter(valid)};
+    } catch {return;}
+  }
+  async function update(key,refs){
+    if(!current){
+      const frames=await Promise.all([read(0),read(1)]);
+      current=frames.filter(Boolean).sort((a,b)=>b.seq-a.seq)[0]||{seq:0,rows:[]};
+    }
+    const live=current.rows.filter(valid);
+    const hit=live.find(r=>r.key===key);
+    if(!refs)return hit?.refs.length;
+    if(hit && Date.now()-hit.time<30000 && JSON.stringify(hit.refs)===JSON.stringify(refs))return;
+    const entry={key,refs,time:Date.now()};
+    if(!valid(entry))return;
+    const rows=[...live.filter(r=>r!==hit),entry].slice(-16),seq=current.seq+1;
+    const checksum=await digest([bridgeAgent,1,seq,rows]);
+    const content=JSON.stringify({schema:1,seq,rows,checksum});
+    if(content.length>32768)return;
+    const written=await cindy.fs({root:'data',op:'write',path:path(seq),content});
+    if(written?.ok && (await read(seq%2))?.seq===seq)current={seq,rows};
+  }
+  return async data=>{
+    const key=opaqueHash(data.cacheIndex);
+    delete data.cacheIndex;
+    if(!key || data.cached || typeof cindy.fs!=='function')return;
+    const refs=data.offline?null:data.items.map(item=>item.referenceHash);
+    serial=serial.then(()=>update(key,refs)).catch(()=>undefined);
+    if(data.offline)data.cachedCount=await serial;
+  };
+})();
+
 let agentDispatch;
 let routineSubscriptions=[];
 async function announceRoutineSource() {
@@ -748,8 +948,13 @@ async function announceRoutineSource() {
   } catch { routineSubscriptions=[]; }
 }
 cindy.onHostMessage(async (msg) => {
+  if(msg.type==='event'&&msg.name==='did-session-switched'){invalidateTaskBoards();return;}
   if(msg.type==='routine-subscriptions') { routineSubscriptions=Array.isArray(msg.subscriptions)?msg.subscriptions:[]; return; }
   if(msg.name==='download-progress' && progress && msg.data?.id===progress.id && ['queued','downloading','verifying','retrying'].includes(msg.data.phase)) progress.last=msg.data.phase;
+  if(msg.type==='event'&&msg.name==='card-action'){
+    if(agentDispatch)await (await agentDispatch)('card-action',msg);
+    return;
+  }
   if (msg.type !== 'tool-call') return;
   const {session_context:context,...args}=msg.args || {};
   // Never forward the host's session metadata or working directory to CLI tools.
@@ -776,13 +981,17 @@ cindy.onHostMessage(async (msg) => {
       const pickerArgs={...(args||{})};
       delete pickerArgs.association;
       delete pickerArgs.sessionKey;
+      const scope=await readScope(context?.session_id);
+      pickerArgs.readPartition=scope.digest;
       if(context?.session_id){
         const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(context.session_id));
         pickerArgs.sessionKey=Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('');
       }
       const prepared=await prepareReferencePickerArgs(pickerArgs);
       const data=await worker('referencePicker',prepared,msg.callId);
-      await reconcileReferenceSelection(prepared,data);
+      scope.current();
+      await pickerIndex(data);
+      if(!data.offline)await reconcileReferenceSelection(prepared,data);
       if(association){
         const item=data.items?.find(row=>row.id===association.selected);
         const valid=association.hash===item?.referenceHash && association.revision===item?.revisionHash &&
@@ -792,9 +1001,15 @@ cindy.onHostMessage(async (msg) => {
           session:opaqueHash(association.session),issue:opaqueHash(association.issue),workspace:opaqueHash(association.workspace),
           requestKey:association.requestKey,taskId:association.taskId,executionId:association.executionId,createdAt:Date.now()});
       }
+      if(data.items?.length){
+        try{data.items=await (await loadClaims()).referenceProjection(data.items,context?.session_id);}
+        catch{data.items=data.items.map(item=>({...item,ownership:{schemaVersion:1,state:'uncertain',allowedActions:['read','copy_reference']}}));}
+      }
+      scope.current();
       result={content:[],structuredContent:data};
-    } catch {
-      result={isError:true,content:[{type:'text',text:'请检查授权、实例和工作区后重新打开工单选择器。'}]};
+    } catch (error) {
+      const offline=['MULTICA_CLI_FAILED','MULTICA_CLI_MISSING','MULTICA_WORKER_FAILED'].includes(error.code);
+      result={isError:true,content:[{type:'text',text:offline?'暂时离线，缓存无法核验，请重试。':'请检查授权、实例和工作区后重新打开工单选择器。'}]};
     }
     await cindy.send({type:'tool-result',callId:msg.callId,ok:true,result});
     return;
@@ -920,6 +1135,17 @@ cindy.onHostMessage(async (msg) => {
     });
     if (!response.ok) throw new Error('Worker request failed');
     reply = response.result;
+    if(msg.tool==='get_issue'&&reply?.ok&&reply.result?.issue){
+      const {workspaceId,issue}=reply.result;
+      try{
+        const profiles=await worker('dispatchProfiles',{},msg.callId);
+        if(profiles.length!==1)denyRoute();
+        const profile=profiles[0],accountId=await worker('dispatchAccount',{_boardProfile:profile},msg.callId);
+        const service=await loadClaims(),route={workspaceId,issueId:issue.id,identifier:issue.identifier,referenceHash:issue.referenceHash,_boardProfile:profile};
+        const record=await service.inspectAgent(route,accountId);
+        reply.result={...reply.result,...service.project(route,record,context?.session_id,accountId)};
+      }catch{reply.result.ownership={schemaVersion:1,conversationBinding:{state:'uncertain'},allowedActions:['read'],blockingReason:'无法确认承接归属，仅可只读核对。'};}
+    }
   } catch {
     reply = {
       ok: false,

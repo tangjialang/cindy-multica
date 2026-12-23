@@ -23,16 +23,22 @@ async function profileRevision() {
 function createBoardCache(revision = profileRevision, clock = Date.now, capacity = 100) {
   const entries = new Map();
   function clear() { entries.clear(); }
-  async function read(key, ttl, load, fresh = false) {
+  async function read(key, ttl, load, fresh = false, retain = () => true) {
     const owner = await revision();
     if (!owner) return load();
+    key = JSON.stringify([owner,key]);
     const entry = entries.get(key);
-    if (entry?.owner === owner && (entry.loading || (!fresh && entry.until > clock()))) return entry.value;
-    const next = { owner, loading: true, until: 0 };
+    if (entry?.owner === owner && (entry.loading ? !fresh || entry.fresh : !fresh && entry.until > clock())) {
+      entries.delete(key);
+      entries.set(key,entry);
+      return entry.value;
+    }
+    const next = { owner, loading: true, fresh, until: 0 };
     next.value = Promise.resolve().then(load).then(async result => {
-      if (await revision() !== owner) throw new MulticaError('MULTICA_ACCOUNT_CHANGED', '账号或配置已变化，请刷新看板。');
+      if (await revision() !== owner || entries.get(key)!==next) throw new MulticaError('MULTICA_ACCOUNT_CHANGED', '账号或配置已变化，请刷新看板。');
       next.loading = false;
       next.until = clock() + ttl;
+      if (!retain(result)) entries.delete(key);
       return result;
     }).catch(error => {
       if (entries.get(key) === next) entries.delete(key);

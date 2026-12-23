@@ -29,8 +29,8 @@ for(const outcome of ['cancelled','interrupted'])test('0.16.4 project '+outcome+
   assert.equal(current.history[0].abandonedPartial,true);assert.equal(current.attempt,1);
   assert.notEqual(first.requestKey,f.receipts[1].requestKey);assert.ok(!JSON.stringify(current).includes(token));
   f.finish(0);await f.tick();assert.equal(f.comments.length,0);
-  await restart();f.finish(1);await f.tick();assert.equal(f.comments.length,1);
-  assert.ok(f.comments[0].content.endsWith(f.receipts[1].taskId));
+  await restart();f.finish(1);await f.tick();assert.equal(f.comments.length,0);
+  assert.equal(JSON.parse([...f.journal.values()][0]).executionId,f.receipts[1].executionId);
 });
 test('legacy unavailable + pending is reviewable after repeated starts, typed timestamps and stale lookup errors',async()=>{
   for(const startedAt of [undefined,'2026-01-01T12:00:00Z','1700000000000','invalid']){
