@@ -53,7 +53,7 @@ async function verify(browser){
       assert.ok(f.messages.find(m=>m.id===id&&m.type==='result')?.error);
     }
     await page.click('#back');await page.locator('.issue-row').filter({hasText:c.identifier}).click();
-    await page.getByText(/显式查看 · A-3/).first().waitFor();await page.getByRole('button',{name:'确认转移到 A-3'}).waitFor();assert.equal(await page.locator('#detail .reference-chip,.writeback-box').count(),0);
+    await page.getByText(/显式查看 · A-3/).first().waitFor();await page.getByRole('button',{name:'转移当前对话到此工单'}).waitFor();assert.equal(await page.locator('#detail .reference-chip,.writeback-box').count(),0);
     await page.click('#task-pin');await page.evaluate(()=>document.querySelector('#refresh').click());
     await page.getByText('取消固定',{exact:true}).waitFor();assert.equal(await page.textContent('#reading-key'),c.identifier);
     await page.click('#task-pin');await visible(page,a);
@@ -93,7 +93,7 @@ async function verify(browser){
     await page.getByRole('button',{name:'放弃本次 A-1'}).click();await visible(page,c);
     await page.click('#back');await page.locator('.issue-row').filter({hasText:a.identifier}).click();
     const prompts=f.prompts.length;
-    await page.getByRole('button',{name:'确认转移到 A-1'}).evaluate(b=>{b.click();b.click();});
+    await page.getByRole('button',{name:'转移当前对话到此工单'}).evaluate(b=>{b.click();b.click();});
     await visible(page,a);await copy(page,a);
     assert.equal(counts.boardTransferHere,1);assert.equal(f.prompts.length,prompts+1);
     const stored=JSON.parse(f.journal.get('multica-bridge.ownership'));
@@ -101,6 +101,12 @@ async function verify(browser){
     assert.deepEqual(stored.events.slice(-2).map(e=>e.event),['transfer_out','transfer_in']);
     await page.click('#back');await page.locator('.issue-row').filter({hasText:b.identifier}).click();
     await page.getByRole('button',{name:'打开已关联对话'}).waitFor();
+    assert.equal(await page.textContent('.claim-badge'),'关联冲突');
+    assert.equal(await page.textContent('.claim-current'),'已关联 A-1');
+    assert.equal(await page.textContent('.claim-destination'),'合成对话 B');
+    for(const name of ['转到当前对话','转移当前对话到此工单','在当前对话承接']){
+      assert.equal(await page.getByRole('button',{name,exact:true}).count(),0);
+    }
     let focuses=0;const original=f.journal.get('multica-bridge.ownership');
     f.host.taskView=async p=>{
       if(p.peek)return {ok:true,sessionId:f.focus};

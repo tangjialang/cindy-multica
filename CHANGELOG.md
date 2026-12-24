@@ -1,3 +1,8 @@
+## 0.16.43
+
+- The board shows the current and target conversations alongside issue and execution status. An available conversation can request a confirmed transfer. Opening the existing conversation preserves ownership, with a full issue reference available to copy when the host cannot focus it.
+- The card keeps its summary visible during navigation and confirmation. If a detail is hidden during an operation, the user can recheck ownership on return. Late replies cannot enable actions for the previous view.
+
 ## 0.16.42
 
 - An unbound foreground conversation can take over an issue from its board. Native confirmation shows the issue, status and both conversations. Closing the detail, switching sessions, expiration, or a changed binding invalidates the pending request.

@@ -61,6 +61,7 @@ async function verify(browser,colorScheme) {
   await p.reload();await (await open()).click();
   const refresh=p.getByText('重新核对状态',{exact:true});await refresh.waitFor();
   await refresh.click();await p.getByText(/未收到结束回执/).waitFor();
+  await p.waitForFunction(()=>document.querySelector('.ownership-card')?.getAttribute('aria-busy')==='false');
   assert.equal(await p.getByText('重新选择承接目标').count(),0);
   const partial=colorScheme==='dark';
   Object.assign(recovery.receipts[0],{settled:true,result:partial?{outcome:'cancelled',outputMessageId:'partial'}:{outcome:'interrupted'}});
@@ -68,7 +69,7 @@ async function verify(browser,colorScheme) {
     const [[key,raw]]=recovery.journal;const old=JSON.parse(raw);delete old.writeStarted;
     recovery.journal.set(key,JSON.stringify({...old,outcome:'reply_unavailable',resultEvidence:'partial',executionOutcome:'cancelled',outputPending:true,legacyUncertain:true,completedEvidence:false}));
   }
-  if (colorScheme==='dark') await refresh.click();
+  await refresh.click();
   await p.getByText('诊断信息',{exact:true}).waitFor({timeout:8500});
   await p.getByText('诊断信息',{exact:true}).click();
   const summary=p.getByLabel('可复制的脱敏摘要');

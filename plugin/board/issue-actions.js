@@ -150,7 +150,16 @@ const IssueActions = (() => {
     let active = true;
     let detailId=BoardBridge.openOwnershipDetail?.(issue.id);
     const visibility=()=>{
-      if(document.hidden){BoardBridge.closeOwnershipDetail?.(detailId);detailId=null;}
+      if(document.hidden){
+        BoardBridge.closeOwnershipDetail?.(detailId);detailId=null;
+        if(operation){
+          operation=null;
+          ++revision;
+          checking=false;
+          showError({code:'MULTICA_VIEW_CHANGED'});
+          pending(false);
+        }
+      }
       else if(active&&!detailId)detailId=BoardBridge.openOwnershipDetail?.(issue.id);
     };
     document.addEventListener?.('visibilitychange',visibility);
@@ -197,6 +206,7 @@ const IssueActions = (() => {
     const actions = node('div', '', 'claim-controls');
     const heading=node('div','','claim-heading'),badge=node('span','读取中','claim-badge');
     const destination=node('strong','','claim-destination'),identity=node('span','','claim-identity');
+    const current=node('span','','claim-current');
     const execution=node('span','','claim-execution');
     const facts=node('div','','claim-facts');
     function fact(label, value) {
@@ -205,11 +215,12 @@ const IssueActions = (() => {
       facts.append(pair);
     }
     fact('目标对话', destination);
+    fact('当前对话', current);
     fact('工单状态', identity);
     fact('执行状态', execution);
     const feedback=node('span','','claim-feedback');feedback.setAttribute('role','status');
     heading.append(title,badge);section.append(heading,facts,status,actions,feedback);
-    let summary,operation=false,targets,targetsUntil=0,targetFlight;
+    let summary,operation=null,targets,targetsUntil=0,targetFlight;
     function pending(value,hint=''){
       section.setAttribute('aria-busy',String(value));
       for(const b of actions.querySelectorAll?.('button')||[])b.disabled=value;
@@ -220,21 +231,52 @@ const IssueActions = (() => {
       feedbackTimer=setTimeout(()=>{if(active)feedback.textContent='';},2500);
     }
     async function ownershipAction(method,result,action){
-      if(!active||operation||checking||copying)return;
-      operation=true;const seq=revision,origin=detailId;pending(true,'正在核对…');
+      if(!active||operation||checking||copying||document.hidden)return;
+      const request=Symbol();
+      operation=request;
+      clearTimeout(feedbackTimer);
+      const seq=revision,origin=detailId;
+      const valid=()=>active&&revision===seq&&origin===detailId;
+      const opening=method==='boardOpenBinding';
+      pending(true,opening?'正在打开目标对话…':'正在核对并等待 Cindy 确认…');
       try{
         const response=await BoardBridge.act(method,{...route,referenceHash:result.referenceHash,sourceVersion:result.handoffVersion,
           identifier:result.identifier,bindingSession:result.conversationBinding?.sessionId,expectedRevision:result.conversationBinding?.revision,
           expectedSession:result.taskView?.sessionId,currentRevision:result.taskView?.bindingRevision,
           expectedEpoch:result.ownershipEpoch,detailId:origin,action});
-        if(!active||revision!==seq||origin!==detailId)return;
-        if(['released','cancelled_transfer','handoff_bound'].includes(response.outcome)){await load(true);}
-        else if(response.outcome==='unsupported'){
-          show({...result,canOpen:false});shortFeedback('宿主不支持聚焦，可复制继续指令。');
+        if(!valid())return;
+        switch(response.outcome){
+          case 'released':
+          case 'cancelled_transfer':
+          case 'handoff_bound':
+            await load(true);
+            break;
+          case 'unsupported':
+            show({...result,canOpen:false});
+            shortFeedback('宿主无法聚焦，可复制继续指令。');
+            break;
+          case 'requested': shortFeedback('已请求打开目标对话。'); break;
+          case 'current': shortFeedback('已在当前对话。'); break;
+          case 'cancelled': shortFeedback('已取消，原关联未改变。'); break;
+          default: throw Error('操作结果待核对。');
         }
-        else shortFeedback(({requested:'已请求打开目标对话。',current:'已在当前对话。',cancelled:'已取消，原关联未改变。'})[response.outcome]||'未能打开，请核对目标会话。');
-      }catch(error){if(active&&revision===seq&&origin===detailId){showError(error);feedback.textContent=error.message||'请刷新关联后核对。';}}
-      finally{operation=false;if(active&&revision===seq)pending(false,feedback.textContent);}
+      }catch(error){
+        if(valid()){
+          showError(error);
+          status.textContent=({
+            CINDY_TRANSFER_EXPIRED:'转移已失效，请重新查看承接状态。',
+            CINDY_BINDING_MISMATCH:'对话或工单关联已变化，请重新核对。',
+            CINDY_TARGET_MISSING:'无法核实目标对话，请重新核对。',
+            CINDY_FOCUS_FAILED:'宿主未能打开目标对话，请重新核对。',
+            CINDY_CONFIRM_UNAVAILABLE:'宿主未完成确认，请重新核对。'
+          })[error.code]||(opening?'打开结果待核对，请重新查看承接状态。':'操作结果待核对，请重新查看承接状态。');
+        }
+      }finally{
+        if(operation===request){
+          operation=null;
+          if(valid())pending(false,feedback.textContent);
+        }
+      }
     }
     container.append(section, links);
     const states = {
@@ -266,11 +308,12 @@ const IssueActions = (() => {
       }
     }
 
-    function addButton(text, fn) {
+    function addButton(text, fn, tone) {
       const button = node('button', text, 'claim-button');
       button.type = 'button';
       button.onclick = fn;
-      if(text==='刷新关联'||text==='解除关联'||text==='刷新可用目标')button.setAttribute('data-tone','quiet');
+      if(tone)button.setAttribute('data-tone',tone);
+      else if(text==='刷新关联'||text==='解除关联'||text==='刷新可用目标')button.setAttribute('data-tone','quiet');
       else if(['派发新任务','转移到其他对话','返回承接摘要'].includes(text))button.setAttribute('data-tone','secondary');
       actions.append(button);
       return button;
@@ -278,14 +321,18 @@ const IssueActions = (() => {
 
     let copying=false,retryButton,manualField,preparedCopy,feedbackTimer;
     async function copyConversationTransfer(result) {
-      if(copying||!active||checking)return;
+      if(copying||!active||checking||operation)return;
       copying=true;clearTimeout(feedbackTimer);pending(true,'准备复制…');
       const seq=revision,origin=detailId, valid=()=>active && seq===revision && origin===detailId && !document.hidden;
       const transfer=result.intent==='transfer';
 
       try {
         if(result.intent==='reference')preparedCopy={mode:'reference',text:'[Multica · '+workspace.slug+' · '+result.identifier+'] · ref:'+result.referenceHash};
-        if(result.intent==='continue')preparedCopy={mode:'continue',text:'请只读核对工作区 '+workspace.slug+' 的 '+issue.identifier+' 是否仍由当前对话承接。仅在归属一致时继续原有工作，不重新派发。'};
+        if(result.intent==='continue'){
+          if(!/^[a-f0-9]{64}$/i.test(result.referenceHash||''))throw Object.assign(Error(),{code:'EMPTY'});
+          const reference='[Multica · '+workspace.slug+' · '+result.identifier+'] · ref:'+result.referenceHash;
+          preparedCopy={mode:'continue',text:reference+'\n请只读核对这张工单是否仍由当前对话承接。仅在归属一致时继续原有工作。'};
+        }
         if(!preparedCopy || preparedCopy.expiresAt<=Date.now()){
           preparedCopy=await BoardBridge.act('prepareConversationTransfer',{
             ...route,referenceHash:result.referenceHash||issue.referenceHash,intent:result.intent,sourceVersion:result.handoffVersion,
@@ -425,8 +472,10 @@ const IssueActions = (() => {
       if (state === 'conflict' || state === 'uncertain' || result.unresolvedWrite || state === 'unknown') {
         badge.textContent = state === 'conflict' ? '关联冲突' : '待核对';
         if(!result.conversationBinding?.sessionId)destination.textContent = state==='conflict'?'此单未关联':'待核对';
-        execution.textContent = '待核对';
-        status.textContent = result.blockingReason || (state === 'conflict' ? '当前对话已关联其他工单。' : '归属尚未核实，请刷新关联。');
+        if(result.unresolvedWrite)execution.textContent = '待核对';
+        status.textContent = state === 'conflict' && result.allowedActions?.includes('preview_move')
+          ? '当前对话已绑定 '+result.conversationBinding.currentIssue+'。确认转移前，'+result.identifier+' 只读。'
+          : result.blockingReason || (state === 'conflict' ? '当前对话已关联其他工单。' : '归属尚未核实，请刷新关联。');
         if (!actions.children.length || !result.blockingReason || state === 'unknown') {
           actions.replaceChildren();
           addButton('刷新关联',()=>load(true));
@@ -450,19 +499,26 @@ const IssueActions = (() => {
         const label=String(result.handoffSessionName||'').replace(/\[Multica[^\]]*\]|ref:[a-f0-9]+/ig,'').trim();
         destination.textContent=(!label||/\b[a-z][a-z0-9]*-\d+\b/i.test(label))?'Cindy 承接对话':label;
       }
+      const view=result.schemaVersion===1&&model&&result.taskView;
+      current.textContent='待核对';
+      if(view?.sessionId){
+        if(view.mode==='follow'&&boundSession&&model.sessionId===view.sessionId)current.textContent=destination.textContent;
+        if(view.mode==='conflict'&&view.activeIssue?.identifier)current.textContent='已关联 '+view.activeIssue.identifier;
+        if(view.mode==='browse'&&view.activeIssue===null)current.textContent='尚未关联工单';
+      }
       const viewBinding=()=>{
-        if(allowed.includes('view_binding')&&result.canOpen)addButton('打开已关联对话',()=>ownershipAction('boardOpenBinding',result));
-        else if(allowed.includes('view_binding')||allowed.includes('copy_continue'))addButton('复制继续指令',()=>copyConversationTransfer({...result,intent:'continue'}));
+        if(allowed.includes('view_binding')&&result.canOpen)addButton('打开已关联对话',()=>ownershipAction('boardOpenBinding',result),'secondary');
+        else if(allowed.includes('view_binding')||allowed.includes('copy_continue'))addButton('复制继续指令',()=>copyConversationTransfer({...result,intent:'continue'}),'secondary');
       };
       if(model&&result.schemaVersion!==1){status.textContent='承接协议待核对。';addButton('刷新关联',()=>load(true));return;}
       if(['conflict','uncertain'].includes(model?.state)||model?.state==='transfer_pending'&&!allowed.includes('cancel_transfer')){
         badge.textContent=model.state==='conflict'?'其他工单':model.state==='transfer_pending'?'转移中':'待核对';
         status.textContent=result.blockingReason;
+        if(allowed.includes('preview_move'))addButton('转移当前对话到此工单',()=>ownershipAction('boardTransferHere',result,'preview_move'));
         if(boundSession)viewBinding();
-        if(allowed.includes('keep'))addButton('保持 '+model.currentIssue,()=>shortFeedback('已保留 '+model.currentIssue+'，本单只读。'));
-        if(allowed.includes('discard'))addButton('放弃本次 '+result.identifier,()=>dismiss?dismiss():shortFeedback('已放弃本次引用，原关联未改变。'));
-        if(allowed.includes('preview_move'))addButton('确认转移到 '+result.identifier,()=>ownershipAction('boardTransferHere',result,'preview_move'));
-        if(model.state==='conflict'&&allowed.includes('copy_reference'))addButton('复制普通引用',()=>copyConversationTransfer({...result,intent:'reference'}));
+        if(allowed.includes('keep'))addButton('保持 '+model.currentIssue,()=>shortFeedback('已保留 '+model.currentIssue+'，本单只读。'),'secondary');
+        if(allowed.includes('discard'))addButton('放弃本次 '+result.identifier,()=>dismiss?dismiss():shortFeedback('已放弃本次引用，原关联未改变。'),'secondary');
+        if(model.state==='conflict'&&allowed.includes('copy_reference'))addButton('复制普通引用',()=>copyConversationTransfer({...result,intent:'reference'}),'quiet');
         addButton('刷新关联',()=>load(true));return;
       }
       if((result.outcome==='available'||result.handoffSessionId)&&(!model||result.schemaVersion!==1)){
@@ -471,7 +527,7 @@ const IssueActions = (() => {
       if (allowed.includes('associate')&&allowed.includes('dispatch')) {
         badge.textContent='未关联';status.textContent='当前未关联 Cindy 对话。可在当前对话承接，或关联已有成果。';
         if(allowed.includes('bind'))addButton('在当前对话承接',()=>ownershipAction('boardBindCurrent',result));
-        addButton('关联已有对话',()=>copyConversationTransfer({referenceHash:result.referenceHash||issue.referenceHash,intent:'associate'}));
+        addButton('关联已有对话',()=>copyConversationTransfer({referenceHash:result.referenceHash||issue.referenceHash,intent:'associate'}),'secondary');
         addButton('派发新任务',()=>openPicker(null,false));
         addButton('刷新关联',()=>load(true));
         return;
@@ -481,8 +537,8 @@ const IssueActions = (() => {
         badge.textContent=result.unresolvedWrite?'写入待核对':result.transferPending?'待转移':other?'其他对话':here?'当前对话':'归属待核对';
         status.textContent=result.unresolvedWrite?'可能已写入错误工单，请只读核对状态及评论，勿重复提交。':result.transferPending?'转移期间暂停写入。':other?'已由另一对话承接，此处只读。':here?'仅当前对话可申请写入。':'无法核实当前对话，请先打开原对话。';
         if(!result.unresolvedWrite && (here||other)){
-          if(other)viewBinding();
           if(allowed.includes('transfer_here'))addButton('转到当前对话',()=>ownershipAction('boardTransferHere',result,'transfer_here'));
+          if(other)viewBinding();
           if(allowed.includes('continue_current'))addButton('继续当前对话',()=>ownershipAction('boardOpenBinding',result));
           if(result.transferPending){if(allowed.includes('cancel_transfer'))addButton('取消转移',()=>ownershipAction('boardCancelTransfer',result));}
           else {
@@ -543,10 +599,14 @@ const IssueActions = (() => {
     function showError(error,previous) {
       summary=null;badge.textContent='读取失败';badge.setAttribute('data-tone','warning');
       feedback.textContent='';
-      destination.textContent=execution.textContent='待核对';
+      destination.textContent=current.textContent=execution.textContent='待核对';
       identity.textContent=issue.statusName || issue.status || '待核对';
       const block=reviewReason(error?.code);
       status.textContent = previous || block !== 'REVIEW_UNCERTAIN' ? reasons[block] : '暂时无法核对承接，请重试。';
+      if(error.code==='MULTICA_VIEW_CHANGED'){
+        badge.textContent='待核对';
+        status.textContent='详情已切换，请重新核对当前对话与工单。';
+      }
       actions.replaceChildren();
       if (['MULTICA_PROFILE_REQUIRED','MULTICA_PROFILE_UNAVAILABLE','MULTICA_ACCOUNT_CHANGED','MULTICA_WORKSPACE_DENIED','MULTICA_LOGIN_REQUIRED'].includes(error.code)) {
         addButton('返回看板核对团队实例', () => CliSetup.reviewProfile());
