@@ -31,7 +31,7 @@ async function verify(browser){
     const page=await ctx.newPage();page.setDefaultTimeout(3500);page.on('pageerror',e=>errors.push(e.message));
     if(!windows.size)await page.addInitScript(()=>{
       const bus=window.testBus=new BroadcastChannel('multica-bridge-board');
-      bus.onmessage=e=>{if(e.data.method||e.data.type.startsWith('release'))window.toHost(e.data);};
+      bus.onmessage=e=>{if(e.data.method||e.data.type==='ownershipDetail'||e.data.type.startsWith('release'))window.toHost(e.data);};
     });
     windows.add(page);await page.goto('https://board.invalid/board/index.html?session='+s);return page;
   };
@@ -53,7 +53,7 @@ async function verify(browser){
       assert.ok(f.messages.find(m=>m.id===id&&m.type==='result')?.error);
     }
     await page.click('#back');await page.locator('.issue-row').filter({hasText:c.identifier}).click();
-    await page.getByText(/显式查看 · A-3/).first().waitFor();assert.equal(await page.locator('#detail .reference-chip,.ownership-card,.writeback-box').count(),0);
+    await page.getByText(/显式查看 · A-3/).first().waitFor();await page.getByRole('button',{name:'确认转移到 A-3'}).waitFor();assert.equal(await page.locator('#detail .reference-chip,.writeback-box').count(),0);
     await page.click('#task-pin');await page.evaluate(()=>document.querySelector('#refresh').click());
     await page.getByText('取消固定',{exact:true}).waitFor();assert.equal(await page.textContent('#reading-key'),c.identifier);
     await page.click('#task-pin');await visible(page,a);
@@ -80,10 +80,37 @@ async function verify(browser){
     await page.getByRole('button',{name:'转移到其他对话'}).click();
     await page.waitForFunction(()=>copies.length===1);
     assert.ok(await page.evaluate(()=>copies.pop().includes('CINDY-MULTICA-TRANSFER/v1/')));
+    await page.getByRole('button',{name:'刷新关联'}).click();
+    await page.getByText('转移期间暂停写入。',{exact:true}).waitFor();
+    assert.equal(await page.getByRole('button',{name:'继续当前对话'}).count(),0);
     await page.locator('#detail .reference-chip').click();assert.equal(await page.evaluate(()=>copies.length),0);
     await page.getByRole('button',{name:'取消转移'}).click();await visible(page,c);
-    await page.waitForFunction(()=>!!document.querySelector('.ownership-card [data-current]'));
+    await page.getByRole('button',{name:'继续当前对话'}).waitFor();
     await copy(page,c);
+    // Recover from browsing another issue in a task page. Only the new
+    // navigation may expose a copyable reference after the two-issue commit.
+    await page.click('#back');await page.locator('.issue-row').filter({hasText:a.identifier}).click();
+    await page.getByRole('button',{name:'放弃本次 A-1'}).click();await visible(page,c);
+    await page.click('#back');await page.locator('.issue-row').filter({hasText:a.identifier}).click();
+    const prompts=f.prompts.length;
+    await page.getByRole('button',{name:'确认转移到 A-1'}).evaluate(b=>{b.click();b.click();});
+    await visible(page,a);await copy(page,a);
+    assert.equal(counts.boardTransferHere,1);assert.equal(f.prompts.length,prompts+1);
+    const stored=JSON.parse(f.journal.get('multica-bridge.ownership'));
+    assert.deepEqual(stored.rows.filter(x=>x.handoffSessionId==='A').map(x=>x.issueId),[a.id]);
+    assert.deepEqual(stored.events.slice(-2).map(e=>e.event),['transfer_out','transfer_in']);
+    await page.click('#back');await page.locator('.issue-row').filter({hasText:b.identifier}).click();
+    await page.getByRole('button',{name:'打开已关联对话'}).waitFor();
+    let focuses=0;const original=f.journal.get('multica-bridge.ownership');
+    f.host.taskView=async p=>{
+      if(p.peek)return {ok:true,sessionId:f.focus};
+      assert.deepEqual({...p},{sessionId:'B',focus:true});focuses++;await switchTo('B');
+      return {ok:true,sessionId:'B',focusRequested:true};
+    };
+    await page.getByRole('button',{name:'打开已关联对话'}).evaluate(button=>{button.click();button.click();});
+    await visible(second,b);await copy(second,b);await page.getByText(/承接归属待核对/).waitFor();
+    assert.equal(focuses,1);assert.equal(f.journal.get('multica-bridge.ownership'),original);
+    assert.equal(await page.locator('#detail-body > *').count(),0);
     assert.equal(f.sends.length+f.mutations.length+f.writes.length,0);assert.deepEqual(errors,[]);
     console.log('real session board OK',counts,'A/B/empty/A/move, manual pin, stale requests, virtual copies, zero business mutations');
   }catch(e){console.error(errors,counts,await page.locator('body').innerText().then(x=>x.slice(0,300)),f.messages.filter(m=>m.error).slice(-2).map(x=>x.code));throw e;}

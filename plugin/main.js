@@ -119,7 +119,7 @@ async function worker(method, params, callId) {
 const boardChannel = new BroadcastChannel('multica-bridge-board');
 const boardReads = new Set(['boardSessionResolve','boardCheckSession','boardRelease','boardOverview', 'boardWorkspaces', 'boardContext', 'boardPage', 'boardLoginStatus']);
 const readerMethods = new Set(['boardDetail','boardDiscussion','boardDocument','boardRelations']);
-const boardActions = new Set(['boardInstall','boardBeginLogin','boardClaim', 'boardRetryClaim', 'boardBatchClaim', 'openBoardIssue', 'prepareConversationTransfer','boardBindCurrent','boardOpenBinding','boardRevokeBinding','boardCancelTransfer']);
+const boardActions = new Set(['boardInstall','boardBeginLogin','boardClaim', 'boardRetryClaim', 'boardBatchClaim', 'openBoardIssue', 'prepareConversationTransfer','boardBindCurrent','boardOpenBinding','boardTransferHere','boardRevokeBinding','boardCancelTransfer']);
 const pendingBoardReads = new Set();
 const writebackPreviews = new Map();
 const writebackReads = new Set(['boardWritebackOptions']);
@@ -149,7 +149,7 @@ function safeTarget(proof,sessionId){
     !/^[a-z0-9_-]+$/i.test(sessionId)||label.length>180)denyRoute();
   return label;
 }
-async function liveBinding(route,sessionId,accountId,callId){
+async function liveBinding(route,sessionId,accountId,callId,reservation){
   if(!sessionId||!uuid.test(accountId)||!uuid.test(route.workspaceId)||!uuid.test(route.issueId)||!route._boardProfile)denyRoute();
   const read=await worker('get_issue',{workspaceId:route.workspaceId,issue:route.issueId,_boardProfile:route._boardProfile},callId);
   const issue=read?.issue;
@@ -161,7 +161,7 @@ async function liveBinding(route,sessionId,accountId,callId){
     proof.referenceHash!==canonical.referenceHash||proof.profile!==route._boardProfile||proof.expectedAccount!==accountId||
     proof.status!==issue.status||proof.updatedAt!==issue.updatedAt||!proof.revision)denyRoute();
   const service=await loadClaims();
-  const state=service.requireCurrentBinding(canonical,{sessionId,accountId});
+  const state=service.requireCurrentBinding(canonical,{sessionId,accountId},reservation);
   if(state.unresolvedWrite)denyRoute();
   const version=state.handoffVersion;
   return {accountId,sessionId,version,route:canonical,proof,stamp:JSON.stringify([sessionId,version,proof])};
@@ -421,13 +421,16 @@ const views = new Map();
 // the live foreground session, account, binding revision and canonical issue.
 const taskBoards=new Map();
 let taskEpoch=0;
+let focusUnsupported=false;
 function releaseBoardView(id){
+  views.get(id)?.detail?.transfer?.abort();
   views.delete(id);
   for(const previews of [writebackPreviews,agentRelayPreviews]){
     for(const key of previews.keys())if(key.startsWith(id+':'))previews.delete(key);
   }
 }
 function invalidateTaskBoards(sourceWindow){
+  for(const view of views.values())view.detail?.transfer?.abort();
   taskEpoch++;taskBoards.clear();
   // Only the originating view may finish receiving its newly confirmed transfer
   // instruction. From here it can cancel that transfer, never write the issue.
@@ -477,10 +480,12 @@ async function taskRequest(scope,method,params,read){
   const {workspaceId,issueId,referenceHash,accountId,_boardProfile}=nav.route;
   if((params.workspaceId&&params.workspaceId!==workspaceId)||(params.selectedId&&params.selectedId!==workspaceId)||
      (params._boardProfile&&params._boardProfile!==_boardProfile))denyRoute();
-  if(nav.transferOnly&&!['boardReady','boardCancelTransfer'].includes(method))denyRoute();
+  if(nav.transferOnly&&!['boardReady','boardClaimState','boardCancelTransfer'].includes(method))denyRoute();
+  if(nav.transferOnly&&method==='boardClaimState'&&(params.issueId!==issueId||scope.mode!=='follow'||params.reviewPartial))denyRoute();
   if(method==='boardOverview')params.selectedId=workspaceId;
   else if(!['boardReady','boardPage'].includes(method)&&views.get(params.viewId)?.navigation!==nav)denyRoute();
-  if(!read||method==='boardCheckSession'||writebackReads.has(method)||agentRelayReads.has(method)){
+  const manualRecovery=scope.mode==='manual'&&params.issueId!==issueId&&['boardTransferHere','boardOpenBinding'].includes(method);
+  if(!manualRecovery&&(!read||method==='boardCheckSession'||writebackReads.has(method)||agentRelayReads.has(method))){
     if(params.issueId!==issueId||scope.mode!=='follow'||(params.referenceHash&&params.referenceHash!==referenceHash))denyRoute();
     if(!nav.transferOnly){
       const active=await liveBinding(nav.route,nav.sessionId,accountId);
@@ -547,7 +552,103 @@ async function verifiedRoute(params,guard,display=false){
   if(Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')!==referenceHash)denyRoute();
   return {issue,route:{...params,identifier:issue.identifier,accountId:guard.accountId,referenceHash}};
 }
+// A workspace view can survive closing and reopening the same issue. The
+// confirmation belongs to one detail instance and one foreground epoch.
+function beginBindingAction(params){
+  const view=views.get(params.viewId),detail=view?.detail,epoch=taskEpoch,until=Date.now()+120000;
+  if(!view)throw dispatchError('MULTICA_VIEW_CHANGED','看板已切换，请重新选择。');
+  if(!detail||detail.id!==params.detailId||detail.issueId!==params.issueId||epoch!==params.expectedEpoch)denyRoute();
+  if(detail.transfer)throw dispatchError('CINDY_OPERATION_BUSY','此详情已有转移等待确认。');
+  const controller=new AbortController();
+  detail.transfer=controller;
+  return {signal:controller.signal,current(){
+    if(controller.signal.aborted||epoch!==taskEpoch||Date.now()>=until||views.get(params.viewId)!==view||view.detail!==detail||detail.transfer!==controller)denyRoute();
+  },end(){if(detail.transfer===controller)delete detail.transfer;}};
+}
+async function transferBoardBinding(params,guard,request){
+  request.current();
+  const {route,issue}=await verifiedRoute(params,guard);
+  const service=await loadClaims(),accountId=guard.accountId,sessionId=await focusedSession();
+  const record=await service.inspectAgent(route,accountId);
+  const model=service.project(route,record,sessionId,accountId),binding=model.conversationBinding;
+  if(sessionId!==params.expectedSession||params.identifier!==issue.identifier||params.referenceHash!==route.referenceHash||
+     params.bindingSession!==binding.sessionId||params.expectedRevision!==binding.revision||
+     params.currentRevision!==model.taskView.bindingRevision||!['transfer_here','preview_move'].includes(params.action)||!model.allowedActions.includes(params.action))denyRoute();
+  const changesIssue=params.action==='preview_move';
+  const from=changesIssue?service.sessionRoute(sessionId):route;
+  const source=changesIssue?sessionId:binding.sessionId;
+  const version=changesIssue?model.taskView.bindingRevision:binding.revision;
+  if(!from||!version||!source)denyRoute();
+  const current=()=>{request.current();guard.current();};
+  const sessions=[...new Set([source,sessionId])];
+  const resolveSessions=async()=>Promise.all(sessions.map(async id=>{
+    const target=await cindy.targets.resolve({target:{kind:'task',id}});
+    if(target?.kind!=='task'||target.id!==id)throw dispatchError('CINDY_TARGET_MISSING','无法核实目标对话，请先核对会话。');
+    const label=String(target.label||'').replace(/[\x00-\x1f\x7f]/g,' ').trim().slice(0,36);
+    return label&&label!==id?label+'（'+id+'）':id;
+  }));
+  const [names,original]=await Promise.all([resolveSessions(),changesIssue?verifiedRoute({...from,viewId:params.viewId},guard):{issue}]);
+  const sameIssue=(a,b)=>['id','identifier','referenceHash','status','updated','updatedAt'].every(k=>a[k]===b[k]);
+  const verify=async()=>{
+    current();
+    await guard.verify();
+    const [target,previous,latestNames]=await Promise.all([verifiedRoute(route,guard),
+      changesIssue?verifiedRoute({...from,viewId:params.viewId},guard):null,resolveSessions()]);
+    if(!sameIssue(issue,target.issue)||previous&&!sameIssue(original.issue,previous.issue)||
+       JSON.stringify(names)!==JSON.stringify(latestNames)||await worker('dispatchAccount',{_boardProfile:guard.profile})!==accountId||
+       await focusedSession()!==sessionId)denyRoute();
+    current();
+  };
+  const body=['工作区 '+guard.slug,changesIssue?'当前对话 '+names[0]+'\n工单 '+from.identifier+'（'+original.issue.status+'） → '+issue.identifier+'（'+issue.status+'）':
+    '工单 '+issue.identifier+' · '+issue.status+'\n原对话 '+names[0]+' → 当前对话 '+names[1],'确认后原关联停止写入，仅转移本机承接。'].join('\n');
+  if(!issue.status||!original.issue.status||body.length>300||typeof cindy.confirm!=='function')denyRoute();
+  current();
+  return service.transferHere(route,{from,source,version,accountId,sessionId,viewId:params.viewId,targetRevision:binding.revision,
+    current,verify,signal:request.signal,confirm:async()=>{
+      const answer=await cindy.confirm({body,confirmText:'确认转移',cancelText:'保留原关联'});
+      if(answer?.ok!==true)throw dispatchError('CINDY_CONFIRM_UNAVAILABLE','宿主未能完成确认，请刷新关联。');
+      return answer.confirmed===true;
+    }});
+}
+async function openBoardBinding(params,guard,request){
+  const {bindingSession:target,sourceVersion,identifier,referenceHash}=params;
+  if(!target||!uuid.test(sourceVersion)||!opaqueHash(referenceHash)||!/^[a-z][a-z0-9]*-\d+$/i.test(identifier))denyRoute();
+  const service=await loadClaims(),origin=await focusedSession();
+  const route={...params,accountId:guard.accountId};
+  const readOwner=()=>service.requireCurrentBinding(route,{sessionId:target,accountId:guard.accountId,handoffVersion:sourceVersion});
+  request.current();
+  if(origin!==params.expectedSession)denyRoute();
+  const model=service.project(route,readOwner(),origin,guard.accountId);
+  if(origin===target&&model.allowedActions.includes('continue_current'))return {outcome:'current'};
+  if(!model.allowedActions.includes('view_binding'))denyRoute();
+  const resolved=await cindy.targets.resolve({target:{kind:'task',id:target}});
+  if(resolved?.kind!=='task'||resolved.id!==target)throw dispatchError('CINDY_TARGET_MISSING','无法找到或访问已关联对话，请只读核对。');
+  if(await focusedSession()!==origin)denyRoute();
+  request.current();guard.current();readOwner();
+  const opened=await cindy.taskView({sessionId:target,focus:true});
+  if(taskEpoch!==params.expectedEpoch){
+    if(taskEpoch!==params.expectedEpoch+1||await focusedSession()!==target)denyRoute();
+  }else request.current();
+  readOwner();
+  if(opened?.ok&&opened.sessionId!==target)denyRoute();
+  if(opened?.ok&&opened.focusRequested===true)return {outcome:'requested'};
+  if(opened?.ok||['UNSUPPORTED','NOT_SUPPORTED'].includes(opened?.errorCode)){
+    focusUnsupported=true;return {outcome:'unsupported'};
+  }
+  throw dispatchError('CINDY_FOCUS_FAILED','宿主未能打开目标对话，请核对会话。');
+}
 boardChannel.onmessage = async ({ data }) => {
+  if(data?.type==='ownershipDetail'){
+    const view=views.get(data.viewId);
+    if(!view||!uuid.test(data.detailId)||!uuid.test(data.issueId))return;
+    if(data.open===true){
+      view.detail?.transfer?.abort();
+      view.detail={id:data.detailId,issueId:data.issueId};
+    }else if(view.detail?.id===data.detailId){
+      view.detail.transfer?.abort();delete view.detail;
+    }
+    return;
+  }
   if(data?.type==='releaseTaskBoard'){
     const nav=taskBoards.get(data.windowId);
     if(nav?.generation===data.generation)taskBoards.delete(data.windowId);
@@ -563,7 +664,9 @@ boardChannel.onmessage = async ({ data }) => {
   boardChannel.postMessage({ type: 'accepted', id, scope });
   if (pendingBoardReads.has(id)) return;
   pendingBoardReads.add(id);
+  let transfer;
   try {
+    if(method==='boardTransferHere'||method==='boardOpenBinding'||method==='prepareConversationTransfer'&&params.intent==='transfer')transfer=beginBindingAction(params);
     if(method==='boardSessionResolve'){
       const result=await resolveTaskBoard(scope,params.sessionId);
       boardChannel.postMessage({type:'result',id,scope,result});return;
@@ -600,14 +703,17 @@ boardChannel.onmessage = async ({ data }) => {
       const claims=await loadClaims();
       const {route,issue}=await verifiedRoute(params,guard,!params.reviewPartial);
       const state=route.reviewPartial===true?await claims.reviewPartial(route,guard):await claims.inspect(route);
-      let focus,canOpen=false;
-      try{focus=await focusedSession();canOpen=!!cindy.taskView;}catch{}
+      const epoch=taskEpoch;
+      let focus;
+      try{focus=await focusedSession();}catch{}
+      if(epoch!==taskEpoch)denyRoute();
       if(state.handoffSessionId){
         if(state.referenceHash!==route.referenceHash)denyRoute();
       }
-      result={...state,...claims.project(route,state,focus,guard.accountId),canOpen,identityVerified:true,owner:!state.handoffSessionId?'none':!focus?'unknown':focus===state.handoffSessionId?'current':'other',
+      result={...state,...claims.project(route,state,focus,guard.accountId),ownershipEpoch:epoch,canOpen:!!focus&&!focusUnsupported,identityVerified:true,owner:!state.handoffSessionId?'none':!focus?'unknown':focus===state.handoffSessionId?'current':'other',
         identifier:issue.identifier,issueStatus:issue.statusName||issue.status,referenceHash:route.referenceHash,pluginVersion:bridgeAgent.split('/')[1]};
     }
+    else if(method==='boardTransferHere')result=await transferBoardBinding(params,guard,transfer);
     else if(method==='boardBindCurrent'){
       const {route,issue}=await verifiedRoute({...params,fresh:true},guard);
       const service=await loadClaims(),sessionId=await focusedSession(),accountId=guard.accountId;
@@ -633,35 +739,24 @@ boardChannel.onmessage = async ({ data }) => {
     else if (method === 'boardDestinations') result = await (await loadClaims()).destinations(params.workspaceId,params.fresh===true,params.progressive===true,params._boardProfile);
     else if (method === 'boardBatchClaim') result = await (await loadClaims()).batchAccept(params,guard);
     else if (method === 'boardBatchProgress') result = await (await loadClaims()).batchProgress(params);
-    else if (['boardOpenBinding','boardRevokeBinding','boardCancelTransfer'].includes(method)) {
+    else if(method==='boardOpenBinding')result=await openBoardBinding(params,guard,transfer);
+    else if (['boardRevokeBinding','boardCancelTransfer'].includes(method)) {
       const {issue,route}=await verifiedRoute({...params,fresh:true},guard);
       const service=await loadClaims();
       const record=await service.inspectAgent(route,guard.accountId);
       if(!record.handoffSessionId||record.unresolvedWrite||record.handoffVersion!==params.sourceVersion||!params.sourceVersion)denyRoute();
       const session=record.handoffSessionId;
       guard.current();
-      if(method==='boardOpenBinding'){
-        if(await focusedSession()===session)result={outcome:'current'};
+      if(await focusedSession()!==session)denyRoute();
+      if(method==='boardCancelTransfer'){
+        const answer=await cindy.confirm({body:'撤销 '+guard.slug+' · '+issue.identifier+' 的待转移凭据？当前对话 '+session,confirmText:'取消转移',cancelText:'保留'});
+        if(answer?.ok!==true||answer.confirmed!==true)result={outcome:'cancelled'};
         else{
-          const target=await cindy.targets.resolve({target:{kind:'task',id:session}});
-          if(target?.kind!=='task'||target.id!==session)denyRoute();
-          guard.current();
-          service.requireCurrentBinding(route,{sessionId:session,accountId:guard.accountId,handoffVersion:params.sourceVersion});
-          const opened=await cindy.taskView({sessionId:session,focus:true});
-          result={outcome:opened?.ok&&opened.focusRequested===true&&opened.sessionId===session?'requested':'unsupported'};
+          await guard.verify();if(await focusedSession()!==session)denyRoute();
+          result=await service.cancelTransfer(route,{sessionId:session,accountId:guard.accountId,version:params.sourceVersion,current:guard.current});
         }
-      }else{
-        if(await focusedSession()!==session)denyRoute();
-        if(method==='boardCancelTransfer'){
-          const answer=await cindy.confirm({body:'撤销 '+guard.slug+' · '+issue.identifier+' 的待转移凭据？当前对话 '+session,confirmText:'取消转移',cancelText:'保留'});
-          if(answer?.ok!==true||answer.confirmed!==true)result={outcome:'cancelled'};
-          else{
-            await guard.verify();if(await focusedSession()!==session)denyRoute();
-            result=await service.cancelTransfer(route,{sessionId:session,accountId:guard.accountId,version:params.sourceVersion,current:guard.current});
-          }
-        }else result=await guardedStatus({workspaceId:route.workspaceId,issue:issue.identifier,referenceHash:route.referenceHash,operation:'revoke'},
-          {session_id:session,workdir_is_read_only:false},id,null,guard,params.sourceVersion);
-      }
+      }else result=await guardedStatus({workspaceId:route.workspaceId,issue:issue.identifier,referenceHash:route.referenceHash,operation:'revoke'},
+        {session_id:session,workdir_is_read_only:false},id,null,guard,params.sourceVersion);
     }
     else if (method === 'prepareConversationTransfer') {
       const {issue,route}=await verifiedRoute({...params,fresh:true},guard);
@@ -674,23 +769,33 @@ boardChannel.onmessage = async ({ data }) => {
       if(params.intent==='associate' && state.outcome==='available'){
         result={mode:'associate_existing',text:reference+'\n请将这张工单关联到当前 Cindy 对话，复用已有成果。不要重新派发、重跑、发评论或修改状态。确认关联后报告当前进度。'};
       }else if(params.intent==='transfer' && state.handoffSessionId && state.handoffVersion===params.sourceVersion){
-        if(await focusedSession()!==state.handoffSessionId)denyRoute();
+        if(await focusedSession()!==state.handoffSessionId||params.expectedSession!==state.handoffSessionId||params.referenceHash!==route.referenceHash)denyRoute();
+        transfer.current();
         if(!state.transferPending){
           const consent=await cindy.confirm({body:safeTarget({slug:guard.slug,identifier:issue.identifier},state.handoffSessionId)+'\n暂停本单写入并生成一次性转移凭据？目标对话仍需确认。',confirmText:'生成转移凭据',cancelText:'取消'});
           if(!consent?.ok||!consent.confirmed)throw dispatchError('CINDY_CANCELLED','已取消转移。');
           await guard.verify();
           const refreshed=await verifiedRoute(route,guard);
-          if(issue.status!==refreshed.issue.status||issue.updatedAt!==refreshed.issue.updatedAt||await focusedSession()!==state.handoffSessionId)denyRoute();
+          if(issue.status!==refreshed.issue.status||issue.updated!==refreshed.issue.updated||await focusedSession()!==state.handoffSessionId)denyRoute();
         }
         const prepared=await service.prepareConversationTransfer(route,{accountId:guard.accountId,referenceHash:route.referenceHash,
-          sourceVersion:params.sourceVersion,current:guard.current,sourceWindow:navigation});
+          sourceVersion:params.sourceVersion,current:()=>{guard.current();transfer.current();},sourceWindow:navigation});
+        const pending=await service.inspectAgent(route,guard.accountId),owner=state.handoffSessionId;
+        if(!pending.transferPending||pending.handoffVersion!==params.sourceVersion||await focusedSession()!==owner)denyRoute();
         result={mode:'transfer',expiresAt:prepared.expiresAt,text:reference+'\n请将这张工单切换到当前对话并接续已有成果。不要重复创建任务、评论或更改状态。\nCINDY-MULTICA-TRANSFER/v1/'+prepared.token};
+        result.ownership={...pending,...service.project(route,pending,owner,guard.accountId),ownershipEpoch:taskEpoch,
+          identifier:issue.identifier,issueStatus:issue.statusName||issue.status,identityVerified:true,referenceHash:route.referenceHash};
       }else throw dispatchError('CINDY_TRANSFER_UNAVAILABLE','承接已变化或无法核对，请刷新承接状态。');
     }
     else result = await worker(method, params ?? {});
     snapshot?.current();
+    if(navigation&&method==='boardTransferHere'&&result.outcome==='handoff_bound'){
+      // The atomic move invalidated this navigation. Its new page resolves the
+      // destination independently. Only return the read-back receipt to this click.
+      boardChannel.postMessage({type:'result',id,scope,result});return;
+    }
     if(navigation){
-      if(navigation.transferOnly&&method!=='prepareConversationTransfer'&&method!=='boardReady')denyRoute();
+      if(navigation.transferOnly&&!['prepareConversationTransfer','boardClaimState','boardReady'].includes(method))denyRoute();
       await checkTaskBoard(navigation);
       if(method==='boardDetail'&&(result.id!==params.issueId||result.id===navigation.route.issueId&&result.referenceHash!==navigation.route.referenceHash))denyRoute();
     }
@@ -706,6 +811,7 @@ boardChannel.onmessage = async ({ data }) => {
     const message = error.code ? error.message : 'Multica 操作未确认，请检查本机登录并刷新。';
     boardChannel.postMessage({ type: 'result', id, scope, error: message, code:error.code });
   } finally {
+    transfer?.end();
     pendingBoardReads.delete(id);
   }
 };
@@ -788,7 +894,7 @@ function loadClaims() {
 loadClaims().catch(() => {});
 
 const releases = 'https://github.com/multica-ai/multica/releases';
-const bridgeAgent='Cindy-Multica-Bridge/0.16.41';
+const bridgeAgent='Cindy-Multica-Bridge/0.16.42';
 function compareRelease(local, tag) {
   const version = /^v?(\d+)\.(\d+)\.(\d+)(-[\w.-]+)?(?:\+[\w.-]+)?$/;
   const a = version.exec(local), b = version.exec(tag);

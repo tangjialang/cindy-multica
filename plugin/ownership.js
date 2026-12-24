@@ -82,14 +82,27 @@ function createOwnership(storage,fail) {
     const task=!owner&&record.outcome!=='available';
     const uncertain=j?.unresolvedWrite||['delivery_uncertain','writeback_unconfirmed','existing_receipt','task_submit_unconfirmed','outside_workspace','legacy_group_read_only'].includes(record.outcome);
     const pending=j?.pendingTransfer?.expiresAt>Date.now();
-    const state=uncertain?'uncertain':pending?'transfer_pending':owner?(here?'bound_current':sessionId?'bound_other_session':'uncertain'):
+    const state=uncertain?'uncertain':pending?'transfer_pending':owner?(here?'bound_current':other?'conflict':sessionId?'bound_other_session':'uncertain'):
       other?'conflict':j?.lifecycle||'unbound';
     const actions=['read','copy_reference'];
     let blockingReason=null;
-    if(state==='uncertain')blockingReason='归属或写入回执未核实，请只读核对，不要重复提交。';
+    if(state==='uncertain'){
+      blockingReason='归属或写入回执未核实，请只读核对，不要重复提交。';
+      if(owner&&!sessionId&&!uncertain&&!pending)actions.push('copy_continue');
+    }
     else if(pending){blockingReason='转移中，暂停写入。';if(here)actions.push('cancel_transfer');}
-    else if(here)actions.push('preview_relay','preview_writeback','preview_status','preview_edit','transfer','revoke');
-    else if(owner){blockingReason='已由另一对话承接，请返回原对话或从原对话发起转移。';actions.push('view_binding');}
+    else if(here)actions.push('continue_current','preview_relay','preview_writeback','preview_status','preview_edit','transfer','revoke');
+    else if(owner){
+      actions.push('view_binding');
+      if(other){
+        blockingReason='当前对话已绑定 '+other.identifier+'，'+route.identifier+' 已由另一对话承接。可打开已关联对话核对。';
+        actions.push('keep','discard');
+      }
+      else{
+        blockingReason='已由另一对话承接，此处只读。转到当前对话需要单独确认。';
+        actions.push('transfer_here');
+      }
+    }
     else if(task)blockingReason='仅有派发记录，请核对任务回执。';
     else if(other){
       blockingReason='当前对话已绑定 '+other.identifier+'，'+route.identifier+' 只读。建议另开对话承接。';
@@ -100,11 +113,13 @@ function createOwnership(storage,fail) {
       record.executionOutcome==='running'||record.deliveryStatus==='running'?'task_running':record.outcome==='submitted'?'task_submitted':'task_pending';
     return {schemaVersion,issueIdentity:identity({...route,accountId}),conversationBinding:{state,sessionId:owner,revision:j?.handoffVersion||null,
       viewId:j?.bindingView,currentIssue:other?.identifier,currentRevision:other?.handoffVersion},
+      taskView:{sessionId:sessionId||null,mode:!sessionId?'unknown':here?'follow':other?'conflict':'browse',
+        activeIssue:other?identity(other):here?identity(j):null,bindingRevision:other?.handoffVersion||(here?j.handoffVersion:null)},
       taskDelivery:task?{state:taskState,mode:record.mode,requestKey:record.requestKey,taskId:record.taskId,executionId:record.executionId,source:record.source}:{state:'none'},
       run:j?.run||{state:'none'},writeback:j?.writeback||{state:'none'},statusUpdate:j?.statusUpdate||{state:'none'},allowedActions:actions,blockingReason};
   }
   // Picker rows use opaque scope hashes. They never grant permission, even on a match.
-  async function referenceProjection(items,sessionId){
+  async function referenceProjection(items,sessionId,projectBinding=project){
     const rows=read().rows.filter(j=>j.handoffSessionId);
     const candidates=await Promise.all(rows.map(async j=>{
       const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(['ownership',j._boardProfile||'',j.accountId,j.workspaceId,j.issueId])));
@@ -114,7 +129,7 @@ function createOwnership(storage,fail) {
     return items.map(item=>{
       const match=index.get(item.scopeHash);
       const state=match&&match.referenceHash===item.referenceHash&&match.identifier===item.identifier?
-        project(match,match,sessionId,match.accountId).conversationBinding.state:'reference_only';
+        projectBinding(match,match,sessionId,match.accountId).conversationBinding.state:'reference_only';
       return {...item,ownership:{schemaVersion,state,allowedActions:['read','copy_reference']}};
     });
   }

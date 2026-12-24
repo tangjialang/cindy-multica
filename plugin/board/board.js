@@ -313,7 +313,7 @@ async function openDetail(issue,button,viaTree=false,position=0,restore,retrying
   const seq = ++state.detail;
   const ws = state.workspace;
   const fresh = takeFreshTargets();
-  const initialClaim = manual?null:IssueActions.readState({workspaceId:ws.id, issueId:issue.id}, fresh);
+  const initialClaim = IssueActions.readState({workspaceId:ws.id, issueId:issue.id}, fresh);
   $('detail').hidden = false;
   if (splitScreen.matches) revealRow();
   $('detail').scrollTop=0;
@@ -337,8 +337,8 @@ async function openDetail(issue,button,viaTree=false,position=0,restore,retrying
     initialActions.append(operations);
     releaseWriteback = MulticaWriteback.mount(operations,{workspaceId:ws.id,issueId:issue.id});
     releaseAgentRelay = MulticaAgentRelay.mount(operations,{workspaceId:ws.id,issueId:issue.id});
-    releaseIssueActions = IssueActions.mount(initialActions, ws, issue, initialClaim, fresh);
-  }else releaseIssueActions=releaseWriteback=releaseAgentRelay=null;
+  }else releaseWriteback=releaseAgentRelay=null;
+  releaseIssueActions = IssueActions.mount(initialActions, ws, issue, initialClaim, fresh,()=>taskPage?followTask():$('back').click());
   notice();
   $('back').focus({preventScroll:true});
   const loading=setTimeout(()=>{if(seq===state.detail)initialNodes[5].textContent='正在读取完整描述…';},180);

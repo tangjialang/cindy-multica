@@ -12,24 +12,24 @@
 
 ## 读模型与权限矩阵
 
-get_dispatch_status、承接预检和 boardClaimState 以 schemaVersion、issueIdentity、conversationBinding、taskDelivery、run、writeback、statusUpdate、allowedActions、blockingReason 作为决策依据。权限错误也可以直接返回失败，不能把错误当成 unbound。只读选择器仅取得脱敏的引用投影，不读取对话内容。普通引用无论是否含完整 ref 都不授权写入。
+get_dispatch_status、承接预检和 boardClaimState 以 schemaVersion、issueIdentity、conversationBinding、taskDelivery、run、writeback、statusUpdate、taskView、allowedActions、blockingReason 作为决策依据。权限错误也可以直接返回失败，不能把错误当成 unbound。只读选择器仅取得脱敏的引用投影，不读取对话内容。普通引用无论是否含完整 ref 都不授权写入。
 
 | 归属或限制 | 除 read、copy_reference 外的动作 | 结果 |
 |---|---|---|
 | unbound 且无派发 | bind、associate、dispatch | bind 需前台会话和原生确认。associate 仅复制说明 |
-| bound_current | preview_relay、preview_writeback、preview_status、preview_edit、transfer、revoke | 预览不授权提交 |
-| bound_other_session | view_binding | 只能请求查看，禁止覆盖 |
-| conflict | keep、discard，条件满足时 preview_move | 目标只读。另开对话或由卡片选择转移后再原生确认 |
+| bound_current | continue_current、preview_relay、preview_writeback、preview_status、preview_edit、transfer、revoke | 继续时核对当前会话。预览和提交分别验证 |
+| bound_other_session，当前对话空闲 | view_binding、transfer_here | 打开仅请求宿主聚焦，缺少聚焦能力时可复制继续指令。转入需另行点击并原生确认 |
+| conflict，当前对话已有另一单 | keep、discard，目标空闲时可 preview_move，目标另有归属时可 view_binding | 展示两张工单。已被其他对话承接的目标保留其归属 |
 | transfer_pending | 原会话有凭据时可 cancel_transfer | 两个目标暂停写入 |
 | revoked、transferred | 无其他冲突和派发时可重新发起承接 | 历史修订永久失效 |
-| uncertain 或只有任务回执 | 无 | 核查原始回执，不允许自动重试 |
+| uncertain 或只有任务回执 | 仅缺少前台会话证明且已有经核对的绑定时，可 copy_continue | 核查原始回执，不允许自动重试 |
 
 任务状态包括 task_submitted、task_pending、task_running、task_completed 和 uncertain。尚无对应记录时维度为 none。智能体运行依据评论和实际运行回执归因，queued 只表明当时已排队。评论和状态分别记录 writeback_pending、writeback_confirmed 和 status_pending、status_confirmed。pending 从实际提交前的持久化预留开始。对话框及未提交的预览只驻留内存，重启失效。读回无法核实时保存 pending 或 uncertain 并封锁后续写入。
 
 ## 确认和审计
 
 1. 核验账号、实例、工作区、角色、工单、编号、引用、当前状态、前台会话及绑定修订，核对活动视图。用户只能确认已展示的目标。
-2. 同单换会话由原会话确认生成两分钟凭据，目标会话确认消费。不同工单换绑由当前会话先点击冲突卡再确认，重读两单，单次替换完成停旧启新。撤销只释放本机承接。
+2. 同单换会话可以由原会话确认生成两分钟交接凭据，再由目标会话确认消费。空闲的前台对话也可点击“转到当前对话”，核对原对话、当前对话、工单和状态后原生确认。直接转入的凭据仅驻留内存，两分钟到期。详情关闭、会话切换或修订变化均使在途确认失效。不同工单换绑由当前会话点击冲突卡再确认，重读两单，单次替换归属并记录两侧事件。撤销只释放本机承接。
 3. 写前预留请求，读回核对工单身份和结果。只允许改当前工单，不向父项、兄弟或旧会话传播权限。事件保存身份、修订、操作者、来源、请求和结果标识，不记正文或转移令牌。未消费凭据仅保存在活动记录。历史事件供核查，不是防篡改的服务器日志。
 
 ## 引用与详情的缓存契约（合成验收）
@@ -71,7 +71,7 @@ get_dispatch_status、承接预检和 boardClaimState 以 schemaVersion、issueI
 
 任务页和全局看板共用展示组件。全局 panel 保留独立列表。taskView 的 session 查询参数只提供候选会话，驻留页以不带目标的 taskView peek 及唯一承接反查核验。订阅 session 主题只使用 did-session-switched 作为失效信号，不把事件作为授权。宿主只证明台前任务，窗口归属无法得到证明时，旧窗口清空并提示核对。未关联时显示空态，可到全局看板浏览。没有自动开窗或跨窗口强制导航。
 
-每次会话切换或重新挂载都清空旧详情、固定、操作、阅读栈、预览和待处理请求。navigationId 只在内存关联宿主会话和完整工单身份。桥接请求核对窗口标识、代次、导航标识、viewId、目标、浏览工单和修订。显式查看其他工单只能阅读。固定仅在同一窗口同一修订的手动刷新保留。跟随页复制前重查归属，禁用无法等待异步核验的拖动。全局页原有拖动与复制不变。生成交接凭据后原窗口只能接收本次说明和取消转移。
+每次会话切换或重新挂载都清空旧详情、固定、操作、阅读栈、预览和待处理请求。navigationId 只在内存关联宿主会话和完整工单身份。桥接请求核对窗口标识、代次、导航标识、viewId、目标、浏览工单和修订。显式查看其他工单时，评论、状态和 AI 回写保持只读。承接区按当前归属提供保持、放弃及经原生确认的转移。固定仅在同一窗口同一修订的手动刷新保留。跟随页复制前重查归属，禁用无法等待异步核验的拖动。全局页原有拖动与复制不变。生成交接凭据后原窗口可接收说明、核对该单的待转移状态或取消转移。
 
 用 node scripts/verify-session-board-main.cjs 运行真实页面与合成宿主。主线已接入实际缓存和收敛后的详情页，并联合重放本脚本和以上两项缓存阻断测试。真实 Cindy 多窗、自动打开及新增 session 订阅的安装授权待单独验证。
 

@@ -723,18 +723,20 @@ function createClaims({ host, storage, bindingChanged, requireWorkspace, worker,
   }
   // A single writer lock serializes first association, transfer and revocation
   // across different issues. No lookup uses conversation titles as identity.
-  const busy=new Set(),moving=new Set();
-  function beginMove(from,to){
-    const keys=[issueKey(from),issueKey(to)];
+  const busy=new Set(),moving=new Map();
+  const sessionKey=id=>'session:'+id;
+  function beginMove(from,to,...sessions){
+    const keys=[issueKey(from),issueKey(to),...sessions.map(sessionKey)];
     if(keys.some(k=>moving.has(k)||busy.has(k)))fail('CINDY_OPERATION_BUSY','写入或转移尚未结束。');
-    keys.forEach(k=>moving.add(k));
-    return ()=>keys.forEach(k=>moving.delete(k));
+    const release=()=>{for(const key of keys)if(moving.get(key)===release)moving.delete(key);};
+    keys.forEach(key=>moving.set(key,release));
+    return release;
   }
   function project(route,record,sessionId,accountId){
     const model=ledger.project(route,record,sessionId,accountId);
-    if(moving.has(issueKey(route))){
+    if(moving.has(issueKey(route))||moving.has(sessionKey(sessionId))){
       model.conversationBinding.state='transfer_pending';model.allowedActions=['read','copy_reference'];
-      model.blockingReason='正在确认转移，两张工单均暂停写入。';
+      model.blockingReason='正在确认转移，相关工单和对话暂时只读。';
     }
     return model;
   }
@@ -775,6 +777,7 @@ function createClaims({ host, storage, bindingChanged, requireWorkspace, worker,
     if(moving.has(issueKey(route))||busy.has(issueKey(route)))fail('CINDY_OPERATION_BUSY','写入尚未结束，请先核对结果。');
     return transaction(route,async()=>{
       await verify();
+      if(moving.has(issueKey(route)))fail('CINDY_OPERATION_BUSY','转移中。');
       const job=activeBinding(route,sessionId,accountId,version);
       if(job.taskId||job.executionId||job.watch||job.writeStarted||job.unresolvedWrite)fail('CINDY_OPERATION_BUSY','原执行或回写尚未核实，请先人工核对。');
       const next={...job,run:undefined,writeback:undefined,statusUpdate:undefined,handoffSessionId:undefined,handoffVersion:crypto.randomUUID(),outcome:'released',handoffStatus:'released',pendingTransfer:undefined,
@@ -790,7 +793,7 @@ function createClaims({ host, storage, bindingChanged, requireWorkspace, worker,
       await requireWorkspace(route.workspaceId,true,route._boardProfile);
       if(await worker('dispatchAccount',{_boardProfile:route._boardProfile})!==accountId)fail('MULTICA_ACCOUNT_CHANGED','账号已变化。');
       await verify?.();
-      if(moving.has(issueKey(route)))fail('CINDY_OPERATION_BUSY','转移中。');
+      if(moving.has(issueKey(route))||moving.has(sessionKey(sessionId)))fail('CINDY_OPERATION_BUSY','转移中。');
       const job=saved(route);
       if(job?.unresolvedWrite)fail('CINDY_OPERATION_BUSY','此前写入未核实。');
       if(job && (job.accountId!==accountId || (job._boardProfile||'')!==(route._boardProfile||'')))fail('MULTICA_ACCOUNT_CHANGED','请核对承接账号和实例。');
@@ -817,6 +820,7 @@ function createClaims({ host, storage, bindingChanged, requireWorkspace, worker,
     if(moving.has(issueKey(route))||busy.has(issueKey(route)))fail('CINDY_OPERATION_BUSY','正在写入，不能发起转移。');
     return transaction(routeOf(route),()=>{
       current?.();
+      if(moving.has(issueKey(route)))fail('CINDY_OPERATION_BUSY','转移中。');
       const job=saved(route);
       if(!job || job.mode!=='conversation' || !job.handoffSessionId || !job.handoffVersion || job.unresolvedWrite || !accountId || job.accountId!==accountId || (route._boardProfile||'')!==(job._boardProfile||'') ||
          !sourceVersion || sourceVersion!==(job.handoffVersion||requestKey(job)) || !referenceHash ||
@@ -862,10 +866,13 @@ function createClaims({ host, storage, bindingChanged, requireWorkspace, worker,
       return result;
     }).finally(()=>busy.delete(k));
   }
-  function requireCurrentBinding(route,{sessionId,accountId,handoffVersion}={}) {
+  function requireCurrentBinding(route,{sessionId,accountId,handoffVersion}={},reservation) {
+    for(const key of [issueKey(route),sessionKey(sessionId)]){
+      if(moving.has(key)&&moving.get(key)!==reservation)fail('CINDY_OPERATION_BUSY','转移中，当前只读。');
+    }
     return view(activeBinding(route,sessionId,accountId,handoffVersion));
   }
-  function moveConversation(from,to,{accountId,sessionId,revision,targetRevision,verify,viewId}){
+  function moveConversation(from,to,{accountId,sessionId,revision,targetRevision,verify,viewId,consume,reservation}){
     if(issueKey(from)===issueKey(to)||from.workspaceId!==to.workspaceId||from._boardProfile!==to._boardProfile||busy.has(issueKey(from)))ledger.bad();
     const [first,second]=[from,to].sort((a,b)=>issueKey(a).localeCompare(issueKey(b)));
     return locked(first,()=>transaction(second,async()=>{
@@ -876,10 +883,72 @@ function createClaims({ host, storage, bindingChanged, requireWorkspace, worker,
         lifecycle:'transferred',outcome:'released',pendingTransfer:undefined,handoffStatus:'released'};
       const next={...routeOf(to),mode:'conversation',watch:false,outcome:'handoff_bound',boundAt:at,accountId,
         bindingView:viewId||sessionId,handoffSessionId:sessionId,handoffVersion:crypto.randomUUID(),handoffSourceVersion:targetRevision,handoffStatus:'bound'};
+      consume?.();
       inspectCache.clear();
       ledger.store([{job:previous,event:'transfer_out'},{job:next,event:'transfer_in'}]);
-      bindingChanged?.();return view(next);
+      bindingChanged?.();return requireCurrentBinding(to,{sessionId,accountId,handoffVersion:next.handoffVersion},reservation);
     }));
+  }
+  // A direct move has a single-use, short-lived grant local to the resident
+  // service. No clipboard payload, view message or journal row contains it.
+  const grants=new Map();
+  async function transferHere(route,{from=route,accountId,source,version,targetRevision,sessionId,viewId,verify,current,confirm,signal}){
+    const changesIssue=issueKey(from)!==issueKey(route);
+    if(!validPartner(sessionId)||!validPartner(source)||(source===sessionId)!==changesIssue||!viewId||!version)ledger.bad();
+    const check=()=>{
+      const job=activeBinding(from,source,accountId,version);
+      if(job.unresolvedWrite||job.identifier!==from.identifier)ledger.bad();
+      if(changesIssue){
+        const target=saved(route);
+        if(target&&target.outcome!=='released'||(target?.handoffVersion||null)!==targetRevision)ledger.bad();
+      }else ensureUnique(route,sessionId,accountId);
+      return job;
+    };
+    current();
+    const initial=check(),unlock=beginMove(from,route,source,sessionId);
+    const token=crypto.randomUUID(),until=Date.now()+120000;
+    const grant={accountId,source,version,sessionId,viewId,identity:ledger.identity(initial),snapshot:bindingRevision(initial)};
+    grants.set(token,grant);
+    let rejectWait;
+    const interrupted=new Promise((_,reject)=>{rejectWait=reject;});
+    const invalidate=()=>{
+      if(grants.delete(token))rejectWait(Object.assign(Error('转移已失效，请刷新关联。'),{code:'CINDY_TRANSFER_EXPIRED'}));
+    };
+    const expiry=timer(invalidate,120000);
+    signal.addEventListener('abort',invalidate,{once:true});
+    const assertLive=()=>{
+      current();
+      if(signal.aborted||grants.get(token)!==grant||Date.now()>=until)fail('CINDY_TRANSFER_EXPIRED','转移已失效，请刷新关联。');
+    };
+    try{
+      const recheck=async()=>{
+        assertLive();
+        if(changesIssue&&(await inspectFresh(route,accountId)).outcome!=='available')ledger.bad();
+        await verify();
+        assertLive();
+        const job=check();
+        if(bindingRevision(job)!==grant.snapshot||JSON.stringify(ledger.identity(job))!==JSON.stringify(grant.identity))ledger.bad();
+        return job;
+      };
+      const consume=()=>{assertLive();grants.delete(token);};
+      const transfer=async()=>{
+        await recheck();
+        assertLive();
+        if(!await confirm())return {outcome:'cancelled'};
+        assertLive();
+        if(changesIssue)return moveConversation(from,route,{accountId,sessionId,revision:version,targetRevision,viewId,verify:recheck,consume,reservation:unlock});
+        return transaction(route,async()=>{
+          const job=await recheck();
+          consume();
+          const next={...job,run:undefined,writeback:undefined,statusUpdate:undefined,pendingTransfer:undefined,
+            bindingView:viewId,boundAt:Date.now(),handoffSessionId:sessionId,handoffSourceVersion:version,handoffVersion:crypto.randomUUID(),
+            transfers:[...(job.transfers||[]),{from:source,event:'transfer',at:Date.now()}]};
+          persist(next,'transfer');
+          return requireCurrentBinding(route,{sessionId,accountId,handoffVersion:next.handoffVersion},unlock);
+        });
+      };
+      return await Promise.race([transfer(),interrupted]);
+    }finally{cancelTimer(expiry);signal.removeEventListener('abort',invalidate);grants.delete(token);unlock();}
   }
   function sessionRoute(sessionId){
     if(!validPartner(sessionId))ledger.bad();
@@ -890,7 +959,14 @@ function createClaims({ host, storage, bindingChanged, requireWorkspace, worker,
     requireCurrentBinding(route,{sessionId,accountId:job.accountId,handoffVersion:job.handoffVersion});
     return {...route,accountId:job.accountId,revision:job.handoffVersion};
   }
-  return { sessionRoute,readStamp:ledger.readStamp,referenceProjection:ledger.referenceProjection,beginMove,project, conflict:ledger.conflict,moveConversation,accept, inspect, inspectAgent, withBinding, revoke, cancelTransfer, ensureUnique, bindConversation, prepareConversationTransfer, requireCurrentBinding, reviewPartial, loadTargets, retry, restore, stop, destinations, batchAccept, batchProgress };
+  function readStamp(sessionId,workspaceId,issueId){
+    const prefix=workspaceId?'multica-'+workspaceId+'-':'multica-';
+    const reservations=[...moving.keys()].filter(key=>key===sessionKey(sessionId)||
+      (issueId?key===issueKey({workspaceId,issueId}):key.startsWith(prefix))).sort();
+    return [...ledger.readStamp(sessionId,workspaceId,issueId),reservations];
+  }
+  const referenceProjection=(items,sessionId)=>ledger.referenceProjection(items,sessionId,project);
+  return { transferHere,sessionRoute,readStamp,referenceProjection,beginMove,project, conflict:ledger.conflict,moveConversation,accept, inspect, inspectAgent, withBinding, revoke, cancelTransfer, ensureUnique, bindConversation, prepareConversationTransfer, requireCurrentBinding, reviewPartial, loadTargets, retry, restore, stop, destinations, batchAccept, batchProgress };
 }
 
 if (typeof module !== 'undefined') module.exports = { createClaims };

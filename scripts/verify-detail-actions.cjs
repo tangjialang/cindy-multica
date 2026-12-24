@@ -19,7 +19,7 @@ function fixture() {
     if (code === 'error') throw Error('sensitive failed read');
     const current = code === 'bound_current', other = code === 'bound_other_session';
     const sessionId = current || other ? 'test-session' : undefined;
-    const allowedActions = current ? ['transfer','revoke'] : code === 'unbound' ? ['associate','dispatch'] : ['read'];
+    const allowedActions = current ? ['continue_current','transfer','revoke'] : other ? ['view_binding','transfer_here'] : code === 'unbound' ? ['associate','dispatch'] : ['read'];
     return {schemaVersion:1, conversationBinding:{state:code, sessionId, revision:'synthetic'}, allowedActions,
       identityVerified:true, issueStatus:row.statusName, identifier:row.identifier, referenceHash:row.referenceHash,
       outcome:sessionId ? 'handoff_bound' : code === 'uncertain' ? 'uncertain' : 'available',

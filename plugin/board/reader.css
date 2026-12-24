@@ -151,6 +151,5 @@ button.reader-file:hover {border-color:var(--accent-ink);}
 #detail .ownership-card .claim-button[data-tone=quiet] {color:var(--muted);background:transparent;font-weight:500}
 #detail .ownership-card .claim-button[data-tone=quiet]:hover {background:var(--accent-bg);color:var(--accent-ink)}
 #detail .ownership-card .claim-button:disabled {cursor:default;opacity:.72}
-#detail .ownership-card .claim-button[data-current] {background:none;color:var(--muted);font-weight:500;padding-inline:0;opacity:1}
 #detail .ownership-card .claim-button[data-tone=quiet] {padding-inline:6px}
 #detail .claim-facts:has(.claim-execution:empty) {display:none}

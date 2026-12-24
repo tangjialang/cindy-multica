@@ -7,6 +7,74 @@ const {randomUUID}=require('node:crypto');
 const fixture=require('../tests/fixtures/verified-flow.cjs');
 const root=path.join(__dirname,'../plugin');
 const sdk="export class App{connect(){window.mounts++;window.app=this;this.onhostcontextchanged(this.getHostContext())}getHostContext(){return {cindy:window.ctx}}getHostCapabilities(){return {serverTools:true}}callServerTool({name,arguments:args}){if(name!=='reference_picker')throw Error(name);return window.pick(args,ctx.source.sessionId)}}";
+async function lifecycle(f,p,open,wait){
+  let projections=0;
+  f.host.observeProjection=()=>projections++;
+  await f.start((file,src)=>file!=='/ownership.js'?src:src+
+    '\nconst originalOwnership=createOwnership; createOwnership=(...args)=>{'+
+    'const ledger=originalOwnership(...args),project=ledger.referenceProjection;'+
+    'ledger.referenceProjection=(...inputs)=>{cindy.observeProjection();return project(...inputs);};return ledger;};');
+  const change=async (what,value)=>p.evaluate(([what,value])=>{
+    if(what==='page')dispatchEvent(new PageTransitionEvent(value?'pageshow':'pagehide',{persisted:true}));
+    else if(what==='document'){
+      Object.defineProperty(document,'hidden',{configurable:true,value:!value});
+      document.dispatchEvent(new Event('visibilitychange'));
+    }else{
+      if(what==='session')ctx.source.sessionId=value;
+      else if(what==='draft')ctx.capabilities=value?['draft']:[];
+      else ctx.window[what]=value;
+      app.onhostcontextchanged();app.onhostcontextchanged();
+    }
+  },[what,value]);
+  const read=async(name,action,lists)=>{
+    f.counts={};const before=projections,start=performance.now();
+    await action();await wait();
+    const keys=['referencePicker','user profile','workspace list','issue list','issue-status list','boardDetail','boardClaimState'];
+    const counts=keys.map(k=>f.counts[k]||0);
+    console.log(name,+(performance.now()-start).toFixed(1),counts.join('/'),'projection',projections-before);
+    assert.equal(projections-before,1);assert.equal(await p.evaluate(()=>mounts),1);
+    assert.deepEqual(counts,[1,2,name==='global'?1:0,lists,name==='global'?1:0,0,0]);
+    assert.equal(await p.locator('#items button').count(),1);
+    assert.equal(await p.locator('footer').isVisible(),false);
+  };
+  await read('global',()=>open(),1);
+  await read('late-A',()=>change('session','A'),1);
+  await read('remount-A',()=>open('A'),0);
+  for(const kind of ['visible','document','page','focused']){
+    await p.click('#items button');f.counts={};
+    await change(kind,false);await p.waitForTimeout(60);
+    assert.deepEqual(f.counts,{});assert.equal(await p.locator('#items button').count(),0);
+    await read(kind,()=>change(kind,true),0);
+  }
+  const issue=f.issues[0];
+  for(const rebind of [false,true]){
+    await change('visible',false);
+    if(rebind)assert.equal((await f.invoke('revoke_conversation_binding',{workspaceId:issue.workspace_id,issue:issue.identifier},'A')).result.outcome,'released');
+    assert.equal((await f.claim('请接手','A')).result.outcome,'bound_session');
+    await read(rebind?'revision':'bound',()=>change('visible',true),1);
+    assert.match(await p.innerText('#items'),/当前对话/);
+  }
+  await read('B',()=>change('session','B'),1);
+  assert.doesNotMatch(await p.innerText('#items'),/当前对话/);
+  await read('A-again',()=>change('session','A'),0);
+  await read('grant',()=>change('draft',true),0);
+  await p.click('#items button');assert.equal(await p.innerText('#append'),'引用到草稿');
+  const selecting=Promise.withResolvers(),release=Promise.withResolvers();
+  f.beforeDelivery=async()=>{selecting.resolve();await release.promise;};
+  await p.click('#append');await selecting.promise;f.beforeDelivery=null;
+  await read('revoke',()=>change('draft',false),0);
+  release.resolve();await p.waitForTimeout(60);
+  await p.click('#items button');assert.equal(await p.innerText('#append'),'复制引用');
+  const blocked=Promise.withResolvers(),started=Promise.withResolvers();
+  f.beforeDelivery=async id=>{if(id==='A'){started.resolve();await blocked.promise;}};
+  await change('visible',false);await change('visible',true);await started.promise;
+  await read('B-before-late-A',()=>change('session','B'),0);
+  blocked.resolve();await p.waitForTimeout(80);
+  assert.doesNotMatch(await p.innerText('#items'),/当前对话/);
+  assert.equal(await p.locator('#items button:enabled').count(),1);
+  f.counts={};await p.evaluate(()=>app.onteardown());await change('page',true);
+  assert.deepEqual(f.counts,{});assert.equal(await p.locator('#items button').count(),0);
+}
 async function run(browser){
   const f=await fixture(),files=new Map(),report={},errors=[];
   f.latency=3;
@@ -23,7 +91,11 @@ async function run(browser){
   const p=await browser.newPage({viewport:{width:420,height:300},colorScheme:'dark'});
   p.setDefaultTimeout(5000);
   p.on('pageerror',e=>errors.push(e.message));
-  await p.exposeFunction('pick',async(args,id)=>(await f.invoke('reference_picker',args,id)).result);
+  await p.exposeFunction('pick',async(args,id)=>{
+    const result=(await f.invoke('reference_picker',args,id)).result;
+    await f.beforeDelivery?.(id,result);
+    return result;
+  });
   await p.exposeFunction('board',async data=>{
     if(data.method)f.counts['bus.'+data.method]=(f.counts['bus.'+data.method]||0)+1;
     if(data.method==='boardReady')await new Promise(resolve=>setTimeout(resolve,1500));
@@ -56,6 +128,12 @@ async function run(browser){
   const wait=()=>p.waitForSelector('#items button:enabled');
   const open=async(id='')=>{await p.goto('https://fixture.invalid/picker?'+id);await wait();assert.equal(await p.evaluate(()=>mounts),1);};
   const double=async sel=>p.locator(sel).first().evaluate(b=>{b.click();b.click();});
+  if(process.argv.includes('--lifecycle')){
+    await lifecycle(f,p,open,wait);
+    assert.deepEqual(errors,[]);
+    assert.equal(f.sends.length+f.writes.length+f.mutations.length,0);
+    await p.close();return;
+  }
   await measure('cold',()=>open());
   await measure('reopen',()=>open());
   assert.equal(await p.evaluate(()=>loads.some(t=>t.includes('正在读取工单'))),false);
@@ -77,13 +155,19 @@ async function run(browser){
   await p.evaluate(()=>{ctx.window.visible=false;app.onhostcontextchanged();});
   assert.equal(await p.locator('#items button').count(),0);
   await measure('hidden',()=>p.waitForTimeout(800));assert.deepEqual(f.counts,{});
+  await measure('shown',async()=>{
+    await p.evaluate(()=>{ctx.window.visible=true;app.onhostcontextchanged();app.onhostcontextchanged();});
+    await wait();
+  });
+  assert.equal(report.shown['issue list'],0);assert.equal(report.shown.referencePicker,1);
   await open();await p.click('#items button');await p.click('#append');await p.waitForSelector('#manual');
   assert.equal(await p.inputValue('#manual'),'[Multica · a · A-1] · ref:'+f.referenceHash(0));
   const before=f.counts.referencePicker;
   await p.evaluate(()=>{ctx.source.sessionId='B';ctx.capabilities=['draft'];app.onhostcontextchanged();});await wait();
   assert.equal(f.counts.referencePicker,before+1);
   await p.click('#items button');await p.evaluate(()=>{ctx.capabilities=[];app.onhostcontextchanged();});
-  assert.equal(await p.locator('#items button').count(),0);
+  await wait();assert.equal(await p.locator('footer').isVisible(),false);
+  assert.equal(await p.textContent('#append'),'复制引用');
   const original=f.issues;
   f.issues=Array.from({length:40},(_,i)=>({...original[0],identifier:'A-'+(i+1),id:randomUUID(),assignee_id:[1,18,23,39].includes(i)?f.account:randomUUID()}));
   const pages=async()=>{
@@ -98,7 +182,7 @@ async function run(browser){
   f.beforeRead=async key=>{if(key==='issue list'){started.resolve();await pending.promise;}};
   await p.goto('https://fixture.invalid/picker?slow');await started.promise;
   await p.evaluate(()=>{ctx.source.sessionId='other';app.onhostcontextchanged();});pending.resolve();
-  await p.getByText(/权限已变化/).waitFor();assert.equal(await p.locator('#items button').count(),0);
+  await wait();assert.equal(await p.locator('#items button').count(),1);
   f.beforeRead=null;
   const board=async()=>{await p.goto('https://fixture.invalid/board/index.html');await p.waitForSelector('.issue-row');};
   const detail=async()=>{await double('.issue-row');await p.getByText('刷新关联',{exact:true}).waitFor();await p.getByText('暂无评论').waitFor();};
@@ -116,7 +200,7 @@ async function run(browser){
   assert.equal(report.returnDetail['issue comment'],1);
   await measure('external',async()=>assert.equal((await f.claim('请在当前对话接手此工单')).result.outcome,'bound_session'));
   const refresh=p.getByText('刷新关联',{exact:true});
-  await measure('recheck',async()=>{await refresh.evaluate(b=>{b.click();b.click();});await p.getByText('已在当前对话',{exact:true}).waitFor();});
+  await measure('recheck',async()=>{await refresh.evaluate(b=>{b.click();b.click();});await p.getByText('继续当前对话',{exact:true}).waitFor();});
   assert.equal(report.recheck['bus.boardClaimState'],1);assert.equal(report.recheck['issue get'],1);
   for(const fail of [false,true]){
     const row={...f.issues[0],id:require('node:crypto').randomUUID(),identifier:fail?'A-91':'A-90',title:'old'};

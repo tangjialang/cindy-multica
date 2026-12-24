@@ -33,7 +33,7 @@ test('actual dashboard + reader guard reject missing account; external associati
     assert.equal((await f.invoke(preflight,q,'A',collaboration)).result.cindy.handoffSessionId,'A');
   }
   assert.equal((await f.invoke(preflight,f.query,'member')).result.outcome,'other_session');
-  f.focus='A';const transfer=await action(f,'prepareConversationTransfer',{...reopened,intent:'transfer',sourceVersion:take.handoffVersion});
+  f.focus='A';const transfer=await action(f,'prepareConversationTransfer',{...(await f.bindingDetail(reopened)).args,intent:'transfer',sourceVersion:take.handoffVersion});
   assert.equal((await board(reopened)).handoffSessionId,'A');
   const toB=()=>f.claim(transfer.result.text,'B');assert.equal((await toB()).result.outcome,'bound_session');
   assert.equal((await toB()).result.outcome,'bound_session');assert.equal((await f.claim(transfer.result.text,'C')).ok,false);
@@ -69,7 +69,7 @@ test('bound relay uses native confirmation, reads one member post and uniquely a
   assert.ok(f.writes[0].content.includes('mention://agent/'+agentId));assert.equal((await send(p)).ok,false);
   assert.equal((await send(await preview())).result.outcome,'already_requested');
   const second=await preview('第二次复核');
-  const tr=await action(f,'prepareConversationTransfer',{...route,intent:'transfer',sourceVersion:bound.handoffVersion});
+  const tr=await action(f,'prepareConversationTransfer',{...(await f.bindingDetail(route)).args,intent:'transfer',sourceVersion:bound.handoffVersion});
   assert.equal((await f.claim(tr.result.text,'B')).result.outcome,'bound_session');
   assert.equal((await send(second)).ok,false);
   f.during=null;assert.equal((await preview()).outcome,'other_session');assert.equal(f.sends.length,0);assert.equal(f.writes.length,1);

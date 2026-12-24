@@ -83,7 +83,7 @@ module.exports=async function verifiedFlow(){
     try{return {ok:true,result:{ok:true,result:await f.api[method](params)}};}
     catch(e){return {ok:true,result:{ok:false,errorCode:e.code||'READ_ERROR',message:e.message}};}
   };
-  f.focus='A';f.host.taskView=async({peek})=>peek?{ok:!!f.focus,sessionId:f.focus}:{ok:false};
+  f.focus='A';f.host.taskView=async({peek})=>peek?{ok:!!f.focus,sessionId:f.focus}:{ok:false,errorCode:'UNSUPPORTED'};
   f.host.confirm=async spec=>{f.prompts.push(spec);await f.during?.();return {ok:true,confirmed:!f.cancel};};
   f.targets.resolve=async({target})=>({...target,label:'合成对话 '+target.id});
   const replies=new Map();f.host.send=async m=>{if(m.callId)replies.set(m.callId,m);f.reply=m;};
@@ -97,6 +97,16 @@ module.exports=async function verifiedFlow(){
   f.query={workspace:w.slug,issue:row.identifier};
   f.claim=(text,session='A',opts={})=>f.invoke('consume_conversation_transfer',{...f.query,text,explicit:true,...opts},session);
   f.route=async()=>({...await f.open(0),_boardProfile:f.profile});
+  f.bindingDetail=async route=>{
+    const detail={type:'ownershipDetail',viewId:route.viewId,issueId:route.issueId,detailId:randomUUID()};
+    await f.bus.onmessage({data:{...detail,open:true}});
+    const {result:model,error}=await f.call('boardClaimState',route);
+    if(!model)throw Error(error);
+    const args={...route,detailId:detail.detailId,referenceHash:model.referenceHash,identifier:model.identifier,bindingSession:model.conversationBinding.sessionId,expectedSession:model.taskView.sessionId,
+      currentRevision:model.taskView.bindingRevision,expectedRevision:model.conversationBinding.revision,expectedEpoch:model.ownershipEpoch};
+    return {model,args,transfer:(action='transfer_here')=>f.call('boardTransferHere',{...args,action},'action'),
+      close:()=>f.bus.onmessage({data:{...detail,open:false}})};
+  };
   f.open=async i=>{const r=await f.call('boardOverview',{selectedId:w.id,_boardProfile:f.profile});if(r.error)throw Error(r.error);return {workspaceId:w.id,issueId:row.id,viewId:r.result.viewId};};
   await f.start();return f;
 };

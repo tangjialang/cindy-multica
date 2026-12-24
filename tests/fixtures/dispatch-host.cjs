@@ -57,7 +57,7 @@ module.exports = function fixture() {
   f.start=async(transform=(_,text)=>text)=>{
     timers.length=0;
     class Bus {constructor(){f.bus=this;} postMessage(m){messages.push(m);f.emit?.(m);}}
-    const ctx=vm.createContext({cindy:host,crypto:webcrypto,TextEncoder,BroadcastChannel:Bus,Date:f.clock || Date,
+    const ctx=vm.createContext({cindy:host,crypto:webcrypto,TextEncoder,AbortController,BroadcastChannel:Bus,Date:f.clock || Date,
       localStorage:{get length(){return journal.size;},key:i=>[...journal.keys()][i],getItem:k=>journal.get(k)??null,setItem:(k,v)=>journal.set(k,v),removeItem:k=>journal.delete(k)},
       fetch:()=>{throw Error('legacy settings must never be read');},
       setTimeout:fn=>{timers.push(fn);return timers.length;},clearTimeout(){}});

@@ -2,7 +2,7 @@ const BoardBridge = (() => {
   const bus = new BroadcastChannel('multica-bridge-board');
   const pending = new Map();
   const readFlights = new Map();
-  let wake, profile='', view;
+  let wake, profile='', view, ownershipDetail;
   const windowId=crypto.randomUUID();
   let navigation, generation=0, onInvalidate;
   function resetTask(){
@@ -27,16 +27,29 @@ const BoardBridge = (() => {
     if (viewId) bus.postMessage({type:'releaseView', viewId});
   }
   function leaveWorkspace() {
+    closeOwnershipDetail(ownershipDetail?.detailId);
     release(view?.id);
     view = undefined;
   }
   function enterWorkspace(id, workspaceId) { view = {id, workspaceId}; }
+  function openOwnershipDetail(issueId){
+    closeOwnershipDetail(ownershipDetail?.detailId);
+    const detailId=crypto.randomUUID();
+    ownershipDetail={type:'ownershipDetail',viewId:view?.id,issueId,detailId};
+    bus.postMessage({...ownershipDetail,open:true});
+    return detailId;
+  }
+  function closeOwnershipDetail(detailId){
+    if(!ownershipDetail||detailId!==ownershipDetail.detailId)return;
+    bus.postMessage({...ownershipDetail,open:false});
+    ownershipDetail=null;
+  }
   globalThis.addEventListener?.('pagehide', leaveWorkspace);
   function assertCurrent(params) {
     if (params.viewId && view?.id !== params.viewId) throw Error('看板已切换，请重新选择。');
   }
   function scoped(method,params){
-    if (/^(boardCheckSession|boardClaim|boardRetryClaim|boardBatch|boardDestinations|boardDetail|boardDiscussion|boardDocument|boardRelations|boardWriteback|boardAgent|prepareConversationTransfer|boardBindCurrent|boardOpenBinding|boardRevokeBinding|boardCancelTransfer)/.test(method)) {
+    if (/^(boardCheckSession|boardClaim|boardRetryClaim|boardBatch|boardDestinations|boardDetail|boardDiscussion|boardDocument|boardRelations|boardWriteback|boardAgent|prepareConversationTransfer|boardBindCurrent|boardOpenBinding|boardTransferHere|boardRevokeBinding|boardCancelTransfer)/.test(method)) {
       if (!view?.id || params.workspaceId !== view.workspaceId) throw Error('看板已切换，请重新选择。');
       params = {...params, viewId:view.id};
     }
@@ -79,7 +92,7 @@ const BoardBridge = (() => {
       const timeout = setTimeout(() => {
         pending.delete(id);
         reject(new Error(type === 'read' ? '看板读取超时，请刷新重试。' : '操作结果未确认，请先核对当前状态。'));
-      }, method==='boardInstall'?900000:['boardWritebackConfirm','boardAgentConfirm','boardAgentFinalizeConfirm'].includes(method)?155000:50000);
+      }, method==='boardInstall'?900000:['boardWritebackConfirm','boardAgentConfirm','boardAgentFinalizeConfirm','boardTransferHere'].includes(method)?155000:50000);
       pending.set(id, { scope,resolve, reject, timeout,viewId:params.viewId });
       bus.postMessage(message);
     });
@@ -106,6 +119,7 @@ const BoardBridge = (() => {
     params=scoped(method,params);
     const origin=navigation;await read('boardReady');
     if(origin!==navigation)throw Error('对话已切换。');
+    if(method==='boardTransferHere'&&(!ownershipDetail||ownershipDetail.detailId!==params.detailId||document.hidden))throw Error('工单详情已关闭。');
     assertCurrent(params);
     return exchange('action', method, params);
   }
@@ -115,5 +129,5 @@ const BoardBridge = (() => {
   function cancelAgentRelay(detailId,phase='relay') {
     if (view?.id) bus.postMessage({type:'cancelAgentRelay',viewId:view.id,detailId,phase});
   }
-  return { resetTask,resolveTask,browsing,subscribeTask(fn){onInvalidate=fn;},read, act, release, currentView:()=>view?.id, cancelWriteback, cancelAgentRelay, leaveWorkspace, enterWorkspace, selectProfile(value){leaveWorkspace(); profile=value;} };
+  return { resetTask,resolveTask,browsing,subscribeTask(fn){onInvalidate=fn;},read, act, release, currentView:()=>view?.id, openOwnershipDetail, closeOwnershipDetail, cancelWriteback, cancelAgentRelay, leaveWorkspace, enterWorkspace, selectProfile(value){leaveWorkspace(); profile=value;} };
 })();

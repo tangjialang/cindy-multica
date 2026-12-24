@@ -266,20 +266,20 @@ function createAgentDispatch({host,worker,loadClaims}) {
     try{
       if(actionId==='move'){
         if(!c.mayMove||await focusedSession()!==sessionId)stale();
-        unlock=service.beginMove(from,to);
+        unlock=service.beginMove(from,to,sessionId);
         const accountId=scope.accountId;
-        const source=await liveBinding(from,sessionId,accountId,callId);
+        const source=await liveBinding(from,sessionId,accountId,callId,unlock);
         const query={workspace:to.workspaceId,instance:scope.identity.instance,issue:to.identifier,referenceHash:to.referenceHash};
         const verify=async()=>{
           const latest=await locate(query,callId);
           if(latest.snapshot!==scope.snapshot||source.version!==from.handoffVersion||
-            (await liveBinding(from,sessionId,accountId,callId)).stamp!==source.stamp||c.until<=Date.now()||await focusedSession()!==sessionId)stale();
+            (await liveBinding(from,sessionId,accountId,callId,unlock)).stamp!==source.stamp||c.until<=Date.now()||await focusedSession()!==sessionId)stale();
         };
         await verify();
         const answer=await host.confirm({body:safeTarget(source.proof,sessionId)+'\n停止此单的写入资格，转移到 '+to.identifier+'？仅调整本机承接，不派单、不改工单。',confirmText:'确认转移到 '+to.identifier,cancelText:'保留原关联'});
         if(answer?.ok&&answer.confirmed===true){
           if((await service.inspectAgent(to,accountId)).outcome!=='available')stale();
-          await service.moveConversation(from,to,{accountId,sessionId,revision:from.handoffVersion,targetRevision:c.revision,verify});
+          await service.moveConversation(from,to,{accountId,sessionId,revision:from.handoffVersion,targetRevision:c.revision,verify,reservation:unlock});
           html='当前对话已转移到 '+to.identifier+'。原工单仅可读取。';
         }
       }

@@ -54,7 +54,7 @@ test('status mutation is single-flight and rechecks full identity and live snaps
 
 test('transfer pauses writes, destination is unique after restart and only it can edit the bound issue',async()=>{
   const {f,change,bind}=await setup();const a=await bind();const route=await f.route();
-  const transfer=(await f.call('prepareConversationTransfer',{...route,intent:'transfer',sourceVersion:a.handoffVersion},'action')).result;
+  const transfer=(await f.call('prepareConversationTransfer',{...(await f.bindingDetail(route)).args,intent:'transfer',sourceVersion:a.handoffVersion},'action')).result;
   assert.equal((await change()).ok,false);assert.equal(f.mutations.length,0);
   const b=await f.claim(transfer.text,'B');assert.equal(b.result.outcome,'bound_session');
   assert.equal((await f.claim(transfer.text,'C')).ok,false);await f.start();
@@ -80,7 +80,7 @@ test('one issue two sessions race and revocation while a transfer is pending',as
   assert.equal(f.journal.size,1);const record=JSON.parse([...f.journal.values()][0]).rows[0];
   f.focus=record.handoffSessionId;
   const route={...await f.route(),sourceVersion:record.handoffVersion};
-  const t=await f.call('prepareConversationTransfer',{...route,intent:'transfer'},'action');assert.ok(t.result?.text);
+  const t=await f.call('prepareConversationTransfer',{...(await f.bindingDetail(route)).args,intent:'transfer'},'action');assert.ok(t.result?.text);
   assert.equal((await release(record.handoffSessionId)).ok,false);
   assert.equal((await f.call('boardCancelTransfer',route,'action')).result.outcome,'cancelled_transfer');
   assert.equal((await f.claim(t.result.text,'C')).ok,false);
@@ -90,12 +90,13 @@ test('one issue two sessions race and revocation while a transfer is pending',as
 test('board opening requires a trusted target, never creates a transfer and rejects late or missing targets',async()=>{
   const {f,bind}=await setup();const owner=await bind();
   const route={...await f.route(),sourceVersion:owner.handoffVersion};
-  const open=()=>f.call('boardOpenBinding',route,'action');
+  let detail=await f.bindingDetail(route);
+  const open=()=>f.call('boardOpenBinding',detail.args,'action');
   assert.equal((await open()).result.outcome,'current');
-  f.focus='B';assert.equal((await open()).result.outcome,'unsupported');
+  f.focus='B';assert.ok((await open()).error);detail=await f.bindingDetail(route);assert.equal((await open()).result.outcome,'unsupported');
   let calls=0;f.host.taskView=async p=>{if(p.peek)return {ok:true,sessionId:f.focus};calls++;return {ok:true,focusRequested:true,sessionId:p.sessionId};};
   assert.equal((await open()).result.outcome,'requested');assert.equal(calls,1);
-  f.targets.resolve=async()=>null;assert.equal((await open()).code,'CINDY_BINDING_MISMATCH');
+  f.targets.resolve=async()=>null;assert.equal((await open()).code,'CINDY_TARGET_MISSING');
   assert.equal(calls,1);assert.equal(JSON.parse([...f.journal.values()][0]).rows[0].pendingTransfer,undefined);
   await f.leave(route);assert.equal((await open()).code,'MULTICA_VIEW_CHANGED');
 });

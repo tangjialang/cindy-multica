@@ -1,6 +1,7 @@
 // Edge renders the actual panel. No auth, live service, or third-party resources.
 const {chromium}=require('playwright-core');
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const {referenceHash}=require('../plugin/node/multica.cjs');
 const out=path.resolve(__dirname,'../examples/reader');
 fs.mkdirSync(out,{recursive:true});
 async function run(browser,width,colorScheme) {
@@ -14,10 +15,12 @@ async function run(browser,width,colorScheme) {
     if(!file.startsWith('/board/')&&file!=='/board-icon.png')return r.abort();
     return r.fulfill({path:path.join(__dirname,'../plugin',file),headers:{'Content-Security-Policy':"default-src 'self'; img-src 'self' data: blob: https:; script-src 'self'; style-src 'self'"}});
   });
-  await p.addInitScript(()=>{
+  await p.addInitScript(refs=>{
     const ws={id:'sample',name:'示例团队',slug:'demo',issuePrefix:'https://example.org/demo/issues/'};
     const row={id:'demo',title:'优化新用户的首次使用体验 · 模拟示例',identifier:'DEMO-42',status:'in_progress',category:'started',assignee:'member/me',priority:'high',project:'app',due:'2026-12-22',updated:'2026-12-14T08:40:00Z'};
     const second={...row,id:'second',identifier:'DEMO-43',title:'整理体验反馈'};
+    row.referenceHash=refs.demo;
+    second.referenceHash=refs.second;
     const files=['引导流程.png','PRD_我的护照.md','体验报告.html','统计.csv','加载失败.png','归档.md'].map((name,i)=>({name,id:'11111111-1111-4444-8888-00000000000'+i,type:name.endsWith('png')?'image/png':'text/plain',bytes:i===5?240000:0}));
     const commentFile={name:'PRD_comment_attachment.md',id:'22222222-2222-4444-8888-000000000001',type:'text/plain',bytes:64};
     const url=i=>'https://example.org/api/attachments/'+files[i].id+'/download';
@@ -53,11 +56,17 @@ async function run(browser,width,colorScheme) {
         if(window.hold) await new Promise(r=>window.finish=r);
         return {kind:i===files.length?'markdown':(i===1?'markdown':'html'),content:btoa(unescape(encodeURIComponent(i===files.length?'# Comment attachment\n\nComment-owned document':docs[i]+(window.attack?attack:''))))};
       }
-      if(method==='boardClaimState')return {outcome:'available'};
+      if(method==='boardClaimState'&&args.workspaceId===ws.id){
+        const issue=[row,second].find(item=>item.id===args.issueId);
+        if(!issue||(args.referenceHash!==undefined&&args.referenceHash!==issue.referenceHash))throw Error('Unknown reader fixture route');
+        if(!window.verifiedClaim)return {outcome:'available'};
+        return {schemaVersion:1,outcome:'available',identifier:issue.identifier,referenceHash:issue.referenceHash,
+          conversationBinding:{state:'unbound'},allowedActions:['read','associate','dispatch']};
+      }
       if(method==='boardDestinations')return {options:[{kind:'isolated',name:'新建独立对话'}]};
       throw Error(method);
     },act:async()=>{window.sent=true;throw Error('unexpected action');}};
-  });
+  },{demo:referenceHash('sample','demo','DEMO-42'),second:referenceHash('sample','second','DEMO-43')});
   await p.goto('https://panel.invalid/board/index.html');
   if(width===460){
     const sample=await p.evaluate(async()=>{
@@ -135,7 +144,13 @@ async function run(browser,width,colorScheme) {
   await check();await shot('comments');
   await p.keyboard.press('Tab');assert.ok(await comments.first().evaluate(el=>document.activeElement!==el));
   assert.ok(!await p.evaluate(()=>window.calls.includes(3)||window.calls.includes(5)));
-  await p.locator('.claim-box .claim-button').nth(1).click();await p.waitForSelector('.claim-controls select');await check();
+  const claim=p.locator('.claim-box');
+  await claim.getByText('缺少可信承接协议，无法操作。',{exact:true}).waitFor();
+  const dispatch=claim.getByRole('button',{name:'派发新任务',exact:true});
+  assert.equal(await dispatch.count(),0);
+  await p.evaluate(()=>{window.verifiedClaim=true;});
+  await claim.getByRole('button',{name:'刷新关联',exact:true}).click();
+  await dispatch.click();await p.getByLabel('选择 Cindy 承接目标').waitFor();await check();
   await p.evaluate(()=>window.attack=true);await p.locator('button.reader-file').last().click();await p.waitForSelector('.reader-sheet');await check();await p.click('.reader-bar button');
   await p.evaluate(()=>window.hold=true);await p.locator('button.reader-file').first().click();await p.waitForFunction(()=>window.finish);await p.click('.reader-bar button');await p.click('#back');
   assert.ok(await source.evaluate(el=>document.activeElement===el));assert.equal(await p.inputValue('#search'),'DEMO');

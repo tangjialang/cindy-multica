@@ -8,8 +8,13 @@ async function setup(){
   f.issues.push(b);f.other={...f.query,issue:b.identifier};
   f.status=async(q=f.query,s='A')=>(await f.invoke('get_dispatch_status',q,s)).result;
   f.db=()=>JSON.parse(f.journal.get(slot));
+  f.detail=async(session,issue=f.issues[0])=>{
+    f.focus=session;
+    const route={...await f.route(),issueId:issue.id};
+    return f.bindingDetail(route);
+  };
   f.move=(card,actionId='move',sessionId='A')=>f.tool({type:'event',name:'card-action',callId:card.callId,sessionId,actionId,clickId:randomUUID(),userActionToken:randomUUID()});
-  f.zero=()=>assert.equal(f.writes.length+f.sends.length+f.mutations.length,0);
+  f.zero=()=>{assert.equal(f.writes.length+f.sends.length+f.mutations.length+f.comments.length,0);assert.equal(f.runs.length,1);};
   f.cards=[];const send=f.host.send;f.host.send=async msg=>{if(msg.type==='card-update')f.cards.push(msg);await send(msg);};
   return f;
 }
@@ -33,7 +38,7 @@ test('protocol v1 projects separate dimensions, bind CAS is idempotent and ordin
     await f.move(card,'discard');await f.move(card);assert.equal(f.journal.get(slot),before);
   }
   const other=await f.status(f.query,'B');assert.equal(other.conversationBinding.state,'bound_other_session');
-  assert.deepEqual([...other.allowedActions],['read','copy_reference','view_binding']);f.zero();
+  assert.deepEqual([...other.allowedActions],['read','copy_reference','view_binding','transfer_here']);f.zero();
 });
 test('move consumes a physical action and native consent, atomically exchanges both grants, invalidates old previews across restart',async()=>{
   const f=await setup();await f.claim('请接手');
@@ -107,4 +112,77 @@ test('lost status receipt stays quarantined after restart and a real task receip
   const record=await g.status();assert.equal(record.taskDelivery.taskId,receipt.result.taskId);assert.equal(record.taskDelivery.executionId,receipt.result.executionId);
   assert.ok(record.taskDelivery.requestKey);assert.equal(record.conversationBinding.sessionId,undefined);
   assert.equal((await g.claim('请接手')).result.outcome,'dispatch_only');assert.equal(g.sends.length,1);assert.equal(g.writes.length,0);
+});
+
+test('board transfer needs one native consent, reads back a unique owner, and consumes a double click once',async()=>{
+  const f=await setup();await f.claim('请接手');
+  const original=f.db(),d=await f.detail('B');assert.ok(d.model.allowedActions.includes('transfer_here'));
+  f.prompts.length=0;
+  const replies=await Promise.all([d.transfer(),d.transfer()]);
+  assert.equal(replies.filter(x=>x.result?.outcome==='handoff_bound').length,1,JSON.stringify(replies));
+  assert.equal(replies.filter(x=>x.code==='CINDY_OPERATION_BUSY').length,1);
+  assert.equal(f.prompts.length,1);assert.match(f.prompts[0].body,/工作区 a[\s\S]*A-1 · todo[\s\S]*A.*→.*B/);
+  const stored=f.db();assert.equal(stored.generation,original.generation+1);assert.equal(stored.rows.length,1);
+  assert.equal(stored.rows[0].handoffSessionId,'B');assert.notEqual(stored.rows[0].handoffVersion,original.rows[0].handoffVersion);
+  assert.equal(stored.events.at(-1).event,'transfer');assert.ok((await d.transfer()).error);
+  await f.start();assert.equal((await f.status(f.query,'B')).conversationBinding.state,'bound_current');
+  assert.equal((await f.invoke('set_issue_status',{workspaceId:d.args.workspaceId,issue:f.query.issue,status:'done'},'A')).ok,false);f.zero();
+  const change=()=>f.invoke('set_issue_status',{workspaceId:d.args.workspaceId,issue:f.query.issue,status:'done'},'B');
+  const confirmed=await Promise.all([change(),change()]);assert.equal(confirmed.filter(x=>x.result?.confirmed).length,1);
+  assert.deepEqual(f.mutations,[{ws:d.args.workspaceId,id:d.args.issueId,status:'done'}]);
+});
+
+test('cancel, expiry, closed detail, session ABA, unavailable target, account, status and revision reject a late board confirmation',async t=>{
+  for(const event of ['cancel','expiry','close','sessionABA','target','account','status','revision'])await t.test(event,async()=>{
+    const f=await setup();await f.claim('请接手');const d=await f.detail('B'),original=f.journal.get(slot);
+    const entered=Promise.withResolvers(),finish=Promise.withResolvers();f.during=()=>{entered.resolve();return finish.promise;};
+    const transfer=d.transfer();await entered.promise;
+    for(const session of ['A','B']){
+      const state=await f.status(f.query,session);assert.equal(state.conversationBinding.state,'transfer_pending');
+      assert.deepEqual([...state.allowedActions],['read','copy_reference']);
+      assert.equal((await f.invoke('set_issue_status',{workspaceId:d.args.workspaceId,issue:f.query.issue,status:'done'},session)).ok,false);
+    }
+    if(event==='cancel')f.cancel=true;
+    if(event==='expiry')await f.tick();
+    if(event==='close')await d.close();
+    if(event==='sessionABA')for(const s of ['A','B']){f.focus=s;await f.tool({type:'event',name:'did-session-switched',data:{sessionId:s}});}
+    if(event==='target')f.targets.resolve=async()=>null;
+    if(event==='account')f.user=randomUUID();
+    if(event==='status')f.issues[0].status='done';
+    if(event==='revision'){
+      const db=f.db(),next=randomUUID();db.rows[0].handoffVersion=next;db.events.at(-1).revision=next;f.journal.set(slot,JSON.stringify(db));
+    }
+    const expected=event==='revision'?f.journal.get(slot):original;
+    if(['close','sessionABA','expiry'].includes(event)){
+      assert.ok((await transfer).error); // Release while the old native dialog is still outstanding.
+      f.during=null;const current=await f.detail('B');assert.ok(current.model.allowedActions.includes('transfer_here'));
+    }
+    finish.resolve();const reply=await transfer;
+    if(event==='cancel')assert.equal(reply.result?.outcome,'cancelled');else assert.ok(reply.error);
+    assert.equal(f.journal.get(slot),expected);f.zero();
+  });
+});
+
+test('board cross-issue move consumes both revisions together and never displaces a competing owner',async()=>{
+  const f=await setup();await f.claim('请接手');const target=f.issues.at(-1),b=await f.detail('A',target);
+  assert.equal(b.model.conversationBinding.state,'conflict');assert.ok(b.model.allowedActions.includes('preview_move'));
+  assert.ok((await b.transfer()).error);const before=f.db();
+  const moved=await b.transfer('preview_move');assert.equal(moved.result?.outcome,'handoff_bound',moved.error);
+  assert.equal(f.db().generation,before.generation+1);assert.deepEqual(f.db().events.slice(-2).map(x=>x.event),['transfer_out','transfer_in']);
+  assert.equal(f.db().rows.filter(x=>x.handoffSessionId==='A').length,1);
+  await f.claim('请接手','C');const full=await f.detail('C',target);
+  assert.equal(full.model.conversationBinding.state,'conflict');assert.ok(full.model.allowedActions.includes('view_binding'));
+  const saved=f.journal.get(slot);for(const action of ['preview_move','transfer_here'])assert.ok((await full.transfer(action)).error);
+  assert.equal(f.journal.get(slot),saved);f.zero();
+});
+
+test('a late native receipt cannot consume or unlock a newer confirmation on the same detail',async()=>{
+  const f=await setup();await f.claim('请接手');const d=await f.detail('B'),original=f.journal.get(slot);
+  const dialog=()=>{const opened=Promise.withResolvers(),answered=Promise.withResolvers();
+    f.during=()=>{opened.resolve();return answered.promise;};return {opened:opened.promise,answer:answered.resolve};};
+  const first=dialog(),a=d.transfer();await first.opened;await f.tick();assert.ok((await a).error);
+  const second=dialog(),b=d.transfer();await second.opened;first.answer();await new Promise(setImmediate);
+  assert.equal(f.journal.get(slot),original);assert.equal((await f.status(f.query,'B')).conversationBinding.state,'transfer_pending');
+  assert.equal((await d.transfer()).code,'CINDY_OPERATION_BUSY');second.answer();assert.equal((await b).result?.outcome,'handoff_bound');
+  assert.equal(f.db().events.filter(e=>e.event==='transfer').length,1);f.zero();
 });

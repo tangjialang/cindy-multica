@@ -1,3 +1,9 @@
+## 0.16.42
+
+- An unbound foreground conversation can take over an issue from its board. Native confirmation shows the issue, status and both conversations. Closing the detail, switching sessions, expiration, or a changed binding invalidates the pending request.
+- When the foreground conversation already owns another issue, the board offers to keep it, dismiss the reference, or confirm a move to an available issue. Opening an associated conversation only requests focus. Hosts without focus support offer a separate copy action.
+- The reference picker resumes after WebView suspension, reuses scoped list reads and refreshes its ownership projection.
+
 ## 0.16.41
 
 - Bind each issue to at most one active conversation and each conversation to at most one issue. Preserve unsupported local records for read-only review.

@@ -99,7 +99,7 @@ function stop() {
 function hostContext() { return app?.getHostContext()?.cindy; }
 function browseContext() {
   const ctx=hostContext();
-  return ctx?.source?.viewId==='reference' && ctx.window?.visible!==false && !document.hidden && !closed;
+  return ctx?.source?.viewId==='reference' && ctx.window?.visible!==false && !document.hidden && !closed && !suspended && !away;
 }
 function writeContext() {
   const ctx=hostContext();
@@ -118,15 +118,47 @@ function theme(raw) {
   if(ctx?.theme) document.documentElement.style.colorScheme=ctx.theme;
   for(const [name,value] of Object.entries(ctx?.styles?.variables??{}))
     if(name.startsWith('--'))document.documentElement.style.setProperty(name,value);
-  const c=ctx?.cindy||ctx;
-  if(unmounted||closed||!connected)return;
-  if(!ready){
-    if(c?.source?.viewId==='reference' && c.window?.visible!==false){
-      session=typeof c.source.sessionId==='string'?c.source.sessionId:null; ready=true; retry.hidden=true; busyState(false); loadSelection(); refresh();
-    } else showWaiting(ctx);
-    return;
+  syncContext();
+}
+// Visibility and focus can return on the same SDK connection. Never carry
+// a selection or pending draft intent across that boundary.
+let away=false, suspended=false, hadFocus=false;
+function suspend(){
+  if(closed || suspended)return;
+  if(writing){stop();return;}
+  suspended=true;
+  ++contextGeneration; ++requestGeneration;
+  requestController?.abort();controller?.abort();
+  clearTimeout(waitTimer);
+  reset();busyState(true);note.textContent='';
+}
+function syncContext(){
+  if(unmounted || closed || !connected)return;
+  const c=hostContext();
+  if(away || document.hidden || c?.window?.visible===false || (hadFocus && c?.window?.focused===false))return suspend();
+  if(c?.source?.viewId!=='reference' || !app.getHostCapabilities()?.serverTools){
+    suspend();showWaiting(c);return;
   }
-  if(!closed && (!browseContext() || (selected && c.window?.focused===false)))stop();
+  const next=typeof c.source.sessionId==='string'?c.source.sessionId:null;
+  const draft=!!c.capabilities?.includes('draft');
+  const switched=ready && session!==next;
+  if(switched || (ready && hadDraft!==draft))suspend();
+  if(closed)return;
+  hadFocus=c.window?.focused===true;
+  hadDraft=draft;
+  if(switched){
+    query.value='';scopeMode='assigned';updateScopes();
+    instance.replaceChildren();space.replaceChildren();category.replaceChildren();
+  }
+  session=next;
+  append.textContent=writeContext()?'引用到草稿':'复制引用';
+  if(ready && !suspended)return;
+  if(!ready || switched)loadSelection();
+  clearTimeout(waitTimer);
+  ready=true;suspended=false;retry.hidden=true;
+  controller=new AbortController();busyState(false);
+  // Main must project ownership again even when all CLI pages are warm.
+  refresh();
 }
 function scope() {
   return {...(instance.value && {instance:instance.value}),...(space.value && {space:space.value}),...(category.value && {category:category.value}),scope:scopeMode};
@@ -288,11 +320,11 @@ append.onclick=async()=>{
        data.space!==space.value || data.instance!==instance.value || data.items.length!==1 ||
        data.items[0].id!==item.id || data.items[0].text!==item.text ||
        !/^\[Multica · [a-z0-9][a-z0-9_-]{0,62} · [a-z][a-z0-9]{0,31}-[0-9]{1,12}\] · ref:[a-f0-9]{64}$/i.test(item.text))throw Error();
-    writing=true;
     const sessionHash=await digest(String(session));
     if(!writeContext() || selected!==item || generationAtWrite!==contextGeneration)throw Error();
     const metadata={kind:'multica-reference',referenceHash:item.referenceHash,instance:item.instance||instance.value,space:item.space||space.value,
       revision:item.revisionHash,session:sessionHash,issue:item.issueHash,workspace:item.workspaceHash};
+    writing=true;
     const result=await app.callServerTool({name:'cindy.ui.draft',arguments:{mode:'append',text:item.text,metadata}},
       {...short,signal:controller.signal});
     if(result?.isError || !result)throw Error();
@@ -310,14 +342,14 @@ append.onclick=async()=>{
 
     }
   } catch {
-    if(!closed)note.textContent=writing?'追加未确认，请先核对原草稿。若未插入，可在看板复制引用。':'未追加。请检查账号和权限后重新打开。';
+    if(!closed && generationAtWrite===contextGeneration)note.textContent=writing?'追加未确认，请先核对原草稿。若未插入，可在看板复制引用。':'未追加。请检查账号和权限后重新打开。';
   } finally {
-    closed=true;
-    append.hidden=true;
+    if(generationAtWrite===contextGeneration){closed=true;append.hidden=true;}
   }
 };
-document.addEventListener('visibilitychange',()=>{if(document.hidden && !closed)stop();});
-window.addEventListener('pagehide',stop);
+document.addEventListener('visibilitychange',syncContext);
+window.addEventListener('pagehide',()=>{away=true;suspend();});
+window.addEventListener('pageshow',()=>{away=false;syncContext();});
 async function connect(){
   retry.hidden=true;
   bootStage('正在连接 Cindy 宿主…');
@@ -327,19 +359,7 @@ async function connect(){
     const {App}=await import('@modelcontextprotocol/ext-apps');
     if(closed)return;
     app=new App({name:'Multica 工单引用',version:'1.0.0'},{},{autoResize:true});
-    controller=new AbortController();
-    app.onhostcontextchanged=ctx=>{
-      const c=hostContext(), nextSession=c?.source?.sessionId||null;
-      theme(app.getHostContext());
-      if(!ready || closed)return;
-      if(session && (session!==nextSession || (hadDraft && !c?.capabilities?.includes('draft')) || (selected && hadDraft && !writeContext()))){stop();return;}
-      if(ready && nextSession && nextSession!==session && browseContext()){
-        contextGeneration++;requestGeneration++;requestController?.abort();reset();
-        session=nextSession; busyState(false); loadSelection(); refresh();
-      }
-      append.textContent=writeContext()?'引用到草稿':'复制引用';
-      hadDraft=!!c?.capabilities?.includes('draft');
-    };
+    app.onhostcontextchanged=ctx=>theme(app.getHostContext()||ctx);
     app.onteardown=async()=>{unmounted=true;stop();return {};};
     bootStage('正在加载引用组件…');
     await app.connect(undefined,short);
@@ -347,7 +367,6 @@ async function connect(){
     const initial=app.getHostContext();
     if(!app.getHostCapabilities()?.serverTools){bootStage('宿主未提供浏览能力，可复制看板引用。');showWaiting(initial,true);return;}
     connected=true;
-    hadDraft=!!initial?.cindy?.capabilities?.includes('draft');
     theme(initial);
     if(!ready){showWaiting(initial);clearTimeout(waitTimer);waitTimer=setTimeout(()=>{if(!ready&&!unmounted)showWaiting(initial,true);},8000);}
   } catch {

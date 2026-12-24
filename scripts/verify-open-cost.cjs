@@ -51,7 +51,7 @@ async function run(browser){
   });
   await measure('returnFocus',async()=>{await page.evaluate(()=>{window.dispatchEvent(new Event('focus'));document.dispatchEvent(new Event('visibilitychange'));});await page.waitForTimeout(120);});
   await measure('externalClaim',async()=>{assert.equal((await f.claim('请接手这张工单')).result.outcome,'bound_session');});
-  await measure('doubleRefresh',async()=>{await button('刷新关联').evaluate(b=>{b.click();b.click();});await button('已在当前对话').waitFor();});
+  await measure('doubleRefresh',async()=>{await button('刷新关联').evaluate(b=>{b.click();b.click();});await button('继续当前对话').waitFor();});
   await measure('doubleTransfer',async()=>{await button('转移到其他对话').evaluate(b=>{b.click();b.click();});await page.waitForFunction(()=>!!window.payload);});
   console.log(JSON.stringify(report));assert.equal(f.writes.length+f.sends.length+f.mutations.length,0);
   for(const key of ['workspace list','issue list','issue-status list'])assert.equal(report.reopen[key]||0,0);

@@ -162,8 +162,9 @@ test('same session and list: current binding, observed binding and rebind revisi
   f.beforeRead=async key=>{if(key==='issue list'){started.resolve();await gate.promise;}};
   const old=picker(f);await started.promise;f.beforeRead=null;await claim('A',a);
   assert.equal((await rows(2))[0].ownership.state,'bound_current');gate.resolve();assert.equal((await old).isError,true);
-  await rows(2);await claim('B',b);assert.equal((await rows(3))[1].ownership.state,'bound_other_session');
-  await revoke('B',b);await claim('B',b);assert.equal((await rows(4))[1].ownership.state,'bound_other_session');
+  await rows(2);await claim('B',b);const conflict=(await rows(3))[1].ownership;
+  assert.equal(conflict.state,'conflict');assert.deepEqual([...conflict.allowedActions],['read','copy_reference']);
+  await revoke('B',b);await claim('B',b);assert.equal((await rows(4))[1].ownership.state,'conflict');
   await revoke('A',a);await claim('A',a);assert.equal((await rows(5))[0].ownership.state,'bound_current');
   await rows(5);assert.equal(f.mutations.length+f.writes.length+f.sends.length,0);
 });
